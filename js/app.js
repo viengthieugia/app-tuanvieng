@@ -5381,13 +5381,16 @@
       const rowsHTML = empRows
         .map(function (r, idx) {
           const rev = Math.max(0, Math.trunc(Number(r && r.revenue) || 0));
+          const pStart = r && r.startDate ? utils.formatDateVN(r.startDate).slice(0, 5) : '';
+          const pEnd = r && r.endDate ? utils.formatDateVN(r.endDate).slice(0, 5) : '';
+          const rangeLabel = pStart && pEnd ? pStart + ' – ' + pEnd + ' · ' : '';
           return (
             '<div class="cash-history-item">' +
             '  <div class="cash-history-main">' +
             '    <span class="cash-history-idx">' + (idx + 1) + '.</span>' +
             '    <span class="fw-600">' + utils.escapeHTML((r && r.employeeName) || 'Nhân viên') +
             (r && r.isResigned ? ' <span class="badge badge-neutral">Nghỉ việc</span>' : '') + '</span>' +
-            '    <span class="small text-muted">(' + Math.max(0, Math.trunc(Number(r && r.workingDays) || 0)) + ' ngày)</span>' +
+            '    <span class="small text-muted">(' + rangeLabel + Math.max(0, Math.trunc(Number(r && r.workingDays) || 0)) + ' ngày)</span>' +
             '  </div>' +
             '  <strong class="money ' + (rev > 0 ? 'text-primary' : 'text-muted') + '">' + utils.formatPLN(rev, true) + '</strong>' +
             '</div>'
@@ -11255,6 +11258,9 @@
                 '    <span class="salon-hist-chip">DT: <strong class="money text-primary">' + utils.formatPLN(m.totalRevenue || 0, true) + '</strong></span>' +
                 '    <span class="salon-hist-chip">Trả NV: <strong class="money">-' + utils.formatPLN(empCost, true) + '</strong></span>' +
                 '    <span class="salon-hist-chip">C.Phí: <strong class="money">-' + utils.formatPLN(m.totalOperatingExpenses || 0, true) + '</strong></span>' +
+                ((m.totalSalonCash || 0) > 0
+                  ? '    <span class="salon-hist-chip">Tm: <strong class="money">' + utils.formatPLN(m.totalSalonCash, true) + '</strong></span>'
+                  : '') +
                 ((m.totalCashCollected || 0) > 0
                   ? '    <span class="salon-hist-chip">TM thu: <strong class="money">' + utils.formatPLN(m.totalCashCollected, true) + '</strong></span>'
                   : '') +
@@ -11675,8 +11681,12 @@
                 '</div>',
               cashCollected:
                 '<div class="kpi-card salon-cash-card kpi-value-green" data-salon-kpi-key="cashCollected">' +
-                '  <div class="kpi-label">💵 Tổng tiền mặt đã thu (T' + monthLabel + ')</div>' +
-                '  <div class="kpi-value">' + utils.formatPLN(fin.totalCashCollected) + '</div>' +
+                '  <div class="kpi-label">💵 Tổng tiền mặt (T' + monthLabel + ')</div>' +
+                '  <div class="kpi-value">' +
+                utils.formatPLN(fin.totalSalonCash) +
+                ' / <span style="text-decoration:line-through">' + utils.formatPLN(fin.totalCashCollected) + '</span> / ' +
+                utils.formatPLN(fin.uncollectedSalonCash) +
+                '</div>' +
                 '  <div class="kpi-sub">' + utils.escapeHTML(cashSubText) + '</div>' +
                 '</div>',
               employeeCost:
@@ -11688,7 +11698,13 @@
               cardRevenue:
                 '<div class="kpi-card salon-card-card kpi-value-green" data-salon-kpi-key="cardRevenue">' +
                 '  <div class="kpi-label">💳 Tổng tiền thẻ (T' + monthLabel + ')</div>' +
-                '  <div class="kpi-value">' + utils.formatPLN(fin.totalSalonCard) + '</div>' +
+                '  <div class="kpi-value">' +
+                (fin.totalSalonCardTip > 0
+                  ? utils.formatPLN(fin.totalSalonCard + fin.totalSalonCardTip) +
+                    ' / ' + utils.formatPLN(fin.totalSalonCard) +
+                    ' / ' + utils.formatPLN(fin.totalSalonCardTip)
+                  : utils.formatPLN(fin.totalSalonCard)) +
+                '</div>' +
                 '  <div class="kpi-sub">' + utils.escapeHTML(cardSubText) + '</div>' +
                 '</div>',
               operatingExpenses:
@@ -11761,49 +11777,11 @@
         );
       })() +
 
-      // Section 1: Raw Revenue by Employee
+      // Section 1: Employee Payouts (Revenue Salary + Bonuses & Review Rules, excluding Tips & Advances)
       '<div class="card mb-3">' +
       '  <div class="card-header">' +
       '    <div>' +
-      '      <h3 class="card-title">1. Tổng doanh thu (Tháng ' + monthLabel + ')</h3>' +
-      '      <div class="small text-muted">Chỉ tính tổng doanh thu gốc làm được của các nhân viên — không cộng tiền tip, không trừ/cộng tạm ứng, không cộng thưởng/phạt</div>' +
-      '    </div>' +
-      '    <span class="badge badge-primary money">' + utils.formatPLN(s.totalSalonRevenue, true) + '</span>' +
-      '  </div>' +
-      '  <div class="table-wrap">' +
-      '    <table class="data-table">' +
-      '      <thead><tr>' +
-      '        <th>Nhân viên</th>' +
-      '        <th class="text-right">Doanh thu làm được</th>' +
-      '        <th class="text-right">Ngày nghỉ</th>' +
-      '      </tr></thead>' +
-      '      <tbody>' +
-      s.employeeRows
-        .map(function (r) {
-          return (
-            '<tr>' +
-            '  <td class="fw-600">' + utils.escapeHTML(r.employeeName) + (r.isResigned ? ' <span class="badge badge-neutral">Nghỉ việc</span>' : '') + '</td>' +
-            '  <td class="text-right money fw-bold">' + utils.formatPLN(r.revenue, true) + '</td>' +
-            '  <td class="text-right num">' + (r.offDays || 0) + '</td>' +
-            '</tr>'
-          );
-        })
-        .join('') +
-      '      </tbody>' +
-      '      <tfoot><tr>' +
-      '        <td>Tổng</td>' +
-      '        <td class="text-right money text-primary">' + utils.formatPLN(s.totalSalonRevenue, true) + '</td>' +
-      '        <td></td>' +
-      '      </tr></tfoot>' +
-      '    </table>' +
-      '  </div>' +
-      '</div>' +
-
-      // Section 2: Employee Payouts (Revenue Salary + Bonuses & Review Rules, excluding Tips & Advances)
-      '<div class="card mb-3">' +
-      '  <div class="card-header">' +
-      '    <div>' +
-      '      <h3 class="card-title">2. Các khoản chi trả cho nhân viên (Tách biệt tip &amp; tạm ứng)</h3>' +
+      '      <h3 class="card-title">1. Các khoản chi trả cho nhân viên (Tách biệt tip &amp; tạm ứng)</h3>' +
       '      <div class="small text-muted">Áp dụng quy tắc lương cứng tối thiểu hoặc ăn chia 50/50 nếu vượt mốc, kèm tiền thưởng và phạt</div>' +
       '    </div>' +
       '    <span class="badge badge-locked money">Tổng chi trả: ' + utils.formatPLN(s.totalEmployeeCost, true) + '</span>' +
@@ -11941,7 +11919,7 @@
           '<div class="card mb-3">' +
           '  <div class="card-header">' +
           '    <div>' +
-          '      <h3 class="card-title">3. Chi phí vận hành của salon (Tháng ' + monthLabel + ')</h3>' +
+          '      <h3 class="card-title">2. Chi phí vận hành của salon (Tháng ' + monthLabel + ')</h3>' +
           '      <div class="small text-muted">' +
           (isExpEdit
             ? 'Đang mở khóa chỉnh sửa · Nhập xong bấm Lưu để khóa lại'
@@ -12909,7 +12887,9 @@
     if (!st || !dateISO) return;
     let totalCash = 0;
     let totalCard = 0;
+    let totalTipCard = 0;
     let hasAnySplit = false;
+    const staffDayEntries = Array.isArray(st.staffDayEntries) ? st.staffDayEntries : [];
     (st.dailyEntries || []).forEach(function (e) {
       if (!e || e.date !== dateISO || e.isOffDay) return;
       if (e.cash !== undefined && e.cash !== null) {
@@ -12920,19 +12900,34 @@
         hasAnySplit = true;
         totalCard += Math.max(0, Math.trunc(Number(e.card) || 0));
       }
+      if (e.tipCard !== undefined && e.tipCard !== null) {
+        totalTipCard += Math.max(0, Math.trunc(Number(e.tipCard) || 0));
+      } else {
+        const sRec = staffDayEntries.find(function (r) {
+          return r && r.employeeId === e.employeeId && r.date === dateISO;
+        });
+        if (sRec && Array.isArray(sRec.items)) {
+          sRec.items.forEach(function (it) {
+            if (it && it.tipPaymentMethod === 'card') {
+              totalTipCard += Math.max(0, Math.trunc(Number(it.tip) || 0));
+            }
+          });
+        }
+      }
     });
     st.salonDailyFinance =
       st.salonDailyFinance && typeof st.salonDailyFinance === 'object' ? st.salonDailyFinance : {};
     const prevRec = st.salonDailyFinance[dateISO] || {};
     const keepCollected = reconcileCashCollectionOnCashChange(st, dateISO, prevRec, totalCash > 0 ? totalCash : null);
-    if (!hasAnySplit && totalCash === 0 && totalCard === 0) {
-      if (prevRec.cash === null && prevRec.card === null && !prevRec.cashCollected) return;
+    if (!hasAnySplit && totalCash === 0 && totalCard === 0 && totalTipCard === 0) {
+      if (prevRec.cash === null && prevRec.card === null && !prevRec.tipCard && !prevRec.cashCollected) return;
       delete st.salonDailyFinance[dateISO];
       return;
     }
     st.salonDailyFinance[dateISO] = {
       cash: totalCash > 0 ? totalCash : null,
       card: totalCard > 0 ? totalCard : null,
+      tipCard: totalTipCard > 0 ? totalTipCard : 0,
       cashCollected: keepCollected,
       cashCollectionId: keepCollected ? prevRec.cashCollectionId || null : null
     };
@@ -15955,6 +15950,7 @@
                   st.salonDailyFinance[dateISO] = {
                     cash: nextCash,
                     card: nextCard,
+                    tipCard: Math.max(0, Math.trunc(Number(prevRec.tipCard) || 0)),
                     cashCollected: finalKeep,
                     cashCollectionId: finalKeep ? prevRec.cashCollectionId || null : null
                   };
@@ -19690,6 +19686,7 @@
               st.salonDailyFinance[targetDate] = {
                 cash: nextCash,
                 card: nextCard,
+                tipCard: Math.max(0, Math.trunc(Number(prevRec.tipCard) || 0)),
                 cashCollected: keepCollected,
                 cashCollectionId: keepCollected ? prevRec.cashCollectionId || null : null
               };
@@ -22133,20 +22130,24 @@
     const items = rec && Array.isArray(rec.items) ? rec.items : [];
     let totalCash = 0;
     let totalCard = 0;
-    let totalTip = 0;
+    let totalTipCash = 0;
+    let totalTipCard = 0;
     items.forEach(function (it) {
       if (!it) return;
       const amt = Math.max(0, Math.trunc(Number(it.amount) || 0));
       const tip = Math.max(0, Math.trunc(Number(it.tip) || 0));
       if (it.paymentMethod === 'card') totalCard += amt;
       else totalCash += amt;
-      totalTip += tip;
+      if (it.tipPaymentMethod === 'card') totalTipCard += tip;
+      else totalTipCash += tip;
     });
     return {
       totalCash: totalCash,
       totalCard: totalCard,
       totalRevenue: totalCash + totalCard,
-      totalTip: totalTip,
+      totalTipCash: totalTipCash,
+      totalTipCard: totalTipCard,
+      totalTip: totalTipCash + totalTipCard,
       advanceAmount: Math.max(0, Math.trunc(Number(rec && rec.advanceAmount) || 0))
     };
   }
@@ -22180,6 +22181,8 @@
         card: totals.totalCard,
         revenue: totals.totalRevenue,
         tip: totals.totalTip,
+        tipCash: totals.totalTipCash,
+        tipCard: totals.totalTipCard,
         isOffDay: false
       });
       state.dailyEntries = state.dailyEntries
@@ -22187,6 +22190,7 @@
           return !(e && e.employeeId === emp.id && e.date === dateISO);
         })
         .concat([updatedDaily]);
+      syncSalonFinanceFromDailyEntries(state, dateISO);
 
       state.advances = (Array.isArray(state.advances) ? state.advances : []).filter(function (a) {
         return !(a && a.employeeId === emp.id && a.date === dateISO && a.staffLogAdvance === true);

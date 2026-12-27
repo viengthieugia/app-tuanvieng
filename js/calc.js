@@ -1083,9 +1083,14 @@
 
     const summaries = [];
     const lockedEmpIds = new Set();
+    const lockedRangesByEmp = {};
 
     (Array.isArray(state.closedPeriods) ? state.closedPeriods : []).forEach(function (p) {
       if (!isLockedSnapshot(p)) return;
+      if (p.employeeId && typeof p.startDate === 'string' && typeof p.endDate === 'string') {
+        if (!lockedRangesByEmp[p.employeeId]) lockedRangesByEmp[p.employeeId] = [];
+        lockedRangesByEmp[p.employeeId].push({ startDate: p.startDate, endDate: p.endDate });
+      }
       if (getSnapshotMonthKey(p) !== ym) return;
       const norm = normalizeLockedSnapshot(p, state);
       if (!norm) return;
@@ -1095,16 +1100,55 @@
 
     const allEmps = Array.isArray(state.employees) ? state.employees : [];
     const isTodayMonth = ym === todayMonthKey;
+    const monthDates = utils.enumerateDatesISO(startDate, endDate);
     allEmps.forEach(function (emp) {
-      if (!emp || !emp.id || lockedEmpIds.has(emp.id)) return;
+      if (!emp || !emp.id) return;
+      const empLockedRanges = lockedRangesByEmp[emp.id] || [];
+      if (empLockedRanges.length === 0) {
+        const isActivePeriodInMonth =
+          !emp.isHidden &&
+          ((typeof emp.periodEnd === 'string' && emp.periodEnd.slice(0, 7) === ym) ||
+            (typeof emp.periodStart === 'string' && emp.periodStart.slice(0, 7) === ym));
+        const hasData = hasEmployeeDataInPeriod(emp.id, startDate, endDate, state);
+        if (hasData || isActivePeriodInMonth || (isTodayMonth && !emp.isHidden)) {
+          summaries.push(calculateEmployeePayroll(emp, startDate, endDate, state));
+        }
+        return;
+      }
+
+      // Build contiguous open sub-ranges within [startDate, endDate] not covered by any locked period
+      // (including cross-month periods settled in the next month, preventing double-counting).
+      const openSegments = [];
+      let segStart = null;
+      let segEnd = null;
+      monthDates.forEach(function (d) {
+        const isCovered = empLockedRanges.some(function (rng) {
+          return d >= rng.startDate && d <= rng.endDate;
+        });
+        if (!isCovered) {
+          if (!segStart) segStart = d;
+          segEnd = d;
+        } else if (segStart) {
+          openSegments.push({ startDate: segStart, endDate: segEnd });
+          segStart = null;
+          segEnd = null;
+        }
+      });
+      if (segStart) {
+        openSegments.push({ startDate: segStart, endDate: segEnd });
+      }
+
+      const hasLockedInMonth = lockedEmpIds.has(emp.id);
       const isActivePeriodInMonth =
         !emp.isHidden &&
         ((typeof emp.periodEnd === 'string' && emp.periodEnd.slice(0, 7) === ym) ||
           (typeof emp.periodStart === 'string' && emp.periodStart.slice(0, 7) === ym));
-      const hasData = hasEmployeeDataInPeriod(emp.id, startDate, endDate, state);
-      if (hasData || isActivePeriodInMonth || (isTodayMonth && !emp.isHidden)) {
-        summaries.push(calculateEmployeePayroll(emp, startDate, endDate, state));
-      }
+      openSegments.forEach(function (seg) {
+        const hasData = hasEmployeeDataInPeriod(emp.id, seg.startDate, seg.endDate, state);
+        if (hasData || (!hasLockedInMonth && (isActivePeriodInMonth || (isTodayMonth && !emp.isHidden)))) {
+          summaries.push(calculateEmployeePayroll(emp, seg.startDate, seg.endDate, state));
+        }
+      });
     });
 
     return {
@@ -1279,6 +1323,7 @@
         totalNetPay: totalNetPay,
         totalOwnerRemaining: totalOwnerRemaining,
         totalOperatingExpenses: totalOperatingExpenses,
+        totalSalonCash: fin.totalSalonCash,
         totalCashCollected: fin.totalCashCollected,
         totalSalonCard: fin.totalSalonCard,
         salonNetIncome: salonNetIncome
@@ -1608,6 +1653,8 @@
       return {
         employeeId: summary.employeeId || (empObj && empObj.id) || '',
         employeeName: summary.employeeName || (empObj && empObj.name) || 'Nhân viên',
+        startDate: summary.startDate || startDate,
+        endDate: summary.endDate || endDate,
         isResigned: Boolean(summary.isSnapshot ? summary.isResigned : (empObj && empObj.isHidden)),
         isSnapshot: Boolean(summary.isSnapshot),
         workingDays: summary.workingDays || 0,
@@ -1699,6 +1746,7 @@
     let uncollectedSalonCash = 0;
     let cashDaysCount = 0;
     let totalSalonCard = 0;
+    let totalSalonCardTip = 0;
     let cardDaysCount = 0;
 
     Object.keys(financeMap).forEach(function (iso) {
@@ -1718,6 +1766,12 @@
         Number.isFinite(Number(rec.card))
           ? Math.max(0, Math.trunc(Number(rec.card)))
           : 0;
+      const tipCardVal =
+        rec.tipCard !== null &&
+        rec.tipCard !== undefined &&
+        Number.isFinite(Number(rec.tipCard))
+          ? Math.max(0, Math.trunc(Number(rec.tipCard)))
+          : 0;
 
       if (cashVal > 0) {
         totalSalonCash += cashVal;
@@ -1729,6 +1783,9 @@
       if (cardVal > 0) {
         totalSalonCard += cardVal;
         cardDaysCount++;
+      }
+      if (tipCardVal > 0) {
+        totalSalonCardTip += tipCardVal;
       }
     });
 
@@ -1754,6 +1811,7 @@
       cashCollectionCount: cashCollections.length,
       totalCashCollected: totalCashCollected,
       totalSalonCard: totalSalonCard,
+      totalSalonCardTip: totalSalonCardTip,
       cardDaysCount: cardDaysCount
     };
   }

@@ -832,12 +832,15 @@ Deno.serve(async (req: Request) => {
 
       let totalCash = 0;
       let totalCard = 0;
-      let totalTip = 0;
+      let totalTipCash = 0;
+      let totalTipCard = 0;
       for (const it of sanitizedItems) {
         if (it.paymentMethod === 'card') totalCard += it.amount;
         else totalCash += it.amount;
-        totalTip += it.tip;
+        if (it.tipPaymentMethod === 'card') totalTipCard += it.tip;
+        else totalTipCash += it.tip;
       }
+      const totalTip = totalTipCash + totalTipCard;
       const totalRevenue = totalCash + totalCard;
       const advanceAmount = Math.max(0, Math.trunc(Number(rawEntry.advanceAmount) || 0));
       const advanceTime = String(rawEntry.advanceTime ?? '');
@@ -882,6 +885,8 @@ Deno.serve(async (req: Request) => {
         card: totalCard,
         revenue: totalRevenue,
         tip: totalTip,
+        tipCash: totalTipCash,
+        tipCard: totalTipCard,
         isOffDay: false
       };
       const nextDailyEntries = existingDailyArr
@@ -909,11 +914,51 @@ Deno.serve(async (req: Request) => {
             ])
           : otherAdvs;
 
+      let finCash = 0;
+      let finCard = 0;
+      let finTipCard = 0;
+      let finHasAny = false;
+      for (const e of nextDailyEntries) {
+        if (!e || e.isOffDay) continue;
+        if (e.cash !== undefined && e.cash !== null) {
+          finHasAny = true;
+          finCash += Math.max(0, Math.trunc(Number(e.cash) || 0));
+        }
+        if (e.card !== undefined && e.card !== null) {
+          finHasAny = true;
+          finCard += Math.max(0, Math.trunc(Number(e.card) || 0));
+        }
+        if (e.tipCard !== undefined && e.tipCard !== null) {
+          finTipCard += Math.max(0, Math.trunc(Number(e.tipCard) || 0));
+        }
+      }
+      const prevFin =
+        existingPayload.salonDailyFinance && typeof existingPayload.salonDailyFinance === 'object'
+          ? (existingPayload.salonDailyFinance as Json)
+          : null;
+      const nextFinCash = finCash > 0 ? finCash : null;
+      const keepFinCollected = Boolean(
+        prevFin &&
+          prevFin.cashCollected === true &&
+          Math.max(0, Math.trunc(Number(prevFin.cash) || 0)) === (nextFinCash ?? 0)
+      );
+      const nextSalonDailyFinance =
+        !finHasAny && finCash === 0 && finCard === 0 && finTipCard === 0
+          ? null
+          : {
+              cash: nextFinCash,
+              card: finCard > 0 ? finCard : null,
+              tipCard: finTipCard > 0 ? finTipCard : 0,
+              cashCollected: keepFinCollected,
+              cashCollectionId: keepFinCollected ? (prevFin?.cashCollectionId ?? null) : null
+            };
+
       const nextPayload: Json = {
         ...existingPayload,
         staffDayEntries: nextStaffDayEntries,
         dailyEntries: nextDailyEntries,
-        advances: nextAdvances
+        advances: nextAdvances,
+        salonDailyFinance: nextSalonDailyFinance
       };
 
       const upsertRes = await adminClient
