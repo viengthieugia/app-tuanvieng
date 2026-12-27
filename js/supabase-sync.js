@@ -1797,10 +1797,27 @@
         });
       }
       try { localStorage.removeItem('so_luong_staff_mascots_cache_v1'); } catch (e) { /* ignore */ }
+      try {
+        await deleteSalonLogo(salonId);
+      } catch (delLogoErr) { /* ignore */ }
+      authState.salonLogosById = authState.salonLogosById || {};
+      authState.salonLogosById[salonId] = '';
+      try {
+        const rawLogoMap = localStorage.getItem('so_luong_salon_logos_cache_v1');
+        if (rawLogoMap) {
+          const logoMap = JSON.parse(rawLogoMap);
+          if (logoMap && salonId in logoMap) {
+            delete logoMap[salonId];
+            localStorage.setItem('so_luong_salon_logos_cache_v1', JSON.stringify(logoMap));
+          }
+        }
+      } catch (e) { /* ignore */ }
 
       const base = freshState || storage.createDefaultState();
       base.settings = base.settings || {};
       base.settings.appName = 'Salon của tôi';
+      base.settings.salonLogo = '';
+      base.settings.salonLogoCleared = true;
       if ('name' in base.settings) delete base.settings.name;
       base.meta = base.meta || {};
       base.meta.cleanResetVersion = CLEAN_RESET_VERSION;

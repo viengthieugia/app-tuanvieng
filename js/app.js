@@ -33221,10 +33221,18 @@
                             return;
                           }
                           close2();
+                          const resetSid = getActiveSalonIdForLogo();
                           state = storage.createDefaultState();
                           state.settings = state.settings || {};
                           state.settings.appName = 'Salon của tôi';
+                          state.settings.salonLogo = '';
+                          state.settings.salonLogoCleared = true;
                           if ('name' in state.settings) delete state.settings.name;
+                          setCachedSalonLogo(resetSid, '');
+                          if (App.supabaseSync && App.supabaseSync.authState) {
+                            App.supabaseSync.authState.salonLogosById = App.supabaseSync.authState.salonLogosById || {};
+                            App.supabaseSync.authState.salonLogosById[resetSid] = '';
+                          }
                           storage.saveStateRaw(state);
                           storage.clearUndoStack();
                           if (App.supabaseSync && typeof App.supabaseSync.resetCurrentSalonData === 'function') {
