@@ -1961,7 +1961,10 @@
     const closeXBtn = document.getElementById('modal-close-x');
     if (closeXBtn) closeXBtn.classList.remove('hidden');
     const overlay = document.getElementById('modal-overlay');
-    if (overlay) overlay.classList.add('hidden');
+    if (overlay) {
+      overlay.classList.add('hidden');
+      overlay.classList.remove('modal-overlay-flex-list');
+    }
   }
 
   function openModal(opts) {
@@ -1976,7 +1979,11 @@
     const closeXBtn = document.getElementById('modal-close-x');
     if (closeXBtn) closeXBtn.classList.toggle('hidden', uiState.modalPreventDismiss);
 
-    box.className = 'modal-box' + (opts.xlarge ? ' modal-xl' : opts.large ? ' modal-lg' : '');
+    overlay.classList.toggle('modal-overlay-flex-list', Boolean(opts && opts.flexListModal));
+    box.className =
+      'modal-box' +
+      (opts.xlarge ? ' modal-xl' : opts.large ? ' modal-lg' : '') +
+      (opts.flexListModal ? ' modal-flex-list' : '');
     titleEl.textContent = opts.title || 'Thông báo';
     bodyEl.innerHTML = opts.bodyHTML || '';
     footerEl.innerHTML = '';
@@ -2544,6 +2551,19 @@
           isKioskModeActive() ||
           Boolean(supaAuth && supaAuth.mode === 'owner' && uiState && uiState.employeePortalMode)
       );
+    }
+    const mobileHomeBtn = document.getElementById('btn-mobile-top-home');
+    const mobileLogoutBtn = document.getElementById('btn-mobile-top-logout');
+    const showMobileLogout = Boolean(
+      showHeaderLogout &&
+      !isKioskModeActive() &&
+      !(supaAuth && supaAuth.mode === 'owner' && uiState && uiState.employeePortalMode)
+    );
+    if (mobileHomeBtn) {
+      mobileHomeBtn.classList.toggle('hidden', showMobileLogout);
+    }
+    if (mobileLogoutBtn) {
+      mobileLogoutBtn.classList.toggle('hidden', !showMobileLogout);
     }
     syncKioskThemeClass();
 
@@ -22939,7 +22959,7 @@
     return false;
   }
 
-  function renderAdminOwnersModalBodyHTML() {
+  function getAdminOwnersGroups() {
     const supaAuth = App.supabaseSync ? App.supabaseSync.authState : null;
     const staffEmailSet = buildAdminStaffEmailSet(supaAuth);
     const allProfiles = (supaAuth && Array.isArray(supaAuth.adminProfiles) ? supaAuth.adminProfiles : [])
@@ -22979,33 +22999,157 @@
       else pendingOwners.push(p);
     });
 
+    const sortNewestFirst = function (a, b) {
+      const ta = Date.parse(String((a && (a.updated_at || a.created_at)) || '')) || 0;
+      const tb = Date.parse(String((b && (b.updated_at || b.created_at)) || '')) || 0;
+      return tb - ta;
+    };
+    trialOwners.sort(sortNewestFirst);
+    lockedOwners.sort(sortNewestFirst);
+    pendingOwners.sort(sortNewestFirst);
+    activeOwners.sort(function (a, b) {
+      const ta = Date.parse(String((a && (a.activated_at || a.updated_at || a.created_at)) || '')) || 0;
+      const tb = Date.parse(String((b && (b.activated_at || b.updated_at || b.created_at)) || '')) || 0;
+      return tb - ta;
+    });
+
+    return {
+      trialOwners: trialOwners,
+      lockedOwners: lockedOwners,
+      pendingOwners: pendingOwners,
+      activeOwners: activeOwners,
+      canAddSuperAdmin: canAddSuperAdmin,
+      ownerMetaMap: ownerMetaMap
+    };
+  }
+
+  function renderAdminOwnerRowBySection(section, p, groups) {
+    try {
+      const pid = String((p && p.id) || '');
+      const pemail = String((p && p.email) || '—');
+      const canAddSuperAdmin = Boolean(groups && groups.canAddSuperAdmin);
+      const ownerMetaMap = (groups && groups.ownerMetaMap) || {};
+
+      if (section === 'locked') {
+        const statusText = p.is_approved === true ? 'Đang tạm khóa' : 'Chờ kích hoạt · Đã khóa';
+        return (
+          '<div class="admin-owner-row admin-owner-row-compact">' +
+          '  <div class="admin-owner-info-line">' +
+          '    <span class="fw-600 admin-owner-email">' + utils.escapeHTML(pemail) + '</span>' +
+          '    <span class="badge badge-danger">' + utils.escapeHTML(statusText) + '</span>' +
+          '  </div>' +
+          '  <div class="admin-owner-actions">' +
+          '    <button type="button" class="btn btn-xs btn-primary" data-action="admin-toggle-lock" data-profile-id="' + utils.escapeHTML(pid) + '" data-next-locked="0">Mở khóa</button>' +
+          (p.is_approved !== true
+            ? '    <button type="button" class="btn btn-xs btn-outline" data-action="admin-activate-owner" data-profile-id="' + utils.escapeHTML(pid) + '" data-profile-email="' + utils.escapeHTML(pemail) + '">Kích hoạt</button>'
+            : '') +
+          '  </div>' +
+          '</div>'
+        );
+      }
+
+      if (section === 'trial') {
+        const trialText = formatTrialBadgeText(p);
+        return (
+          '<div class="admin-owner-row admin-owner-row-compact">' +
+          '  <div class="admin-owner-info-line">' +
+          '    <span class="fw-600 admin-owner-email">' + utils.escapeHTML(pemail) + '</span>' +
+          '    <span class="badge badge-info">' + utils.escapeHTML(trialText) + '</span>' +
+          '  </div>' +
+          '  <div class="admin-owner-actions">' +
+          '    <button type="button" class="btn btn-xs btn-primary" data-action="admin-activate-owner" data-profile-id="' + utils.escapeHTML(pid) + '" data-profile-email="' + utils.escapeHTML(pemail) + '">Kích hoạt</button>' +
+          (canAddSuperAdmin
+            ? '    <button type="button" class="btn btn-xs btn-outline" data-action="admin-promote-super-admin" data-profile-id="' + utils.escapeHTML(pid) + '" data-profile-email="' + utils.escapeHTML(pemail) + '">Super Admin</button>'
+            : '') +
+          '    <button type="button" class="btn btn-xs btn-danger" data-action="admin-delete-user" data-profile-id="' + utils.escapeHTML(pid) + '" data-profile-email="' + utils.escapeHTML(pemail) + '">Xóa</button>' +
+          '  </div>' +
+          '</div>'
+        );
+      }
+
+      if (section === 'pending') {
+        return (
+          '<div class="admin-owner-row admin-owner-row-compact">' +
+          '  <div class="admin-owner-info-line">' +
+          '    <span class="fw-600 admin-owner-email">' + utils.escapeHTML(pemail) + '</span>' +
+          '    <span class="badge badge-warning">Chờ kích hoạt</span>' +
+          '  </div>' +
+          '  <div class="admin-owner-actions">' +
+          '    <button type="button" class="btn btn-xs btn-primary" data-action="admin-activate-owner" data-profile-id="' + utils.escapeHTML(pid) + '" data-profile-email="' + utils.escapeHTML(pemail) + '">Kích hoạt</button>' +
+          '    <button type="button" class="btn btn-xs btn-outline" data-action="admin-promote-super-admin" data-profile-id="' + utils.escapeHTML(pid) + '" data-profile-email="' + utils.escapeHTML(pemail) + '"' + (canAddSuperAdmin ? '' : ' title="Đã đạt tối đa 5 Super Admin"') + '>Super Admin</button>' +
+          '    <button type="button" class="btn btn-xs btn-danger" data-action="admin-delete-user" data-profile-id="' + utils.escapeHTML(pid) + '" data-profile-email="' + utils.escapeHTML(pemail) + '">Xóa</button>' +
+          '  </div>' +
+          '</div>'
+        );
+      }
+
+      const isLocked = Boolean(p && p.is_locked === true);
+      const salonLimit = Math.max(1, Math.min(8, Math.trunc(Number(p && p.salon_limit) || 1)));
+      const meta = ownerMetaMap[pid] || null;
+      const salonsList = meta && Array.isArray(meta.salons) && meta.salons.length
+        ? meta.salons
+        : [{ id: 'default', name: 'Salon của tôi' }];
+      const isMulti = salonLimit >= 2 || salonsList.length >= 2;
+      const customNames = salonsList
+        .map(function (s) { return String((s && s.name) || '').trim(); })
+        .filter(function (nm) { return nm && !isDefaultSalonName(nm); });
+      let salonText = '';
+      if (customNames.length > 0) {
+        salonText = isMulti
+          ? customNames.slice(0, 2).join(' / ') + (customNames.length > 2 ? ' ...' : '')
+          : customNames[0];
+      }
+      const firstSalon = salonsList[0] || { id: 'default', name: 'Salon của tôi' };
+      return (
+        '<div class="admin-owner-row admin-owner-card-2line">' +
+        '  <div class="admin-owner-top-row">' +
+        '    <div class="admin-owner-email-wrap">' +
+        '      <span class="fw-600 admin-owner-email" title="' + utils.escapeHTML(pemail) + '">' + utils.escapeHTML(pemail) + '</span>' +
+        (salonText
+          ? '      <span class="admin-owner-salon-inline ' + (isMulti ? 'admin-owner-multi-salon' : 'text-muted') + '"' +
+            (isMulti ? ' style="cursor:pointer;text-decoration:underline dotted" data-action="admin-open-owner-salons-modal" data-owner-id="' + utils.escapeHTML(pid) + '" data-owner-email="' + utils.escapeHTML(pemail) + '"' : '') +
+            ' title="' + utils.escapeHTML(salonText) + '">- ' + utils.escapeHTML(salonText) + '</span>'
+          : '') +
+        (isLocked ? ' <span class="badge badge-danger">Đã khóa</span>' : '') +
+        '    </div>' +
+        '  </div>' +
+        '  <div class="admin-owner-actions-row">' +
+        '    <button type="button" class="btn btn-xs btn-outline" data-action="admin-toggle-lock" data-profile-id="' + utils.escapeHTML(pid) + '" data-next-locked="' + (isLocked ? '0' : '1') + '">' + (isLocked ? 'Mở khóa' : 'Khóa') + '</button>' +
+        '    <button type="button" class="btn btn-xs btn-outline" data-action="admin-deactivate-owner" data-profile-id="' + utils.escapeHTML(pid) + '" data-profile-email="' + utils.escapeHTML(pemail) + '">Hủy kích hoạt</button>' +
+        '    <button type="button" class="btn btn-xs btn-outline" data-action="admin-open-owner-salon-limit" data-profile-id="' + utils.escapeHTML(pid) + '" data-profile-email="' + utils.escapeHTML(pemail) + '" data-salon-limit="' + salonLimit + '">Thêm salon</button>' +
+        '    <button type="button" class="btn btn-xs btn-primary" data-action="admin-inspect-owner-salon" data-owner-id="' + utils.escapeHTML(pid) + '" data-owner-email="' + utils.escapeHTML(pemail) + '" data-salon-id="' + utils.escapeHTML(firstSalon.id) + '" data-salon-name="' + utils.escapeHTML(firstSalon.name) + '">Xem salon</button>' +
+        '  </div>' +
+        '</div>'
+      );
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function renderAdminOwnersModalBodyHTML() {
+    const groups = getAdminOwnersGroups();
+    const trialOwners = groups.trialOwners;
+    const lockedOwners = groups.lockedOwners;
+    const pendingOwners = groups.pendingOwners;
+    const activeOwners = groups.activeOwners;
+
+    const visibleTrialOwners = trialOwners.slice(0, 1);
+    const visibleLockedOwners = lockedOwners.slice(0, 1);
+    const visiblePendingOwners = pendingOwners.slice(0, 1);
+    const visibleActiveOwners = activeOwners.slice(0, 1);
+
     const lockedHTML = lockedOwners.length
       ? '<div class="admin-subcard mb-3">' +
         '  <div class="admin-subcard-head">' +
         '    <span class="fw-bold">🔒 Tài khoản đang bị tạm khóa (' + lockedOwners.length + ')</span>' +
+        (lockedOwners.length > 1
+          ? '    <div class="admin-owner-actions">' +
+            '      <button type="button" class="btn btn-xs btn-outline" data-action="admin-open-owners-section-modal" data-section="locked">Mở rộng</button>' +
+            '    </div>'
+          : '') +
         '  </div>' +
         '  <div class="admin-owner-list">' +
-        lockedOwners
-          .map(function (p) {
-            const pid = String(p.id || '');
-            const pemail = String(p.email || '—');
-            const statusText = p.is_approved === true ? 'Đang tạm khóa' : 'Chờ kích hoạt · Đã khóa';
-            return (
-              '<div class="admin-owner-row admin-owner-row-compact">' +
-              '  <div class="admin-owner-info-line">' +
-              '    <span class="fw-600 admin-owner-email">' + utils.escapeHTML(pemail) + '</span>' +
-              '    <span class="badge badge-danger">' + utils.escapeHTML(statusText) + '</span>' +
-              '  </div>' +
-              '  <div class="admin-owner-actions">' +
-              '    <button type="button" class="btn btn-xs btn-primary" data-action="admin-toggle-lock" data-profile-id="' + utils.escapeHTML(pid) + '" data-next-locked="0">Mở khóa</button>' +
-              (p.is_approved !== true
-                ? '    <button type="button" class="btn btn-xs btn-outline" data-action="admin-activate-owner" data-profile-id="' + utils.escapeHTML(pid) + '" data-profile-email="' + utils.escapeHTML(pemail) + '">Kích hoạt</button>'
-                : '') +
-              '  </div>' +
-              '</div>'
-            );
-          })
-          .join('') +
+        visibleLockedOwners.map(function (p) { return renderAdminOwnerRowBySection('locked', p, groups); }).join('') +
         '  </div>' +
         '</div>'
       : '';
@@ -23014,31 +23158,15 @@
       '<div class="admin-subcard mb-3">' +
       '  <div class="admin-subcard-head">' +
       '    <span class="fw-bold">🧪 Salon dùng thử (' + trialOwners.length + ')</span>' +
+      (trialOwners.length > 1
+        ? '    <div class="admin-owner-actions">' +
+          '      <button type="button" class="btn btn-xs btn-outline" data-action="admin-open-owners-section-modal" data-section="trial">Mở rộng</button>' +
+          '    </div>'
+        : '') +
       '  </div>' +
-      (trialOwners.length
+      (visibleTrialOwners.length
         ? '<div class="admin-owner-list">' +
-          trialOwners
-            .map(function (p) {
-              const pid = String(p.id || '');
-              const pemail = String(p.email || '—');
-              const trialText = formatTrialBadgeText(p);
-              return (
-                '<div class="admin-owner-row admin-owner-row-compact">' +
-                '  <div class="admin-owner-info-line">' +
-                '    <span class="fw-600 admin-owner-email">' + utils.escapeHTML(pemail) + '</span>' +
-                '    <span class="badge badge-info">' + utils.escapeHTML(trialText) + '</span>' +
-                '  </div>' +
-                '  <div class="admin-owner-actions">' +
-                '    <button type="button" class="btn btn-xs btn-primary" data-action="admin-activate-owner" data-profile-id="' + utils.escapeHTML(pid) + '" data-profile-email="' + utils.escapeHTML(pemail) + '">Kích hoạt</button>' +
-                (canAddSuperAdmin
-                  ? '    <button type="button" class="btn btn-xs btn-outline" data-action="admin-promote-super-admin" data-profile-id="' + utils.escapeHTML(pid) + '" data-profile-email="' + utils.escapeHTML(pemail) + '">Super Admin</button>'
-                  : '') +
-                '    <button type="button" class="btn btn-xs btn-danger" data-action="admin-delete-user" data-profile-id="' + utils.escapeHTML(pid) + '" data-profile-email="' + utils.escapeHTML(pemail) + '">Xóa</button>' +
-                '  </div>' +
-                '</div>'
-              );
-            })
-            .join('') +
+          visibleTrialOwners.map(function (p) { return renderAdminOwnerRowBySection('trial', p, groups); }).join('') +
           '</div>'
         : '<div class="small text-muted">Chưa có email nào đang dùng thử.</div>') +
       '</div>';
@@ -23047,86 +23175,18 @@
       '<div class="admin-subcard mb-3">' +
       '  <div class="admin-subcard-head">' +
       '    <span class="fw-bold">⏳ Salon chờ kích hoạt (' + pendingOwners.length + ')</span>' +
+      (pendingOwners.length > 1
+        ? '    <div class="admin-owner-actions">' +
+          '      <button type="button" class="btn btn-xs btn-outline" data-action="admin-open-owners-section-modal" data-section="pending">Mở rộng</button>' +
+          '    </div>'
+        : '') +
       '  </div>' +
-      (pendingOwners.length
+      (visiblePendingOwners.length
         ? '<div class="admin-owner-list">' +
-          pendingOwners
-            .map(function (p) {
-              const pid = String(p.id || '');
-              const pemail = String(p.email || '—');
-              return (
-                '<div class="admin-owner-row admin-owner-row-compact">' +
-                '  <div class="admin-owner-info-line">' +
-                '    <span class="fw-600 admin-owner-email">' + utils.escapeHTML(pemail) + '</span>' +
-                '    <span class="badge badge-warning">Chờ kích hoạt</span>' +
-                '  </div>' +
-                '  <div class="admin-owner-actions">' +
-                '    <button type="button" class="btn btn-xs btn-primary" data-action="admin-activate-owner" data-profile-id="' + utils.escapeHTML(pid) + '" data-profile-email="' + utils.escapeHTML(pemail) + '">Kích hoạt</button>' +
-                '    <button type="button" class="btn btn-xs btn-outline" data-action="admin-promote-super-admin" data-profile-id="' + utils.escapeHTML(pid) + '" data-profile-email="' + utils.escapeHTML(pemail) + '"' + (canAddSuperAdmin ? '' : ' title="Đã đạt tối đa 5 Super Admin"') + '>Super Admin</button>' +
-                '    <button type="button" class="btn btn-xs btn-danger" data-action="admin-delete-user" data-profile-id="' + utils.escapeHTML(pid) + '" data-profile-email="' + utils.escapeHTML(pemail) + '">Xóa</button>' +
-                '  </div>' +
-                '</div>'
-              );
-            })
-            .join('') +
+          visiblePendingOwners.map(function (p) { return renderAdminOwnerRowBySection('pending', p, groups); }).join('') +
           '</div>'
         : '<div class="small text-muted">Không có email nào đang chờ kích hoạt.</div>') +
       '</div>';
-
-    activeOwners.sort(function (a, b) {
-      const ta = Date.parse(String(a.activated_at || a.updated_at || a.created_at || '')) || 0;
-      const tb = Date.parse(String(b.activated_at || b.updated_at || b.created_at || '')) || 0;
-      return tb - ta;
-    });
-
-    const visibleActiveOwners = activeOwners.slice(0, 1);
-
-    const renderActiveOwnerCardHTML = function (p) {
-      try {
-        const pid = String((p && p.id) || '');
-        const pemail = String((p && p.email) || '—');
-        const isLocked = Boolean(p && p.is_locked === true);
-        const salonLimit = Math.max(1, Math.min(8, Math.trunc(Number(p && p.salon_limit) || 1)));
-        const meta = ownerMetaMap[pid] || null;
-        const salonsList = meta && Array.isArray(meta.salons) && meta.salons.length
-          ? meta.salons
-          : [{ id: 'default', name: 'Salon của tôi' }];
-        const isMulti = salonLimit >= 2 || salonsList.length >= 2;
-        const customNames = salonsList
-          .map(function (s) { return String((s && s.name) || '').trim(); })
-          .filter(function (nm) { return nm && !isDefaultSalonName(nm); });
-        let salonText = '';
-        if (customNames.length > 0) {
-          salonText = isMulti
-            ? customNames.slice(0, 2).join(' / ') + (customNames.length > 2 ? ' ...' : '')
-            : customNames[0];
-        }
-        const firstSalon = salonsList[0] || { id: 'default', name: 'Salon của tôi' };
-        return (
-          '<div class="admin-owner-row admin-owner-card-2line">' +
-          '  <div class="admin-owner-top-row">' +
-          '    <div class="admin-owner-email-wrap">' +
-          '      <span class="fw-600 admin-owner-email" title="' + utils.escapeHTML(pemail) + '">' + utils.escapeHTML(pemail) + '</span>' +
-          (salonText
-            ? '      <span class="admin-owner-salon-inline ' + (isMulti ? 'admin-owner-multi-salon' : 'text-muted') + '"' +
-              (isMulti ? ' style="cursor:pointer;text-decoration:underline dotted" data-action="admin-open-owner-salons-modal" data-owner-id="' + utils.escapeHTML(pid) + '" data-owner-email="' + utils.escapeHTML(pemail) + '"' : '') +
-              ' title="' + utils.escapeHTML(salonText) + '">- ' + utils.escapeHTML(salonText) + '</span>'
-            : '') +
-          (isLocked ? ' <span class="badge badge-danger">Đã khóa</span>' : '') +
-          '    </div>' +
-          '  </div>' +
-          '  <div class="admin-owner-actions-row">' +
-          '    <button type="button" class="btn btn-xs btn-outline" data-action="admin-toggle-lock" data-profile-id="' + utils.escapeHTML(pid) + '" data-next-locked="' + (isLocked ? '0' : '1') + '">' + (isLocked ? 'Mở khóa' : 'Khóa') + '</button>' +
-          '    <button type="button" class="btn btn-xs btn-outline" data-action="admin-deactivate-owner" data-profile-id="' + utils.escapeHTML(pid) + '" data-profile-email="' + utils.escapeHTML(pemail) + '">Hủy kích hoạt</button>' +
-          '    <button type="button" class="btn btn-xs btn-outline" data-action="admin-open-owner-salon-limit" data-profile-id="' + utils.escapeHTML(pid) + '" data-profile-email="' + utils.escapeHTML(pemail) + '" data-salon-limit="' + salonLimit + '">Thêm salon</button>' +
-          '    <button type="button" class="btn btn-xs btn-primary" data-action="admin-inspect-owner-salon" data-owner-id="' + utils.escapeHTML(pid) + '" data-owner-email="' + utils.escapeHTML(pemail) + '" data-salon-id="' + utils.escapeHTML(firstSalon.id) + '" data-salon-name="' + utils.escapeHTML(firstSalon.name) + '">Xem salon</button>' +
-          '  </div>' +
-          '</div>'
-        );
-      } catch (e) {
-        return '';
-      }
-    };
 
     const activeHTML =
       '<div class="admin-subcard">' +
@@ -23135,13 +23195,13 @@
       '    <div class="admin-owner-actions">' +
       '      <button type="button" class="btn btn-xs btn-outline" data-action="admin-open-search-salons-modal">🔍 Tìm kiếm</button>' +
       (activeOwners.length > 1
-        ? '      <button type="button" class="btn btn-xs btn-outline" data-action="admin-open-active-owners-modal">Mở rộng</button>'
+        ? '      <button type="button" class="btn btn-xs btn-outline" data-action="admin-open-owners-section-modal" data-section="active">Mở rộng</button>'
         : '') +
       '    </div>' +
       '  </div>' +
       (visibleActiveOwners.length
         ? '<div class="admin-owner-list">' +
-          visibleActiveOwners.map(renderActiveOwnerCardHTML).join('') +
+          visibleActiveOwners.map(function (p) { return renderAdminOwnerRowBySection('active', p, groups); }).join('') +
           '</div>'
         : '<div class="small text-muted">Chưa có Chủ salon nào đang hoạt động.</div>') +
       '</div>';
@@ -23175,6 +23235,78 @@
         }
       ]
     });
+  }
+
+  function openAdminOwnersSectionModal(section) {
+    const groups = getAdminOwnersGroups();
+    const metaMap = {
+      trial: {
+        title: '🧪 Danh sách Salon dùng thử (' + groups.trialOwners.length + ')',
+        items: groups.trialOwners,
+        emptyText: 'Chưa có email nào đang dùng thử.'
+      },
+      locked: {
+        title: '🔒 Tài khoản đang bị tạm khóa (' + groups.lockedOwners.length + ')',
+        items: groups.lockedOwners,
+        emptyText: 'Không có tài khoản nào đang bị tạm khóa.'
+      },
+      pending: {
+        title: '⏳ Danh sách Salon chờ kích hoạt (' + groups.pendingOwners.length + ')',
+        items: groups.pendingOwners,
+        emptyText: 'Không có email nào đang chờ kích hoạt.'
+      },
+      active: {
+        title: '🏪 Danh sách Salon hoạt động (' + groups.activeOwners.length + ')',
+        items: groups.activeOwners,
+        emptyText: 'Chưa có Chủ salon nào đang hoạt động.'
+      }
+    };
+    const cfg = metaMap[section];
+    if (!cfg) {
+      openAdminOwnersModal();
+      return;
+    }
+    uiState.adminActiveModal = 'owners_' + section;
+    const listHTML = cfg.items.length
+      ? '<div class="admin-owner-list">' +
+        cfg.items.map(function (p) { return renderAdminOwnerRowBySection(section, p, groups); }).join('') +
+        '</div>'
+      : '<div class="small text-muted">' + utils.escapeHTML(cfg.emptyText) + '</div>';
+
+    openModal({
+      title: cfg.title,
+      flexListModal: true,
+      bodyHTML: listHTML,
+      buttons: [
+        {
+          label: 'Thu gọn',
+          className: 'btn-outline',
+          onClick: function (close) {
+            close();
+            openAdminOwnersModal();
+          }
+        }
+      ]
+    });
+  }
+
+  function reopenAdminModalByState(modalKey) {
+    const key = String(modalKey || uiState.adminActiveModal || '');
+    if (key === 'owners') {
+      openAdminOwnersModal();
+    } else if (key === 'owners_trial') {
+      openAdminOwnersSectionModal('trial');
+    } else if (key === 'owners_locked') {
+      openAdminOwnersSectionModal('locked');
+    } else if (key === 'owners_pending') {
+      openAdminOwnersSectionModal('pending');
+    } else if (key === 'owners_active') {
+      openAdminOwnersSectionModal('active');
+    } else if (key === 'super_admins') {
+      openAdminSuperAdminsModal();
+    } else if (key === 'salons') {
+      openAdminSalonsManageModal();
+    }
   }
 
   function renderAdminSuperAdminsModalBodyHTML() {
@@ -23663,27 +23795,6 @@
       }
     };
 
-    const lockedOwnersListHTML = lockedOwners.length
-      ? '<div class="admin-locked-owners-list">' +
-        lockedOwners
-          .map(function (p) {
-            const pid = String((p && p.id) || '');
-            const pemail = String((p && p.email) || '—');
-            const statusText = p.is_approved === true ? 'Đang tạm khóa' : 'Chờ kích hoạt · Đã khóa';
-            return (
-              '<div class="admin-locked-owner-item">' +
-              '  <div class="admin-locked-owner-meta">' +
-              '    <span class="admin-locked-owner-email" title="' + utils.escapeHTML(pemail) + '">' + utils.escapeHTML(pemail) + '</span>' +
-              '    <span class="admin-locked-owner-status">🔒 ' + utils.escapeHTML(statusText) + '</span>' +
-              '  </div>' +
-              '  <button type="button" class="btn btn-xs btn-primary" data-action="admin-toggle-lock" data-profile-id="' + utils.escapeHTML(pid) + '" data-next-locked="0">Mở khóa</button>' +
-              '</div>'
-            );
-          })
-          .join('') +
-        '</div>'
-      : '';
-
     const accountRowHTML = isSuperAdmin
       ? '<div class="admin-home-middle">' +
         '  <div class="admin-row-2">' +
@@ -23696,15 +23807,6 @@
                 '<div class="admin-action-tile is-editing" data-drag-group="account" data-drag-key="' + utils.escapeHTML(key) + '">' +
                 '  <span class="admin-action-tile-label">' + utils.escapeHTML(item.label) + '</span>' +
                 '  <span class="admin-action-tile-sub">' + utils.escapeHTML(item.sub) + '</span>' +
-                '</div>'
-              );
-            }
-            if (key === 'owners' && lockedOwners.length) {
-              return (
-                '<div class="admin-action-tile admin-owners-tile-has-locked" data-action="' + utils.escapeHTML(item.action) + '" role="button" tabindex="0">' +
-                '  <span class="admin-action-tile-label">' + utils.escapeHTML(item.label) + '</span>' +
-                '  <span class="admin-action-tile-sub">' + utils.escapeHTML(item.sub) + '</span>' +
-                lockedOwnersListHTML +
                 '</div>'
               );
             }
@@ -23765,7 +23867,8 @@
     if (ownerTile && salonGrid) {
       const ownerHeight = ownerTile.getBoundingClientRect().height;
       if (ownerHeight > 0) {
-        salonGrid.style.setProperty('--admin-salon-min-h', Math.round(ownerHeight * 1.5) + 'px');
+        const clampedMinH = Math.max(104, Math.min(132, Math.round(ownerHeight * 1.5)));
+        salonGrid.style.setProperty('--admin-salon-min-h', clampedMinH + 'px');
       }
     }
 
@@ -25082,6 +25185,12 @@
         } else {
           switchTab('overview');
         }
+      });
+    }
+    const mobileLogoutBtnEl = document.getElementById('btn-mobile-top-logout');
+    if (mobileLogoutBtnEl) {
+      mobileLogoutBtnEl.addEventListener('click', function () {
+        confirmSignOutWithPendingCheck(false);
       });
     }
     const mobileSalonNameEl = document.getElementById('mobile-top-salon-name');
@@ -30040,8 +30149,7 @@
             actEl.disabled = false;
             if (isAdminDashboardActive()) {
               renderAdminDashboard();
-              if (uiState.adminActiveModal === 'owners') openAdminOwnersModal();
-              else if (uiState.adminActiveModal === 'super_admins') openAdminSuperAdminsModal();
+              reopenAdminModalByState();
             } else {
               renderSettings();
             }
@@ -30215,81 +30323,11 @@
           } catch (e) { /* ignore */ }
           return;
         }
-        if (action === 'admin-open-active-owners-modal') {
-          try {
-            const supaAuth = App.supabaseSync ? App.supabaseSync.authState : null;
-            const ownerMetaMap = (supaAuth && supaAuth.ownerSalonMetaMap) || {};
-            const activeOwners = (supaAuth && Array.isArray(supaAuth.adminProfiles) ? supaAuth.adminProfiles : [])
-              .filter(function (p) {
-                if (!p) return false;
-                const roleLower = String(p.role || '').trim().toLowerCase();
-                const em = String(p.email || '').trim().toLowerCase();
-                return roleLower !== 'staff' && roleLower !== 'admin' && roleLower !== 'super_admin' && em !== 'viengthieugia@gmail.com' && p.is_approved === true;
-              });
-            activeOwners.sort(function (a, b) {
-              const ta = Date.parse(String(a.activated_at || a.updated_at || a.created_at || '')) || 0;
-              const tb = Date.parse(String(b.activated_at || b.updated_at || b.created_at || '')) || 0;
-              return tb - ta;
-            });
-            const listHTML = activeOwners.length
-              ? '<div class="admin-owner-list" style="max-height:60vh;overflow-y:auto">' +
-                activeOwners.map(function (p) {
-                  const pid = String((p && p.id) || '');
-                  const pemail = String((p && p.email) || '—');
-                  const isLocked = Boolean(p && p.is_locked === true);
-                  const salonLimit = Math.max(1, Math.min(8, Math.trunc(Number(p && p.salon_limit) || 1)));
-                  const meta = ownerMetaMap[pid] || null;
-                  const salonsList = meta && Array.isArray(meta.salons) && meta.salons.length
-                    ? meta.salons
-                    : [{ id: 'default', name: 'Salon của tôi' }];
-                  const isMulti = salonLimit >= 2 || salonsList.length >= 2;
-                  const customNames = salonsList
-                    .map(function (s) { return String((s && s.name) || '').trim(); })
-                    .filter(function (nm) { return nm && !isDefaultSalonName(nm); });
-                  const salonText = customNames.length > 0
-                    ? (isMulti ? customNames.slice(0, 2).join(' / ') + (customNames.length > 2 ? ' ...' : '') : customNames[0])
-                    : '';
-                  const firstSalon = salonsList[0] || { id: 'default', name: 'Salon của tôi' };
-                  return (
-                    '<div class="admin-owner-row admin-owner-card-2line">' +
-                    '  <div class="admin-owner-top-row">' +
-                    '    <div class="admin-owner-email-wrap">' +
-                    '      <span class="fw-600 admin-owner-email" title="' + utils.escapeHTML(pemail) + '">' + utils.escapeHTML(pemail) + '</span>' +
-                    (salonText
-                      ? '      <span class="admin-owner-salon-inline ' + (isMulti ? 'admin-owner-multi-salon' : 'text-muted') + '"' +
-                        (isMulti ? ' style="cursor:pointer;text-decoration:underline dotted" data-action="admin-open-owner-salons-modal" data-owner-id="' + utils.escapeHTML(pid) + '" data-owner-email="' + utils.escapeHTML(pemail) + '"' : '') +
-                        '>- ' + utils.escapeHTML(salonText) + '</span>'
-                      : '') +
-                    (isLocked ? ' <span class="badge badge-danger">Đã khóa</span>' : '') +
-                    '    </div>' +
-                    '  </div>' +
-                    '  <div class="admin-owner-actions-row">' +
-                    '    <button type="button" class="btn btn-xs btn-outline" data-action="admin-toggle-lock" data-profile-id="' + utils.escapeHTML(pid) + '" data-next-locked="' + (isLocked ? '0' : '1') + '">' + (isLocked ? 'Mở khóa' : 'Khóa') + '</button>' +
-                    '    <button type="button" class="btn btn-xs btn-outline" data-action="admin-deactivate-owner" data-profile-id="' + utils.escapeHTML(pid) + '" data-profile-email="' + utils.escapeHTML(pemail) + '">Hủy kích hoạt</button>' +
-                    '    <button type="button" class="btn btn-xs btn-outline" data-action="admin-open-owner-salon-limit" data-profile-id="' + utils.escapeHTML(pid) + '" data-profile-email="' + utils.escapeHTML(pemail) + '" data-salon-limit="' + salonLimit + '">Thêm salon</button>' +
-                    '    <button type="button" class="btn btn-xs btn-primary" data-action="admin-inspect-owner-salon" data-owner-id="' + utils.escapeHTML(pid) + '" data-owner-email="' + utils.escapeHTML(pemail) + '" data-salon-id="' + utils.escapeHTML(firstSalon.id) + '" data-salon-name="' + utils.escapeHTML(firstSalon.name) + '">Xem salon</button>' +
-                    '  </div>' +
-                    '</div>'
-                  );
-                }).join('') +
-                '</div>'
-              : '<div class="small text-muted">Chưa có Chủ salon nào đang hoạt động.</div>';
-            openModal({
-              title: '🏪 Danh sách Salon hoạt động (' + activeOwners.length + ')',
-              xlarge: true,
-              bodyHTML: listHTML,
-              buttons: [
-                {
-                  label: 'Đóng',
-                  className: 'btn-outline',
-                  onClick: function (close) {
-                    close();
-                    openAdminOwnersModal();
-                  }
-                }
-              ]
-            });
-          } catch (e) { /* ignore */ }
+        if (action === 'admin-open-owners-section-modal' || action === 'admin-open-active-owners-modal') {
+          const section = action === 'admin-open-active-owners-modal'
+            ? 'active'
+            : (actEl.getAttribute('data-section') || 'active');
+          openAdminOwnersSectionModal(section);
           return;
         }
         if (action === 'admin-open-owner-salons-modal') {
@@ -30342,7 +30380,7 @@
         if (action === 'admin-toggle-owner-menu') {
           const pid = actEl.getAttribute('data-profile-id') || '';
           uiState.openActiveOwnerMenuId = uiState.openActiveOwnerMenuId === pid ? '' : pid;
-          if (uiState.adminActiveModal === 'owners') openAdminOwnersModal();
+          reopenAdminModalByState();
           return;
         }
         if (action === 'admin-activate-owner') {
@@ -30365,7 +30403,7 @@
                 className: 'btn-outline',
                 onClick: function (close) {
                   close();
-                  if (prevModal === 'owners') openAdminOwnersModal();
+                  reopenAdminModalByState(prevModal);
                 }
               },
               {
@@ -30391,7 +30429,7 @@
                       utils.showToast((res && res.error) || 'Không thể kích hoạt.', 'error');
                     }
                     renderAdminDashboard();
-                    if (prevModal === 'owners') openAdminOwnersModal();
+                    reopenAdminModalByState(prevModal);
                   });
                 }
               }
@@ -30414,7 +30452,7 @@
             confirmClass: 'btn-warning'
           }).then(function (ans) {
             if (!ans || !ans.confirmed) {
-              if (uiState.adminActiveModal === 'owners') openAdminOwnersModal();
+              reopenAdminModalByState();
               return;
             }
             App.supabaseSync.setProfileApproved(profileId, false).then(function (res) {
@@ -30424,7 +30462,7 @@
                 utils.showToast((res && res.error) || 'Không thể hủy kích hoạt.', 'error');
               }
               renderAdminDashboard();
-              if (uiState.adminActiveModal === 'owners') openAdminOwnersModal();
+              reopenAdminModalByState();
             });
           });
           return;
@@ -30439,7 +30477,7 @@
             if (res && res.ok) {
               utils.showToast(nextLocked ? 'Đã khóa tạm thời tài khoản!' : 'Đã mở khóa tài khoản!', 'success');
               renderAdminDashboard();
-              if (uiState.adminActiveModal === 'owners') openAdminOwnersModal();
+              reopenAdminModalByState();
             } else {
               utils.showToast((res && res.error) || 'Không thể cập nhật trạng thái khóa.', 'error');
             }
@@ -30534,7 +30572,7 @@
                 className: 'btn-outline',
                 onClick: function (close) {
                   close();
-                  if (prevModal === 'owners') openAdminOwnersModal();
+                  reopenAdminModalByState(prevModal);
                 }
               },
               {
@@ -30606,7 +30644,7 @@
                 className: 'btn-outline',
                 onClick: function (close) {
                   close();
-                  if (prevModal === 'owners') openAdminOwnersModal();
+                  reopenAdminModalByState(prevModal);
                 }
               },
               {
@@ -30632,7 +30670,7 @@
                       utils.showToast((res && res.error) || 'Không thể nâng quyền Super Admin.', 'error');
                     }
                     renderAdminDashboard();
-                    if (prevModal === 'owners') openAdminOwnersModal();
+                    reopenAdminModalByState(prevModal);
                   });
                 }
               }
@@ -30694,7 +30732,7 @@
               utils.showToast(nextApproved ? 'Đã kích hoạt tài khoản!' : 'Đã khóa tài khoản!', 'success');
               if (isAdminDashboardActive()) {
                 renderAdminDashboard();
-                if (uiState.adminActiveModal === 'owners') openAdminOwnersModal();
+                reopenAdminModalByState();
               } else {
                 renderSettings();
               }
@@ -30717,7 +30755,7 @@
                 utils.showToast('Đã cập nhật vai trò thành "' + nextRole + '"!', 'success');
                 if (isAdminDashboardActive()) {
                   renderAdminDashboard();
-                  if (uiState.adminActiveModal === 'owners') openAdminOwnersModal();
+                  reopenAdminModalByState();
                 } else {
                   renderSettings();
                 }
@@ -30743,7 +30781,7 @@
                   className: 'btn-outline',
                   onClick: function (close) {
                     close();
-                    if (prevModal === 'owners') openAdminOwnersModal();
+                    reopenAdminModalByState(prevModal);
                   }
                 },
                 {
@@ -30859,8 +30897,7 @@
                 className: 'btn-outline',
                 onClick: function (close) {
                   close();
-                  if (prevModal === 'owners') openAdminOwnersModal();
-                  else if (prevModal === 'super_admins') openAdminSuperAdminsModal();
+                  reopenAdminModalByState(prevModal);
                 }
               },
               {
@@ -30887,8 +30924,7 @@
                     }
                     if (isAdminDashboardActive()) {
                       renderAdminDashboard();
-                      if (prevModal === 'owners') openAdminOwnersModal();
-                      else if (prevModal === 'super_admins') openAdminSuperAdminsModal();
+                      reopenAdminModalByState(prevModal);
                     } else {
                       renderSettings();
                     }
