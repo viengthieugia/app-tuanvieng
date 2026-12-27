@@ -25187,6 +25187,12 @@
         }
       });
     }
+    const mobileLogoutBtnEl = document.getElementById('btn-mobile-top-logout');
+    if (mobileLogoutBtnEl) {
+      mobileLogoutBtnEl.addEventListener('click', function () {
+        confirmSignOutWithPendingCheck(false);
+      });
+    }
     const mobileSalonNameEl = document.getElementById('mobile-top-salon-name');
     if (mobileSalonNameEl) mobileSalonNameEl.addEventListener('click', openRenameAppModal);
     const mobileTopLogoEl = document.getElementById('mobile-top-logo');
