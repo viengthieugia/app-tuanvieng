@@ -709,16 +709,17 @@
     const extraRev = Math.max(0, Number(sundayExtraRev + holidayExtraRev + otherExtraRev) || 0);
     const totalAllRev = Math.max(0, Number(baseRev + extraRev) || 0);
 
+    let normalSalary = 0;
+    const extraSalary = Math.max(0, Number(applySplitRounding(extraRev, roundingMode)) || 0);
     let revenueSalary = 0;
     let formulaMode = 'base'; // 'base' | 'split'
     if (baseRev / 2 > baseSalary) {
-      revenueSalary = Math.max(0, Number(applySplitRounding(totalAllRev, roundingMode)) || 0);
+      normalSalary = Math.max(0, Number(applySplitRounding(baseRev, roundingMode)) || 0);
+      revenueSalary = Math.max(0, Number(normalSalary + extraSalary) || 0);
       formulaMode = 'split';
     } else {
-      revenueSalary = Math.max(
-        0,
-        Number(baseSalary + applySplitRounding(extraRev, roundingMode)) || 0
-      );
+      normalSalary = baseSalary;
+      revenueSalary = Math.max(0, Number(normalSalary + extraSalary) || 0);
       formulaMode = 'base';
     }
 
@@ -761,6 +762,8 @@
       paidTip: paidTip,
       unpaidTip: unpaidTip,
       revenueSalary: revenueSalary,
+      normalSalary: normalSalary,
+      extraSalary: extraSalary,
       totalBonus: totalBonus,
       reviewEnabled: reviewEnabled,
       reviewBonusConfig: reviewBonusConfig,
@@ -978,6 +981,24 @@
         paidTip: paidTip,
         unpaidTip: unpaidTip,
         revenueSalary: revSal,
+        normalSalary:
+          snap.normalSalary !== undefined && snap.normalSalary !== null
+            ? Math.max(0, Math.trunc(Number(snap.normalSalary) || 0))
+            : (snap.formulaMode || 'base') === 'split'
+            ? Math.max(
+                0,
+                revSal -
+                  (snap.extraSalary !== undefined && snap.extraSalary !== null
+                    ? Math.max(0, Math.trunc(Number(snap.extraSalary) || 0))
+                    : applySplitRounding(Math.max(0, Math.trunc(Number(snap.extraRev) || 0)), snap.roundingMode || 'floor'))
+              )
+            : baseSal,
+        extraSalary:
+          snap.extraSalary !== undefined && snap.extraSalary !== null
+            ? Math.max(0, Math.trunc(Number(snap.extraSalary) || 0))
+            : (snap.formulaMode || 'base') === 'split'
+            ? applySplitRounding(Math.max(0, Math.trunc(Number(snap.extraRev) || 0)), snap.roundingMode || 'floor')
+            : Math.max(0, revSal - baseSal),
         totalBonus: totalBonus,
         reviewBonus: rbSnap,
         reviewPenalty: rpSnap,

@@ -7465,6 +7465,36 @@
     );
   }
 
+  function computeClosedRowMoney(r, empId) {
+    const itemsArr = Array.isArray(r && r.items) ? r.items : [];
+    let dayCash = 0;
+    let dayCard = 0;
+    let dayRev = 0;
+    let dayTip = 0;
+    if (itemsArr.length > 0) {
+      itemsArr.forEach(function (it) {
+        if (!it) return;
+        const amt = Math.max(0, Math.trunc(Number(it.amount) || 0));
+        const tipVal = Math.max(0, Math.trunc(Number(it.tip) || 0));
+        if (it.paymentMethod === 'card') dayCard += amt;
+        else dayCash += amt;
+        dayRev += amt;
+        dayTip += tipVal;
+      });
+    } else {
+      const matchedDaily = (Array.isArray(state && state.dailyEntries) ? state.dailyEntries : []).find(function (de) {
+        return de && String(de.employeeId || '') === String(empId || '') && String(de.date || '') === String((r && r.date) || '');
+      });
+      if (matchedDaily && !matchedDaily.isOffDay) {
+        dayCash = Math.max(0, Math.trunc(Number(matchedDaily.cash) || 0));
+        dayCard = Math.max(0, Math.trunc(Number(matchedDaily.card) || 0));
+        dayRev = Math.max(0, Math.trunc(Number(matchedDaily.revenue) || (dayCash + dayCard)));
+        dayTip = Math.max(0, Math.trunc(Number(matchedDaily.tip) || 0));
+      }
+    }
+    return { cash: dayCash, card: dayCard, rev: dayRev, tip: dayTip };
+  }
+
   function buildDailyCloseHistorySectionHTML(isMgrDaily) {
     const todayISO = utils.todayISO();
     let minDateISO = '';
@@ -7485,6 +7515,150 @@
         }
         return true;
       });
+
+    const totalClosedCount = allClosed.length;
+    const totalPendingCount = allClosed.filter(function (r) { return isStaffDayUnlockRequested(r); }).length;
+    const pendingBannerHTML = totalPendingCount > 0
+      ? '<div class="banner banner-danger mb-2"><span>⚠️ Có <strong>' + totalPendingCount + '</strong> ngày nhân viên đang gửi yêu cầu hoàn tác chốt sổ. Vui lòng kiểm tra và bấm "Hoàn tác chốt sổ" để mở lại quyền ghi.</span></div>'
+      : '';
+
+    if (isMgrDaily) {
+      const byDate = {};
+      allClosed.forEach(function (r) {
+        const dISO = String(r.date);
+        if (!byDate[dISO]) byDate[dISO] = [];
+        byDate[dISO].push(r);
+      });
+      const dateKeys = Object.keys(byDate).sort(function (a, b) {
+        return b.localeCompare(a);
+      });
+      const expMap = state && state.salonDailyExpenses && typeof state.salonDailyExpenses === 'object'
+        ? state.salonDailyExpenses
+        : {};
+
+      const listHTML = !dateKeys.length
+        ? '<div class="small text-muted">Chưa có nhân viên nào chốt sổ trong 7 ngày gần nhất.</div>'
+        : dateKeys
+            .map(function (dISO) {
+              const closedRows = byDate[dISO].slice().sort(function (a, b) {
+                const reqDiff = (isStaffDayUnlockRequested(b) ? 1 : 0) - (isStaffDayUnlockRequested(a) ? 1 : 0);
+                if (reqDiff !== 0) return reqDiff;
+                const ea = (getEmployee(a.employeeId) || {}).name || a.employeeName || '';
+                const eb = (getEmployee(b.employeeId) || {}).name || b.employeeName || '';
+                return String(ea).localeCompare(String(eb), 'vi');
+              });
+
+              // Compute whole-salon totals for this date across all employees
+              let salonCash = 0;
+              let salonCard = 0;
+              let salonRev = 0;
+              let salonTip = 0;
+              const countedEmpIds = {};
+              closedRows.forEach(function (r) {
+                const eid = String(r.employeeId);
+                countedEmpIds[eid] = true;
+                const m = computeClosedRowMoney(r, eid);
+                salonCash += m.cash;
+                salonCard += m.card;
+                salonRev += m.rev;
+                salonTip += m.tip;
+              });
+              (Array.isArray(state && state.staffDayEntries) ? state.staffDayEntries : []).forEach(function (r) {
+                if (!r || String(r.date || '') !== dISO || !r.employeeId) return;
+                const eid = String(r.employeeId);
+                if (countedEmpIds[eid]) return;
+                countedEmpIds[eid] = true;
+                const m = computeClosedRowMoney(r, eid);
+                salonCash += m.cash;
+                salonCard += m.card;
+                salonRev += m.rev;
+                salonTip += m.tip;
+              });
+              (Array.isArray(state && state.dailyEntries) ? state.dailyEntries : []).forEach(function (de) {
+                if (!de || String(de.date || '') !== dISO || !de.employeeId || de.isOffDay) return;
+                const eid = String(de.employeeId);
+                if (countedEmpIds[eid]) return;
+                countedEmpIds[eid] = true;
+                const c = Math.max(0, Math.trunc(Number(de.cash) || 0));
+                const k = Math.max(0, Math.trunc(Number(de.card) || 0));
+                const rv = Math.max(0, Math.trunc(Number(de.revenue) || (c + k)));
+                const tp = Math.max(0, Math.trunc(Number(de.tip) || 0));
+                salonCash += c;
+                salonCard += k;
+                salonRev += rv;
+                salonTip += tp;
+              });
+
+              const expItems = Array.isArray(expMap[dISO]) ? expMap[dISO] : [];
+              const salonExpense = expItems.reduce(function (sum, x) {
+                return sum + Math.max(0, Math.trunc(Number(x && x.amount) || 0));
+              }, 0);
+
+              const empRowsHTML = closedRows
+                .map(function (r) {
+                  const eid = String(r.employeeId);
+                  const emp = getEmployee(eid);
+                  const empName = (emp && emp.name) || r.employeeName || eid;
+                  const isReq = isStaffDayUnlockRequested(r);
+                  const m = computeClosedRowMoney(r, eid);
+                  const parts = ['Doanh thu: <strong class="money text-primary">' + utils.formatPLN(m.rev, true) + '</strong>'];
+                  if (m.cash > 0 || m.card > 0) {
+                    parts.push('(TM: <span class="money">' + utils.formatPLN(m.cash, false) + '</span> · Thẻ: <span class="money">' + utils.formatPLN(m.card, false) + '</span>)');
+                  }
+                  if (m.tip > 0) {
+                    parts.push('Tip: <strong class="money text-success">+' + utils.formatPLN(m.tip, true) + '</strong>');
+                  }
+                  return (
+                    '<div class="summary-line" style="padding:7px 0;border-bottom:1px dashed var(--border);gap:8px;flex-wrap:wrap;align-items:center">' +
+                    '  <div style="min-width:0;flex:1 1 200px">' +
+                    '    <div>' +
+                    (isReq ? '<span class="badge badge-danger" style="margin-right:6px">⚠️ Yêu cầu hoàn tác</span>' : '') +
+                    '<strong>' + utils.escapeHTML(empName) + '</strong>' +
+                    (emp && emp.isHidden ? ' <span class="badge badge-neutral" style="font-size:10px">Nghỉ việc</span>' : '') +
+                    (r.closedAt ? ' <span class="small text-muted">(chốt ' + utils.escapeHTML(r.closedAt) + ')</span>' : '') +
+                    '    </div>' +
+                    '    <div class="small text-muted" style="margin-top:2px;line-height:1.4">' + parts.join(' · ') + '</div>' +
+                    '  </div>' +
+                    '  <button type="button" class="btn btn-xs ' + (isReq ? 'btn-danger' : 'btn-outline') + '" data-action="owner-undo-staff-close-day" data-emp-id="' + utils.escapeHTML(eid) + '" data-date="' + utils.escapeHTML(dISO) + '" data-from="daily">↩️ Hoàn tác chốt sổ</button>' +
+                    '</div>'
+                  );
+                })
+                .join('');
+
+              return (
+                '<div class="payslip-summary-box mb-2">' +
+                '  <div class="summary-line mb-1" style="flex-wrap:wrap;gap:6px">' +
+                '    <span class="fw-bold">📅 Ngày ' + utils.formatDateVN(dISO) + '</span>' +
+                '    <span class="small text-muted">' + closedRows.length + ' nhân viên đã chốt</span>' +
+                '  </div>' +
+                '  <div class="small mb-2" style="padding:6px 8px;border-radius:8px;background:var(--surface);border:1px solid var(--border);line-height:1.5">' +
+                '    <strong>Cả salon:</strong> ' +
+                '    Thu nhập <strong class="money text-primary">' + utils.formatPLN(salonRev, true) + '</strong>' +
+                '    · TM: <strong class="money">' + utils.formatPLN(salonCash, true) + '</strong>' +
+                '    · Thẻ: <strong class="money">' + utils.formatPLN(salonCard, true) + '</strong>' +
+                '    · Chi tiêu: <strong class="money text-danger">' + utils.formatPLN(salonExpense, true) + '</strong>' +
+                (salonTip > 0 ? ' · Tip: <strong class="money text-success">+' + utils.formatPLN(salonTip, true) + '</strong>' : '') +
+                '  </div>' +
+                empRowsHTML +
+                '</div>'
+              );
+            })
+            .join('');
+
+      return (
+        '<div class="card mt-3" id="daily-close-history-section">' +
+        '  <div class="card-header">' +
+        '    <h3 class="card-title">📜 Lịch sử chốt sổ (7 ngày gần nhất)</h3>' +
+        '    <div class="btn-group">' +
+        (totalPendingCount > 0 ? '<span class="badge badge-danger">' + totalPendingCount + ' chờ hoàn tác</span>' : '') +
+        '      <span class="badge badge-neutral">' + totalClosedCount + ' lượt chốt</span>' +
+        '    </div>' +
+        '  </div>' +
+        pendingBannerHTML +
+        listHTML +
+        '</div>'
+      );
+    }
 
     const groupedByEmp = {};
     allClosed.forEach(function (r) {
@@ -7515,57 +7689,21 @@
         return String(a.empName || '').localeCompare(String(b.empName || ''), 'vi');
       });
 
-    const totalClosedCount = allClosed.length;
-    const totalPendingCount = allClosed.filter(function (r) { return isStaffDayUnlockRequested(r); }).length;
-
-    const pendingBannerHTML = totalPendingCount > 0
-      ? '<div class="banner banner-danger mb-2"><span>⚠️ Có <strong>' + totalPendingCount + '</strong> ngày nhân viên đang gửi yêu cầu hoàn tác chốt sổ. Vui lòng kiểm tra và bấm "Hoàn tác chốt sổ" để mở lại quyền ghi.</span></div>'
-      : '';
-
     const listHTML = !empGroups.length
-      ? '<div class="small text-muted">' +
-        (isMgrDaily
-          ? 'Chưa có nhân viên nào chốt sổ trong 7 ngày gần nhất.'
-          : 'Chưa có nhân viên nào chốt sổ.') +
-        '</div>'
+      ? '<div class="small text-muted">Chưa có nhân viên nào chốt sổ.</div>'
       : empGroups
           .map(function (g) {
             const rowsHTML = g.rows
               .map(function (r) {
                 const isReq = isStaffDayUnlockRequested(r);
-                const itemsArr = Array.isArray(r.items) ? r.items : [];
-                let dayCash = 0;
-                let dayCard = 0;
-                let dayRev = 0;
-                let dayTip = 0;
-                if (itemsArr.length > 0) {
-                  itemsArr.forEach(function (it) {
-                    if (!it) return;
-                    const amt = Math.max(0, Math.trunc(Number(it.amount) || 0));
-                    const tipVal = Math.max(0, Math.trunc(Number(it.tip) || 0));
-                    if (it.paymentMethod === 'card') dayCard += amt;
-                    else dayCash += amt;
-                    dayRev += amt;
-                    dayTip += tipVal;
-                  });
-                } else {
-                  const matchedDaily = (Array.isArray(state && state.dailyEntries) ? state.dailyEntries : []).find(function (de) {
-                    return de && String(de.employeeId || '') === g.empId && String(de.date || '') === String(r.date || '');
-                  });
-                  if (matchedDaily && !matchedDaily.isOffDay) {
-                    dayCash = Math.max(0, Math.trunc(Number(matchedDaily.cash) || 0));
-                    dayCard = Math.max(0, Math.trunc(Number(matchedDaily.card) || 0));
-                    dayRev = Math.max(0, Math.trunc(Number(matchedDaily.revenue) || (dayCash + dayCard)));
-                    dayTip = Math.max(0, Math.trunc(Number(matchedDaily.tip) || 0));
-                  }
-                }
+                const m = computeClosedRowMoney(r, g.empId);
                 const moneyParts = [];
-                moneyParts.push('Doanh thu: <strong class="money text-primary">' + utils.formatPLN(dayRev, true) + '</strong>');
-                if (dayCash > 0 || dayCard > 0) {
-                  moneyParts.push('(TM: <span class="money">' + utils.formatPLN(dayCash, false) + '</span> · Thẻ: <span class="money">' + utils.formatPLN(dayCard, false) + '</span>)');
+                moneyParts.push('Doanh thu: <strong class="money text-primary">' + utils.formatPLN(m.rev, true) + '</strong>');
+                if (m.cash > 0 || m.card > 0) {
+                  moneyParts.push('(TM: <span class="money">' + utils.formatPLN(m.cash, false) + '</span> · Thẻ: <span class="money">' + utils.formatPLN(m.card, false) + '</span>)');
                 }
-                if (dayTip > 0) {
-                  moneyParts.push('Tip: <strong class="money text-success">+' + utils.formatPLN(dayTip, true) + '</strong>');
+                if (m.tip > 0) {
+                  moneyParts.push('Tip: <strong class="money text-success">+' + utils.formatPLN(m.tip, true) + '</strong>');
                 }
                 return (
                   '<div class="summary-line" style="padding:8px 0;border-bottom:1px dashed var(--border);gap:8px;flex-wrap:wrap;align-items:center">' +
@@ -7606,7 +7744,7 @@
     return (
       '<div class="card mt-3" id="daily-close-history-section">' +
       '  <div class="card-header">' +
-      '    <h3 class="card-title">📜 Lịch sử chốt sổ' + (isMgrDaily ? ' (7 ngày gần nhất)' : '') + '</h3>' +
+      '    <h3 class="card-title">📜 Lịch sử chốt sổ</h3>' +
       '    <div class="btn-group">' +
       (totalPendingCount > 0
         ? '<span class="badge badge-danger">' + totalPendingCount + ' chờ hoàn tác</span>'
@@ -7633,6 +7771,28 @@
       })
       .join('');
 
+    const mgrPayMethod =
+      uiState.mgrBackupPayMethod === 'card'
+        ? 'card'
+        : uiState.mgrBackupPayMethod === 'cash'
+        ? 'cash'
+        : '';
+    const mgrTipPayMethod =
+      uiState.mgrBackupTipPayMethod === 'card'
+        ? 'card'
+        : uiState.mgrBackupTipPayMethod === 'cash'
+        ? 'cash'
+        : '';
+    const selectedMgrEmpId = String(uiState.mgrBackupEmpId || '');
+    const mgrEmpOptions =
+      '<option value="">-- Chọn nhân viên --</option>' +
+      emps
+        .map(function (e) {
+          const isSel = selectedMgrEmpId && String(e.id) === selectedMgrEmpId;
+          return '<option value="' + utils.escapeHTML(e.id) + '"' + (isSel ? ' selected' : '') + '>' + utils.escapeHTML(e.name) + '</option>';
+        })
+        .join('');
+
     return (
       '<div class="card mt-3" id="mgr-backup-staff-log-section">' +
       '  <div class="card-header">' +
@@ -7642,52 +7802,59 @@
       '    </div>' +
       '    <span class="badge badge-info">Hôm nay</span>' +
       '  </div>' +
-      '  <div class="grid grid-2" style="gap:10px">' +
-      '    <div class="form-group mb-0">' +
+      '  <div class="payslip-summary-box mb-3">' +
+      '    <div class="form-group mb-2">' +
       '      <label class="form-label" for="mgr-backup-emp-id">Nhân viên *</label>' +
-      '      <select id="mgr-backup-emp-id" class="input">' + empOptions + '</select>' +
+      '      <select id="mgr-backup-emp-id" class="input">' + mgrEmpOptions + '</select>' +
       '    </div>' +
-      '    <div class="form-group mb-0">' +
-      '      <label class="form-label" for="mgr-backup-service">Tên dịch vụ *</label>' +
+      '    <div class="form-group mb-2">' +
+      '      <label class="form-label" for="mgr-backup-service">Dịch vụ *</label>' +
       '      <div class="staff-svc-combo-wrap">' +
-      '        <input id="mgr-backup-service" type="text" class="input" maxlength="80" autocomplete="off" placeholder="' + (getSalonServiceCatalog().length ? 'Chọn hoặc nhập tên dịch vụ...' : 'VD: Sơn gel, Đắp bột...') + '" />' +
+      '        <input id="mgr-backup-service" class="input" type="text" maxlength="80" autocomplete="off" placeholder="' + (getSalonServiceCatalog().length ? 'Chọn hoặc nhập tên dịch vụ đã làm...' : 'Nhập tên dịch vụ đã làm...') + '" />' +
       '        <div id="mgr-backup-service-dropdown" class="staff-svc-dropdown hidden"></div>' +
       '      </div>' +
       '    </div>' +
-      '    <div class="form-group mb-0">' +
-      '      <label class="form-label" for="mgr-backup-amount">Giá (tối đa 6 chữ số) *</label>' +
-      '      <input id="mgr-backup-amount" type="text" inputmode="numeric" maxlength="6" class="input" placeholder="VD: 150" />' +
+      '    <div class="form-group mb-2">' +
+      '      <label class="form-label" for="mgr-backup-amount">Số tiền *</label>' +
+      '      <div class="staff-log-inline-row">' +
+      '        <input id="mgr-backup-amount" class="input staff-int-money-4" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="0" />' +
+      '        <div class="staff-log-pay-toggle">' +
+      '          <button type="button" class="btn btn-sm staff-log-pay-btn ' + (mgrPayMethod === 'cash' ? 'btn-primary' : 'btn-outline') + '" data-action="mgr-backup-set-pay-method" data-pay-method="cash">' + (mgrPayMethod === 'cash' ? '✓ TM' : 'TM') + '</button>' +
+      '          <button type="button" class="btn btn-sm staff-log-pay-btn ' + (mgrPayMethod === 'card' ? 'btn-primary' : 'btn-outline') + '" data-action="mgr-backup-set-pay-method" data-pay-method="card">' + (mgrPayMethod === 'card' ? '✓ Thẻ' : 'Thẻ') + '</button>' +
+      '        </div>' +
+      '      </div>' +
       '    </div>' +
-      '    <div class="form-group mb-0">' +
-      '      <label class="form-label" for="mgr-backup-payment">Hình thức thanh toán</label>' +
-      '      <select id="mgr-backup-payment" class="input">' +
-      '        <option value="cash">Tiền mặt (TM)</option>' +
-      '        <option value="card">Thẻ (Card)</option>' +
-      '      </select>' +
-      '    </div>' +
-      '    <div class="form-group mb-0">' +
-      '      <label class="form-label" for="mgr-backup-tip">Tiền Tip (nếu có)</label>' +
-      '      <input id="mgr-backup-tip" type="text" inputmode="numeric" maxlength="6" class="input" placeholder="0" />' +
-      '    </div>' +
-      '    <div class="form-group mb-0">' +
-      '      <label class="form-label" for="mgr-backup-tip-payment">Hình thức nhận Tip</label>' +
-      '      <select id="mgr-backup-tip-payment" class="input">' +
-      '        <option value="cash">Tip Tiền mặt</option>' +
-      '        <option value="card">Tip Thẻ</option>' +
-      '      </select>' +
-      '    </div>' +
-      '    <div class="form-group mb-0">' +
+      '    <div class="form-group mb-2">' +
       '      <label class="form-label" for="mgr-backup-customer-type">Khách hàng *</label>' +
-      '      <select id="mgr-backup-customer-type" class="input">' +
-      '        <option value="">-- Chọn khách hàng --</option>' +
-      '        <option value="Booksy">Booksy</option>' +
-      '        <option value="Vãng lai">Vãng lai</option>' +
-      '        <option value="Gọi điện">Gọi điện</option>' +
-      '      </select>' +
+      '      <div class="staff-log-customer-row">' +
+      '        <select id="mgr-backup-customer-type" class="input">' +
+      '          <option value="">-- Chọn khách hàng --</option>' +
+      '          <option value="Booksy">Booksy</option>' +
+      '          <option value="Vãng lai">Vãng lai</option>' +
+      '          <option value="Gọi điện">Gọi điện</option>' +
+      '        </select>' +
+      '        <span id="mgr-backup-customer-err" class="staff-log-inline-err hidden">Vui lòng chọn khách hàng!</span>' +
+      '      </div>' +
       '    </div>' +
-      '  </div>' +
-      '  <div class="mt-3" style="display:flex;justify-content:flex-end">' +
-      '    <button type="button" class="btn btn-primary btn-sm" data-action="mgr-backup-add-item">💾 Lưu ghi sổ dự phòng</button>' +
+      '    <div class="form-group mb-2">' +
+      '      <label class="form-label" for="mgr-backup-tip">Tiền tip</label>' +
+      '      <div class="staff-log-inline-row">' +
+      '        <input id="mgr-backup-tip" class="input staff-int-money-4" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="0" />' +
+      '        <div class="staff-log-pay-toggle">' +
+      '          <button type="button" class="btn btn-sm staff-log-pay-btn ' + (mgrTipPayMethod === 'cash' ? 'btn-primary' : 'btn-outline') + '" data-action="mgr-backup-set-tip-pay-method" data-tip-pay-method="cash">' + (mgrTipPayMethod === 'cash' ? '✓ TM' : 'TM') + '</button>' +
+      '          <button type="button" class="btn btn-sm staff-log-pay-btn ' + (mgrTipPayMethod === 'card' ? 'btn-primary' : 'btn-outline') + '" data-action="mgr-backup-set-tip-pay-method" data-tip-pay-method="card">' + (mgrTipPayMethod === 'card' ? '✓ Thẻ' : 'Thẻ') + '</button>' +
+      '        </div>' +
+      '      </div>' +
+      '    </div>' +
+      '    <div class="form-group mb-2">' +
+      '      <div class="staff-log-inline-row">' +
+      '        <input id="mgr-backup-customer-note" class="input" type="text" placeholder="Ghi chú khách hàng" value="' + utils.escapeHTML(uiState.mgrBackupCustomerNoteDraft || '') + '" />' +
+      '        <button type="button" class="btn btn-outline btn-sm" style="white-space:nowrap" data-action="mgr-backup-save-customer-note">Lưu ghi chú</button>' +
+      '      </div>' +
+      '    </div>' +
+      '    <div style="display:flex;justify-content:flex-end;margin-top:10px">' +
+      '      <button type="button" class="btn btn-primary btn-sm" data-action="mgr-backup-add-item" aria-label="Xác nhận" title="Xác nhận">✓ Xác nhận</button>' +
+      '    </div>' +
       '  </div>' +
       (function () {
         const allTodayItems = [];
@@ -8124,6 +8291,7 @@
     const mgrSvcInp = document.getElementById('mgr-backup-service');
     const mgrSvcDrop = document.getElementById('mgr-backup-service-dropdown');
     const mgrSvcAmtInp = document.getElementById('mgr-backup-amount');
+    if (mgrSvcAmtInp) attachStaffInt4Behavior(mgrSvcAmtInp);
     if (mgrSvcInp && mgrSvcDrop && !mgrSvcInp._mgrSvcComboBound) {
       mgrSvcInp._mgrSvcComboBound = true;
       let mgrHideTimer = null;
@@ -8191,7 +8359,7 @@
         const sPrice = parseInt(opt.getAttribute('data-svc-price') || '0', 10) || 0;
         mgrSvcInp.value = sName;
         if (mgrSvcAmtInp && sPrice > 0) {
-          mgrSvcAmtInp.value = String(sPrice);
+          mgrSvcAmtInp.value = String(Math.min(9999, Math.max(0, sPrice))).slice(0, 4);
         }
         mgrSvcDrop.classList.add('hidden');
       });
@@ -10539,7 +10707,6 @@
       '      <div class="summary-line"><span>Lương cứng tối thiểu</span><span class="money fw-600">' + utils.formatPLN(s.baseSalary, true) + '</span></div>' +
       '      <div class="summary-line"><span>Mốc chia 50/50 (2 × Lương cứng)</span><span class="money">' + utils.formatPLN(s.splitThreshold, true) + '</span></div>' +
       '      <div class="summary-line"><span>Tổng doanh thu trong kỳ</span><span class="money fw-bold">' + utils.formatPLN(s.totalRevenue, true) + '</span></div>' +
-      '      <div class="summary-line"><span>Lương theo doanh thu (' + (s.formulaMode === 'split' ? 'Ăn chia 50/50 · ' + calc.roundingModeLabel(s.roundingMode) : 'Dưới/bằng mốc → Lương cứng') + ')</span><span class="money fw-bold text-primary">' + utils.formatPLN(s.revenueSalary, true) + '</span></div>' +
       (function () {
         if (!s) return '';
         const extraSunCnt = Math.max(0, Math.trunc(Number(s.extraSundaysCount) || 0));
@@ -10549,7 +10716,6 @@
         const holRev = Math.max(0, Math.trunc(Number(s.holidayExtraRev) || 0));
         const otherRev = Math.max(0, Math.trunc(Number(s.otherExtraRev) || 0));
         const extraRevVal = Math.max(0, Math.trunc(Number(s.extraRev) || (sunRev + holRev + otherRev)));
-        if (extraRevVal <= 0 && overtimeCnt <= 0 && extraSunCnt <= 0 && extraHolCnt <= 0) return '';
         const baseSalVal = Math.max(0, Math.trunc(Number(s.baseSalary) || 0));
         const revSalVal = Math.max(0, Math.trunc(Number(s.revenueSalary) || 0));
         const totalRevVal = Math.max(0, Math.trunc(Number(s.totalRevenue) || 0));
@@ -10557,36 +10723,54 @@
           s.baseRev !== undefined && s.baseRev !== null
             ? Math.max(0, Math.trunc(Number(s.baseRev) || 0))
             : Math.max(0, totalRevVal - extraRevVal);
+        const rMode = s.roundingMode || 'floor';
+        const extraSalVal =
+          s.extraSalary !== undefined && s.extraSalary !== null
+            ? Math.max(0, Math.trunc(Number(s.extraSalary) || 0))
+            : s.formulaMode === 'split'
+            ? calc.applySplitRounding(extraRevVal, rMode)
+            : Math.max(0, revSalVal - baseSalVal);
+        const normalSalVal =
+          s.normalSalary !== undefined && s.normalSalary !== null
+            ? Math.max(0, Math.trunc(Number(s.normalSalary) || 0))
+            : s.formulaMode === 'split'
+            ? Math.max(0, revSalVal - extraSalVal)
+            : baseSalVal;
+        const normalRowLabel =
+          s.formulaMode === 'split'
+            ? 'Lương ăn chia 50-50 (ngày thường)'
+            : 'Lương cứng';
         const parts = [];
         if (overtimeCnt > 0) parts.push(overtimeCnt + ' ngày làm thêm');
         else {
           if (extraSunCnt > 0) parts.push(extraSunCnt + ' CN làm thêm');
           if (extraHolCnt > 0) parts.push(extraHolCnt + ' ngày lễ đi làm');
         }
+        const hasExtra = extraRevVal > 0 || overtimeCnt > 0 || extraSunCnt > 0 || extraHolCnt > 0;
+        let detailHtml = '';
         if (s.formulaMode === 'split') {
-          return (
+          detailHtml =
             '      <div class="small text-muted" style="margin:-2px 0 6px 0;line-height:1.4">' +
-            '        Chi tiết: Vượt mốc (DT thường <strong>' + utils.formatPLN(baseRevVal) + '</strong>)' +
-            (parts.length ? ' · ' + utils.escapeHTML(parts.join(' + ')) : '') +
-            ' (DT: ' + utils.formatPLN(extraRevVal) + ') → (' +
-            utils.formatPLN(baseRevVal) + ' + ' + utils.formatPLN(extraRevVal) + ') / 2 = ' +
-            utils.formatPLN(revSalVal) +
-            '      </div>'
-          );
+            '        Chi tiết (' + utils.escapeHTML(calc.roundingModeLabel(rMode)) + '): DT thường <strong>' + utils.formatPLN(baseRevVal) + '</strong> / 2 = <strong>' + utils.formatPLN(normalSalVal) + '</strong>' +
+            (hasExtra
+              ? ' · ' + (parts.length ? utils.escapeHTML(parts.join(' + ')) + ' ' : '') + '(DT: ' + utils.formatPLN(extraRevVal) + ') / 2 = <strong>' + utils.formatPLN(extraSalVal) + '</strong>'
+              : '') +
+            ' → ' + utils.formatPLN(normalSalVal) + ' + ' + utils.formatPLN(extraSalVal) + ' = <strong>' + utils.formatPLN(revSalVal) + '</strong>' +
+            '      </div>';
+        } else if (hasExtra) {
+          detailHtml =
+            '      <div class="small text-muted" style="margin:-2px 0 6px 0;line-height:1.4">' +
+            '        Chi tiết (' + utils.escapeHTML(calc.roundingModeLabel(rMode)) + '): Lương cứng <strong>' + utils.formatPLN(normalSalVal) + '</strong>' +
+            ' · ' + (parts.length ? utils.escapeHTML(parts.join(' + ')) + ' ' : '') +
+            '(DT: ' + utils.formatPLN(extraRevVal) + ') / 2 = <strong>' + utils.formatPLN(extraSalVal) + '</strong>' +
+            ' → ' + utils.formatPLN(normalSalVal) + ' + ' + utils.formatPLN(extraSalVal) + ' = <strong>' + utils.formatPLN(revSalVal) + '</strong>' +
+            '      </div>';
         }
-        const halfExtraVal = Math.max(0, revSalVal - baseSalVal);
-        const extraExpr =
-          otherRev === 0 && (sunRev > 0 || holRev > 0) && sunRev + holRev === extraRevVal
-            ? '(' + utils.formatPLN(sunRev) + ' + ' + utils.formatPLN(holRev) + ') / 2'
-            : utils.formatPLN(extraRevVal) + ' / 2';
         return (
-          '      <div class="small text-muted" style="margin:-2px 0 6px 0;line-height:1.4">' +
-          '        Chi tiết: Lương cứng <strong>' + utils.formatPLN(baseSalVal) + '</strong>' +
-          (parts.length ? ' · ' + utils.escapeHTML(parts.join(' + ')) : '') +
-          ' (DT: ' + utils.formatPLN(extraRevVal) + ') → ' +
-          utils.formatPLN(baseSalVal) + ' + ' + extraExpr + ' = ' +
-          utils.formatPLN(baseSalVal) + ' + ' + utils.formatPLN(halfExtraVal) +
-          '      </div>'
+          '      <div class="summary-line"><span>' + normalRowLabel + '</span><span class="money fw-600 text-primary">' + utils.formatPLN(normalSalVal, true) + '</span></div>' +
+          '      <div class="summary-line"><span>Tiền ngày làm thêm (chia đôi)</span><span class="money fw-600 text-primary">' + utils.formatPLN(extraSalVal, true) + '</span></div>' +
+          '      <div class="summary-line"><span>Tổng lương theo doanh thu</span><span class="money fw-bold text-primary">' + utils.formatPLN(revSalVal, true) + '</span></div>' +
+          detailHtml
         );
       })() +
       (function () {
@@ -15683,6 +15867,63 @@
               if (changed && (oldRev > 0 || oldTip > 0 || oldAdvTotal > 0)) {
                 overwriteNames.push(emp.name);
               }
+            }
+
+            const closedEmpNames = [];
+            for (let i = 0; i < parsedRows.length; i++) {
+              const r = parsedRows[i];
+              const emp = getEmployee(r.empId);
+              if (!emp) continue;
+              const existing = (state.dailyEntries || []).find(function (e) {
+                return e.employeeId === emp.id && e.date === targetDate;
+              });
+              const oldAdvTotal = (state.advances || [])
+                .filter(function (a) {
+                  return a.employeeId === emp.id && a.date === targetDate;
+                })
+                .reduce(function (s, a) {
+                  return s + Math.trunc(Number(a.amount) || 0);
+                }, 0);
+              const useSplit = r.splitTouched || r.cashVal > 0 || r.cardVal > 0;
+              const nextRev = useSplit ? r.cashVal + r.cardVal : r.legacyRev;
+              const oldRev =
+                existing && !existing.isOffDay && existing.revenue !== null && existing.revenue !== undefined
+                  ? Math.max(0, Math.trunc(Number(existing.revenue) || 0))
+                  : 0;
+              const oldTip = existing ? Math.max(0, Math.trunc(Number(existing.tip) || 0)) : 0;
+              const oldCash = existing && existing.cash !== undefined ? Math.trunc(Number(existing.cash) || 0) : null;
+              const oldCard = existing && existing.card !== undefined ? Math.trunc(Number(existing.card) || 0) : null;
+              const changed =
+                nextRev !== oldRev ||
+                r.tipVal !== oldTip ||
+                r.advVal !== oldAdvTotal ||
+                (useSplit && (r.cashVal !== oldCash || r.cardVal !== oldCard));
+              if (changed) {
+                const staffRec = getStaffDayRecord(emp.id, targetDate);
+                if (staffRec && staffRec.isClosed === true) {
+                  closedEmpNames.push(emp.name);
+                }
+              }
+            }
+            if (closedEmpNames.length > 0) {
+              const empLabel = closedEmpNames.join(', ');
+              const dateVN = utils.formatDateVN(targetDate);
+              utils.showToast(
+                'Nhân viên ' + empLabel + ' đã chốt sổ ngày ' + dateVN + '. Vui lòng bấm Hoàn tác chốt sổ ở mục Lịch sử chốt sổ trước khi ghi bổ sung.',
+                'warning',
+                6000
+              );
+              openModal({
+                title: '🔒 Nhân viên đã chốt sổ ngày ' + dateVN,
+                bodyHTML:
+                  '<p class="mb-0">Nhân viên <strong>' +
+                  utils.escapeHTML(empLabel) +
+                  '</strong> đã chốt sổ ngày <strong>' +
+                  utils.escapeHTML(dateVN) +
+                  '</strong>. Vui lòng bấm <strong>Hoàn tác chốt sổ</strong> ở mục Lịch sử chốt sổ trước khi ghi bổ sung.</p>',
+                buttons: [{ label: 'Đã hiểu', className: 'btn-primary' }]
+              });
+              return;
             }
 
             if (overwriteNames.length > 0 && bodyEl.dataset.overwriteConfirmed !== targetDate) {
@@ -21217,6 +21458,7 @@
         v.classList.toggle('active', v.id === 'view-' + mgrTarget);
       });
       renderActiveTab();
+      requestAnimationFrame(syncMobileNavIndicator);
       return;
     }
     const wantsPayslips = tabName === 'payslips';
@@ -22715,7 +22957,72 @@
 
       (canSaveToday
         ? '<button type="button" class="btn btn-primary" style="width:100%" data-action="emp-log-close-day"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>' + (isToday ? '🔒 Chốt sổ hôm nay' : '🔒 Chốt sổ ngày ' + utils.formatDateVN(dateISO)) + '</button>'
-        : '')
+        : '') +
+      (function () {
+        if (!emp || !emp.id) return '';
+        const dt = utils.parseISODate(todayISO) || new Date();
+        dt.setDate(dt.getDate() - 6);
+        const yy = dt.getFullYear();
+        const mm = dt.getMonth() + 1;
+        const dd = dt.getDate();
+        const minISO = yy + '-' + (mm < 10 ? '0' + mm : String(mm)) + '-' + (dd < 10 ? '0' + dd : String(dd));
+        const myClosedRows = (Array.isArray(state && state.staffDayEntries) ? state.staffDayEntries : [])
+          .filter(function (r) {
+            return (
+              r &&
+              r.isClosed === true &&
+              String(r.employeeId || '') === String(emp.id) &&
+              r.date &&
+              String(r.date) >= minISO &&
+              String(r.date) <= todayISO
+            );
+          })
+          .sort(function (a, b) {
+            return String(b.date || '').localeCompare(String(a.date || ''));
+          });
+        const supaA = App.supabaseSync ? App.supabaseSync.authState : null;
+        const canUndoHere = isStaffManagerMode() || Boolean(supaA && supaA.mode === 'owner');
+        const rowsHTML = !myClosedRows.length
+          ? '<div class="small text-muted">Bạn chưa chốt sổ ngày nào trong 7 ngày gần nhất.</div>'
+          : myClosedRows
+              .map(function (r) {
+                const isReq = isStaffDayUnlockRequested(r);
+                const m = computeClosedRowMoney(r, emp.id);
+                const parts = ['Doanh thu: <strong class="money text-primary">' + utils.formatPLN(m.rev, true) + '</strong>'];
+                if (m.cash > 0 || m.card > 0) {
+                  parts.push('(TM: <span class="money">' + utils.formatPLN(m.cash, false) + '</span> · Thẻ: <span class="money">' + utils.formatPLN(m.card, false) + '</span>)');
+                }
+                if (m.tip > 0) {
+                  parts.push('Tip: <strong class="money text-success">+' + utils.formatPLN(m.tip, true) + '</strong>');
+                }
+                return (
+                  '<div class="summary-line" style="padding:8px 0;border-bottom:1px dashed var(--border);gap:8px;flex-wrap:wrap;align-items:center">' +
+                  '  <div style="min-width:0;flex:1 1 200px">' +
+                  '    <div>' +
+                  (isReq ? '<span class="badge badge-danger" style="margin-right:6px">⏳ Chờ hoàn tác</span>' : '') +
+                  'Ngày <strong>' + utils.formatDateVN(r.date) + '</strong>' +
+                  (r.closedAt ? ' <span class="small text-muted">(chốt ' + utils.escapeHTML(r.closedAt) + ')</span>' : '') +
+                  '    </div>' +
+                  '    <div class="small text-muted" style="margin-top:2px;line-height:1.4">' + parts.join(' · ') + '</div>' +
+                  '  </div>' +
+                  (canUndoHere
+                    ? '<button type="button" class="btn btn-xs ' + (isReq ? 'btn-danger' : 'btn-outline') + '" data-action="owner-undo-staff-close-day" data-emp-id="' + utils.escapeHTML(emp.id) + '" data-date="' + utils.escapeHTML(r.date) + '" data-from="portal">↩️ Hoàn tác chốt sổ</button>'
+                    : '') +
+                  '</div>'
+                );
+              })
+              .join('');
+
+        return (
+          '<div class="card mt-3" id="emp-portal-close-history-section">' +
+          '  <div class="card-header">' +
+          '    <h3 class="card-title">📜 Lịch sử chốt sổ (7 ngày gần nhất)</h3>' +
+          '    <span class="badge badge-neutral">' + myClosedRows.length + ' ngày đã chốt</span>' +
+          '  </div>' +
+          rowsHTML +
+          '</div>'
+        );
+      })()
     );
   }
 
@@ -23897,6 +24204,13 @@
     sliderEl.style.transform = tx;
   }
 
+  function scheduleMobileNavIndicatorSync() {
+    requestAnimationFrame(function () {
+      syncMobileNavIndicator();
+      setTimeout(syncMobileNavIndicator, 40);
+    });
+  }
+
   function renderActiveTab() {
     syncThemeColorMeta();
     const isMgrActive = isStaffManagerMode();
@@ -23915,10 +24229,14 @@
       document.body.classList.remove('is-kiosk-mode');
       document.body.classList.remove('is-admin-dashboard');
       syncKioskHistoryLock(false);
+      document.querySelectorAll('.nav-btn').forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-tab') === 'employee-portal');
+      });
       document.querySelectorAll('.tab-view').forEach(function (v) {
         v.classList.toggle('active', v.id === 'view-employee-portal');
       });
       renderEmployeePortal();
+      scheduleMobileNavIndicatorSync();
       return;
     }
     const kioskActive = isKioskModeActive();
@@ -23951,11 +24269,15 @@
       if (mgrAllowedTabs.indexOf(uiState.activeTab) === -1) {
         uiState.employeePortalMode = true;
         uiState.activeTab = 'employee-portal';
-        document.body.classList.toggle('is-employee-portal', true);
+        document.body.classList.toggle('is-employee-portal', false);
+        document.querySelectorAll('.nav-btn').forEach(function (b) {
+          b.classList.toggle('active', b.getAttribute('data-tab') === 'employee-portal');
+        });
         document.querySelectorAll('.tab-view').forEach(function (v) {
           v.classList.toggle('active', v.id === 'view-employee-portal');
         });
         renderEmployeePortal();
+        scheduleMobileNavIndicatorSync();
         return;
       }
     }
@@ -23965,7 +24287,7 @@
     document.querySelectorAll('.nav-btn').forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-tab') === uiState.activeTab);
     });
-    requestAnimationFrame(syncMobileNavIndicator);
+    scheduleMobileNavIndicatorSync();
     document.querySelectorAll('.tab-view').forEach(function (v) {
       v.classList.toggle('active', v.id === 'view-' + uiState.activeTab);
     });
@@ -24557,6 +24879,143 @@
         dailyRecordType: '',
         dailyRecordText: ''
       };
+    }
+  }
+
+  const STAFF_CUSTOMER_MOTIVATION_QUOTES = [
+    'Một khách xong, ví lại dày thêm một nấc!',
+    'Đã ghi sổ! Tiền đã vào salon, chỉ chờ ngày về túi thôi.',
+    'Chốt gọn một ca, tài khoản tương lai lại sáng thêm tí.',
+    'Tiền không tự sinh ra, nhưng tay nghề của bạn thì vừa đẻ ra tiền đấy!',
+    'Một khách nữa đã hạ cánh an toàn vào bảng lương!',
+    'Tay nghề đỉnh, ghi sổ chuẩn — 10 điểm không có nhưng!',
+    'Khách bước ra là xinh/đẹp, bạn ghi sổ là nét. Hết nước chấm!',
+    'Làm đẹp thì có tâm, ghi sổ thì có tầm. Quá uy tín!',
+    'Cứ giữ phong độ này thì chủ tiệm chỉ có nước mỉm cười cả ngày.',
+    'Đẹp từ cách làm đến cách vào sổ. Chuẩn chỉnh từng milimet!',
+    'Xong một ca gọn ơ, đẳng cấp nó ở chỗ đó.',
+    'Chuyên nghiệp từ lúc chào khách đến lúc bấm lưu. Đáng đồng tiền bát gạo!',
+    'Đã lưu! Không quên, không sót, tối ngủ cực ngon.',
+    'Ghi sổ rồi nhé — trí nhớ không bằng cái nút bấm, mà bạn thì vừa bấm chuẩn!',
+    'Một ca nữa đã vào sổ, não bớt được một việc phải nhớ.',
+    'Sạch sẽ từ bàn làm việc đến từng con số trong sổ!',
+    'Bấm lưu phát là thấy đời nhẹ tênh luôn.',
+    'Xong việc! Hít một hơi thật sâu, uống ngụm nước rồi chiến tiếp nào.',
+    'Đẹp đều, sổ đều, tiền đều — cứ thế mà tiến thôi!',
+    'Thêm một dấu tích đẹp vào ngày hôm nay của bạn.',
+    'Cứ mỗi lần bấm lưu là một lần tiến gần hơn tới cuối tháng rực rỡ.',
+    'Ghi sổ mượt mà thế này, khách sau chắc cũng dễ tính theo luôn!',
+    'Quá mượt! Sẵn sàng chào đón vị khách tiếp theo thôi.',
+    'Hôm nay bạn đang chạy rất mượt đấy, đừng mất đà nhé!',
+    'Chốt đơn này xong, lại chuẩn bị tỏa sáng ở ca tiếp theo!',
+    'Xong một khách, gọn một sổ, cộng thêm một điểm yêu đời!'
+  ];
+
+  function pickNextStaffCustomerMotivationQuote(empId) {
+    const total = STAFF_CUSTOMER_MOTIVATION_QUOTES.length;
+    if (total === 0) return '';
+    const storageKey = 'so_luong_staff_customer_quote_queue_v1_' + String(empId || 'default');
+    let saved = { queue: [], lastIdx: -1 };
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.queue)) {
+          const validSet = {};
+          const cleanQueue = [];
+          for (let i = 0; i < parsed.queue.length; i++) {
+            const idx = Math.trunc(Number(parsed.queue[i]));
+            if (Number.isInteger(idx) && idx >= 0 && idx < total && !validSet[idx]) {
+              validSet[idx] = true;
+              cleanQueue.push(idx);
+            }
+          }
+          saved.queue = cleanQueue;
+        }
+        if (parsed && Number.isInteger(Number(parsed.lastIdx))) {
+          saved.lastIdx = Math.trunc(Number(parsed.lastIdx));
+        }
+      }
+    } catch (e) { /* ignore */ }
+
+    if (!saved.queue.length) {
+      const fresh = [];
+      for (let i = 0; i < total; i++) fresh.push(i);
+      for (let i = fresh.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = fresh[i];
+        fresh[i] = fresh[j];
+        fresh[j] = tmp;
+      }
+      if (fresh.length > 1 && fresh[fresh.length - 1] === saved.lastIdx) {
+        const swapIdx = Math.floor(Math.random() * (fresh.length - 1));
+        const tmp = fresh[fresh.length - 1];
+        fresh[fresh.length - 1] = fresh[swapIdx];
+        fresh[swapIdx] = tmp;
+      }
+      saved.queue = fresh;
+    }
+
+    const pickedIdx = saved.queue.pop();
+    saved.lastIdx = pickedIdx;
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(saved));
+    } catch (e) { /* ignore */ }
+
+    return STAFF_CUSTOMER_MOTIVATION_QUOTES[pickedIdx] || STAFF_CUSTOMER_MOTIVATION_QUOTES[0];
+  }
+
+  function showStaffCustomerSavedMotivationModal(empId) {
+    try {
+      const supaAuth = App.supabaseSync ? App.supabaseSync.authState : null;
+      const isEmployeeModeActive = Boolean(
+        (supaAuth && supaAuth.mode === 'staff') ||
+        (supaAuth && supaAuth.mode === 'owner' && uiState && uiState.employeePortalMode)
+      );
+      if (!isEmployeeModeActive || (typeof isAdminDashboardActive === 'function' && isAdminDashboardActive())) {
+        return;
+      }
+
+      const quote = pickNextStaffCustomerMotivationQuote(empId);
+      if (!quote) return;
+
+      const existing = document.getElementById('staff-motivation-overlay');
+      if (existing) {
+        existing.remove();
+      }
+
+      const salonName = (typeof getAppName === 'function' ? getAppName() : '') || 'Salon của tôi';
+      const logoPick = typeof getSalonLogoWithSource === 'function' ? getSalonLogoWithSource() : { url: '' };
+      const logoUrl = (logoPick && logoPick.url) || '/icons/logo-v4.svg?v=15';
+
+      const overlay = document.createElement('div');
+      overlay.id = 'staff-motivation-overlay';
+      overlay.className = 'staff-motivation-overlay';
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-modal', 'true');
+      overlay.setAttribute('aria-label', 'Thông báo động viên');
+      overlay.innerHTML =
+        '<div class="staff-motivation-card">' +
+        '  <div class="staff-motivation-logo">' +
+        '    <img src="' + utils.escapeHTML(logoUrl) + '" alt="' + utils.escapeHTML(salonName) + '" onerror="this.onerror=null;this.src=\'/icons/logo-v4.svg?v=15\'" />' +
+        '  </div>' +
+        '  <div class="staff-motivation-salon">' + utils.escapeHTML(salonName) + '</div>' +
+        '  <p class="staff-motivation-quote">' + utils.escapeHTML(quote) + '</p>' +
+        '  <div class="staff-motivation-actions">' +
+        '    <button type="button" class="btn btn-primary btn-sm" id="btn-close-staff-motivation">Đóng</button>' +
+        '  </div>' +
+        '</div>';
+
+      const closePopup = function () {
+        if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+      };
+
+      const closeBtn = overlay.querySelector('#btn-close-staff-motivation');
+      if (closeBtn) closeBtn.addEventListener('click', closePopup);
+
+      document.body.appendChild(overlay);
+    } catch (e) {
+      console.warn('showStaffCustomerSavedMotivationModal error:', e);
     }
   }
 
@@ -28091,6 +28550,7 @@
             uiState.empPortalLogTipPayMethod = '';
             uiState.empPortalLogCustomerNoteDraft = '';
             renderEmployeePortal();
+            showStaffCustomerSavedMotivationModal(emp.id);
           }
           return;
         }
@@ -28563,47 +29023,152 @@
           }
           return;
         }
+        if (action === 'mgr-backup-set-pay-method' || action === 'mgr-backup-set-tip-pay-method') {
+          if (!isStaffManagerMode()) return;
+          const prevEmpId = (document.getElementById('mgr-backup-emp-id') || {}).value || '';
+          const prevSvc = (document.getElementById('mgr-backup-service') || {}).value || '';
+          const prevAmt = (document.getElementById('mgr-backup-amount') || {}).value || '';
+          const prevCust = (document.getElementById('mgr-backup-customer-type') || {}).value || '';
+          const prevTip = (document.getElementById('mgr-backup-tip') || {}).value || '';
+          const prevCustNote = (document.getElementById('mgr-backup-customer-note') || {}).value || '';
+          uiState.mgrBackupEmpId = prevEmpId;
+          uiState.mgrBackupCustomerNoteDraft = prevCustNote;
+          if (action === 'mgr-backup-set-pay-method') {
+            uiState.mgrBackupPayMethod =
+              actEl.getAttribute('data-pay-method') === 'card' ? 'card' : 'cash';
+          } else {
+            uiState.mgrBackupTipPayMethod =
+              actEl.getAttribute('data-tip-pay-method') === 'card' ? 'card' : 'cash';
+          }
+          renderDaily();
+          const nextEmpEl = document.getElementById('mgr-backup-emp-id');
+          const nextSvcEl = document.getElementById('mgr-backup-service');
+          const nextAmtEl = document.getElementById('mgr-backup-amount');
+          const nextCustEl = document.getElementById('mgr-backup-customer-type');
+          const nextTipEl = document.getElementById('mgr-backup-tip');
+          const nextCustNoteEl = document.getElementById('mgr-backup-customer-note');
+          if (nextEmpEl && prevEmpId) nextEmpEl.value = prevEmpId;
+          if (nextSvcEl && prevSvc) nextSvcEl.value = prevSvc;
+          if (nextAmtEl && prevAmt) nextAmtEl.value = prevAmt;
+          if (nextCustEl && prevCust) nextCustEl.value = prevCust;
+          if (nextTipEl && prevTip) nextTipEl.value = prevTip;
+          if (nextCustNoteEl && prevCustNote) nextCustNoteEl.value = prevCustNote;
+          return;
+        }
+        if (action === 'mgr-backup-save-customer-note') {
+          if (!isStaffManagerMode()) return;
+          const noteInp = document.getElementById('mgr-backup-customer-note');
+          const custNoteVal = noteInp ? String(noteInp.value || '').trim() : '';
+          uiState.mgrBackupCustomerNoteDraft = custNoteVal;
+          const empSel = document.getElementById('mgr-backup-emp-id');
+          const empId = empSel ? String(empSel.value || '').trim() : '';
+          const emp = getEmployee(empId);
+          const svcVal = ((document.getElementById('mgr-backup-service') || {}).value || '').trim();
+          const amtVal = ((document.getElementById('mgr-backup-amount') || {}).value || '').trim();
+          const todayISO = utils.todayISO();
+          const rec = emp ? getStaffDayRecord(emp.id, todayISO) : null;
+          if (emp && !svcVal && !amtVal && rec && !rec.isClosed && Array.isArray(rec.items) && rec.items.length > 0) {
+            const lastIdx = rec.items.length - 1;
+            const nextItems = rec.items.map(function (it, idx) {
+              if (idx !== lastIdx || !it) return it;
+              return Object.assign({}, it, { customerNote: custNoteVal });
+            });
+            const nextRec = Object.assign({}, rec, { items: nextItems, updatedAt: new Date().toISOString() });
+            const okNote = await saveStaffDayRecordAndSync(emp, todayISO, nextRec, 'Đã lưu ghi chú khách hàng!');
+            if (okNote) {
+              uiState.mgrBackupCustomerNoteDraft = '';
+              renderDaily();
+            }
+            return;
+          }
+          utils.showToast('Đã lưu ghi chú khách hàng cho phiếu đang nhập!', 'success');
+          return;
+        }
         if (action === 'mgr-backup-add-item') {
           if (!isStaffManagerMode()) return;
           const todayISO = utils.todayISO();
           const empSel = document.getElementById('mgr-backup-emp-id');
           const svcInp = document.getElementById('mgr-backup-service');
           const amtInp = document.getElementById('mgr-backup-amount');
-          const pmSel = document.getElementById('mgr-backup-payment');
-          const tipInp = document.getElementById('mgr-backup-tip');
-          const tipPmSel = document.getElementById('mgr-backup-tip-payment');
           const custSel = document.getElementById('mgr-backup-customer-type');
+          const custErr = document.getElementById('mgr-backup-customer-err');
+          const tipInp = document.getElementById('mgr-backup-tip');
+          const custNoteInp = document.getElementById('mgr-backup-customer-note');
 
           const empId = empSel ? String(empSel.value || '').trim() : '';
           const emp = getEmployee(empId);
           if (!emp) {
             utils.showToast('Vui lòng chọn nhân viên.', 'warning');
+            if (empSel) empSel.focus();
             return;
           }
+          uiState.mgrBackupEmpId = emp.id;
           const service = svcInp ? String(svcInp.value || '').trim() : '';
           const amtRaw = amtInp ? String(amtInp.value || '').trim() : '';
           const tipRaw = tipInp ? String(tipInp.value || '').trim() : '';
+          const customerNote = custNoteInp
+            ? String(custNoteInp.value || '').trim()
+            : String(uiState.mgrBackupCustomerNoteDraft || '').trim();
           if (!service) {
             utils.showToast('Vui lòng nhập tên dịch vụ.', 'warning');
             if (svcInp) svcInp.focus();
             return;
           }
-          if (/[.,]/.test(amtRaw) || /[.,]/.test(tipRaw)) {
-            utils.showToast('Chỉ được nhập số nguyên tối đa 6 chữ số (không nhập dấu chấm hoặc phẩy).', 'warning');
-            return;
-          }
-          const amtDigits = amtRaw.replace(/\D/g, '').slice(0, 6);
-          const tipDigits = tipRaw.replace(/\D/g, '').slice(0, 6);
-          const amt = amtDigits === '' ? NaN : parseInt(amtDigits, 10);
-          const tipVal = tipDigits === '' ? 0 : parseInt(tipDigits, 10);
-          if (isNaN(amt) || amt <= 0) {
-            utils.showToast('Vui lòng nhập giá dịch vụ hợp lệ (> 0, tối đa 6 chữ số).', 'warning');
+          if (/[.,]/.test(amtRaw)) {
+            utils.showToast('Số tiền dịch vụ chỉ được nhập số nguyên tối đa 4 chữ số (0 - 9999, không nhập dấu chấm hoặc phẩy).', 'warning');
             if (amtInp) amtInp.focus();
             return;
           }
+          if (/[.,]/.test(tipRaw)) {
+            utils.showToast('Tiền tip chỉ được nhập số nguyên tối đa 6 chữ số (không nhập dấu chấm hoặc phẩy).', 'warning');
+            if (tipInp) tipInp.focus();
+            return;
+          }
+          const amtOnlyDigits = amtRaw.replace(/\D/g, '');
+          if (amtOnlyDigits.length > 4) {
+            const clampedAmt = amtOnlyDigits.slice(0, 4);
+            if (amtInp) amtInp.value = clampedAmt;
+            utils.showToast('Số tiền dịch vụ tối đa 4 chữ số (0 - 9999).', 'warning');
+            if (amtInp) amtInp.focus();
+            return;
+          }
+          const amtDigits = amtOnlyDigits.slice(0, 4);
+          const tipDigits = tipRaw.replace(/\D/g, '').slice(0, 6);
+          const amt = amtDigits === '' ? NaN : parseInt(amtDigits, 10);
+          const tipVal = tipDigits === '' ? 0 : parseInt(tipDigits, 10);
+          if (isNaN(amt) || amt <= 0 || amt > 9999) {
+            utils.showToast('Vui lòng nhập số tiền hợp lệ (1 - 9999).', 'warning');
+            if (amtInp) amtInp.focus();
+            return;
+          }
+          const pm = uiState.mgrBackupPayMethod === 'card'
+            ? 'card'
+            : uiState.mgrBackupPayMethod === 'cash'
+            ? 'cash'
+            : '';
+          if (!pm) {
+            utils.showToast('Vui lòng chọn phương thức thanh toán cho dịch vụ (TM hoặc Thẻ).', 'warning');
+            return;
+          }
+          const customerType = custSel ? String(custSel.value || '').trim() : '';
+          if (!customerType) {
+            if (custErr) custErr.classList.remove('hidden');
+            if (custSel) custSel.focus();
+            return;
+          }
+          if (custErr) custErr.classList.add('hidden');
           if (isNaN(tipVal) || tipVal < 0) {
             utils.showToast('Tiền Tip không hợp lệ.', 'warning');
             if (tipInp) tipInp.focus();
+            return;
+          }
+          const tipPm = uiState.mgrBackupTipPayMethod === 'card'
+            ? 'card'
+            : uiState.mgrBackupTipPayMethod === 'cash'
+            ? 'cash'
+            : '';
+          if (tipVal > 0 && !tipPm) {
+            utils.showToast('Vui lòng chọn phương thức thanh toán cho tiền Tip (TM hoặc Thẻ).', 'warning');
             return;
           }
 
@@ -28619,15 +29184,6 @@
             return;
           }
 
-          const pm = pmSel && pmSel.value === 'card' ? 'card' : 'cash';
-          const tipPm = tipPmSel && tipPmSel.value === 'card' ? 'card' : 'cash';
-          const customerType = custSel ? String(custSel.value || '').trim() : '';
-          if (!customerType) {
-            utils.showToast('Vui lòng chọn khách hàng (Booksy, Vãng lai hoặc Gọi điện).', 'warning');
-            if (custSel) custSel.focus();
-            return;
-          }
-
           openModal({
             title: '📝 Xác nhận ghi sổ dự phòng',
             bodyHTML:
@@ -28639,6 +29195,9 @@
               '  <div class="summary-line"><span>Nguồn khách:</span><strong>' + utils.escapeHTML(customerType) + '</strong></div>' +
               (tipVal > 0
                 ? '  <div class="summary-line"><span>Tiền Tip:</span><strong class="money text-success">+' + utils.formatPLN(tipVal, true) + ' (' + (tipPm === 'card' ? 'Thẻ' : 'Tiền mặt') + ')</strong></div>'
+                : '') +
+              (customerNote
+                ? '  <div class="summary-line"><span>Ghi chú khách hàng:</span><strong>' + utils.escapeHTML(customerNote) + '</strong></div>'
                 : '') +
               '</div>',
             buttons: [
@@ -28666,9 +29225,9 @@
                     amount: amt,
                     paymentMethod: pm,
                     customerType: customerType,
-                    customerNote: '',
+                    customerNote: customerNote,
                     tip: tipVal,
-                    tipPaymentMethod: tipPm,
+                    tipPaymentMethod: tipPm || 'cash',
                     createdAt: nowTimeStr,
                     editCount: 0,
                     maxEdits: 10,
@@ -28677,6 +29236,9 @@
                     savedByName: actorMeta.savedByName,
                     addedByManager: true
                   };
+                  uiState.mgrBackupPayMethod = '';
+                  uiState.mgrBackupTipPayMethod = '';
+                  uiState.mgrBackupCustomerNoteDraft = '';
 
                   const baseRec = latestRec || {
                     id: 'sde_' + emp.id + '_' + todayISO,
@@ -29060,7 +29622,7 @@
                     App.supabaseSync.flushPendingSync(state);
                   }
                   renderAll();
-                  if (fromSource !== 'daily') {
+                  if (fromSource !== 'daily' && fromSource !== 'portal') {
                     openEmployeeInfoDetailModal(emp.id);
                   }
                 }
@@ -33715,6 +34277,7 @@
       stopTrialCountdownTimer();
       stopAttendanceQrTimer();
     });
+    window.addEventListener('resize', scheduleMobileNavIndicatorSync);
 
     renderSystemChrome();
     applyAppIconPackToChrome();

@@ -10,6 +10,53 @@
     return 'Chưa chốt';
   }
 
+  function resolvePayslipSalaryParts(s) {
+    const baseSal = Math.max(0, Math.trunc(Number((s && s.baseSalary) || 0)));
+    const revSal = Math.max(0, Math.trunc(Number((s && s.revenueSalary) || 0)));
+    const totalRev = Math.max(0, Math.trunc(Number((s && s.totalRevenue) || 0)));
+    const sunRev = Math.max(0, Math.trunc(Number((s && s.sundayExtraRev) || 0)));
+    const holRev = Math.max(0, Math.trunc(Number((s && s.holidayExtraRev) || 0)));
+    const otherRev = Math.max(0, Math.trunc(Number((s && s.otherExtraRev) || 0)));
+    const extraRev = Math.max(0, Math.trunc(Number((s && s.extraRev) || (sunRev + holRev + otherRev))));
+    const baseRev =
+      s && s.baseRev !== undefined && s.baseRev !== null
+        ? Math.max(0, Math.trunc(Number(s.baseRev) || 0))
+        : Math.max(0, totalRev - extraRev);
+    const rMode = (s && s.roundingMode) || 'floor';
+    const roundHalf = function (v) {
+      if (App.calc && typeof App.calc.applySplitRounding === 'function') {
+        return App.calc.applySplitRounding(v, rMode);
+      }
+      const n = Math.max(0, Math.trunc(Number(v) || 0));
+      if (rMode === 'ceil') return Math.ceil(n / 2);
+      if (rMode === 'round') return Math.round(n / 2);
+      return Math.floor(n / 2);
+    };
+    const isSplit = Boolean(s && s.formulaMode === 'split');
+    const extraSalary =
+      s && s.extraSalary !== undefined && s.extraSalary !== null
+        ? Math.max(0, Math.trunc(Number(s.extraSalary) || 0))
+        : isSplit
+        ? roundHalf(extraRev)
+        : Math.max(0, revSal - baseSal);
+    const normalSalary =
+      s && s.normalSalary !== undefined && s.normalSalary !== null
+        ? Math.max(0, Math.trunc(Number(s.normalSalary) || 0))
+        : isSplit
+        ? Math.max(0, revSal - extraSalary)
+        : baseSal;
+    return {
+      isSplit: isSplit,
+      normalLabel: isSplit ? 'Lương ăn chia 50-50 (ngày thường)' : 'Lương cứng',
+      extraLabel: 'Tiền ngày làm thêm (chia đôi)',
+      normalSalary: normalSalary,
+      extraSalary: extraSalary,
+      revenueSalary: revSal,
+      baseRev: baseRev,
+      extraRev: extraRev
+    };
+  }
+
   function downloadBlob(blob, filename) {
     try {
       const url = URL.createObjectURL(blob);
@@ -85,71 +132,58 @@
         utils.formatPLN(s.splitThreshold, true) +
         ')'
     );
-    lines.push(
-      '• Lương theo doanh thu (' +
-        (s.formulaMode === 'split' ? 'Ăn chia 50/50' : 'Nhận lương cứng') +
-        '): ' +
-        utils.formatPLN(s.revenueSalary, true)
-    );
+    const salParts = resolvePayslipSalaryParts(s);
+    lines.push('• ' + salParts.normalLabel + ': ' + utils.formatPLN(salParts.normalSalary, true));
+    lines.push('• ' + salParts.extraLabel + ': ' + utils.formatPLN(salParts.extraSalary, true));
+    lines.push('• Tổng lương theo doanh thu: ' + utils.formatPLN(salParts.revenueSalary, true));
     (function () {
       if (!s) return;
       const extraSunCnt = Math.max(0, Math.trunc(Number(s.extraSundaysCount) || 0));
       const extraHolCnt = Math.max(0, Math.trunc(Number(s.extraHolidaysCount) || 0));
       const overtimeCnt = Math.max(0, Math.trunc(Number(s.overtimeDaysCount) || 0));
-      const sunRev = Math.max(0, Math.trunc(Number(s.sundayExtraRev) || 0));
-      const holRev = Math.max(0, Math.trunc(Number(s.holidayExtraRev) || 0));
-      const otherRev = Math.max(0, Math.trunc(Number(s.otherExtraRev) || 0));
-      const extraRevVal = Math.max(0, Math.trunc(Number(s.extraRev) || (sunRev + holRev + otherRev)));
-      if (extraRevVal <= 0 && overtimeCnt <= 0 && extraSunCnt <= 0 && extraHolCnt <= 0) return;
-      const baseSalVal = Math.max(0, Math.trunc(Number(s.baseSalary) || 0));
-      const revSalVal = Math.max(0, Math.trunc(Number(s.revenueSalary) || 0));
-      const totalRevVal = Math.max(0, Math.trunc(Number(s.totalRevenue) || 0));
-      const baseRevVal =
-        s.baseRev !== undefined && s.baseRev !== null
-          ? Math.max(0, Math.trunc(Number(s.baseRev) || 0))
-          : Math.max(0, totalRevVal - extraRevVal);
+      if (salParts.extraRev <= 0 && overtimeCnt <= 0 && extraSunCnt <= 0 && extraHolCnt <= 0) return;
       const parts = [];
       if (overtimeCnt > 0) parts.push(overtimeCnt + ' ngày làm thêm');
       else {
         if (extraSunCnt > 0) parts.push(extraSunCnt + ' CN làm thêm');
         if (extraHolCnt > 0) parts.push(extraHolCnt + ' ngày lễ đi làm');
       }
-      if (s.formulaMode === 'split') {
+      if (salParts.isSplit) {
         lines.push(
-          '  ↳ Vượt mốc (DT thường ' +
-            utils.formatPLN(baseRevVal) +
-            ')' +
-            (parts.length ? ' · ' + parts.join(' + ') : '') +
-            ' (DT: ' +
-            utils.formatPLN(extraRevVal) +
-            ') → (' +
-            utils.formatPLN(baseRevVal) +
-            ' + ' +
-            utils.formatPLN(extraRevVal) +
+          '  ↳ DT thường ' +
+            utils.formatPLN(salParts.baseRev) +
+            ' / 2 = ' +
+            utils.formatPLN(salParts.normalSalary) +
+            ' · ' +
+            (parts.length ? parts.join(' + ') + ' ' : '') +
+            '(DT: ' +
+            utils.formatPLN(salParts.extraRev) +
             ') / 2 = ' +
-            utils.formatPLN(revSalVal)
+            utils.formatPLN(salParts.extraSalary) +
+            ' → ' +
+            utils.formatPLN(salParts.normalSalary) +
+            ' + ' +
+            utils.formatPLN(salParts.extraSalary) +
+            ' = ' +
+            utils.formatPLN(salParts.revenueSalary)
         );
         return;
       }
-      const halfExtraVal = Math.max(0, revSalVal - baseSalVal);
-      const extraExpr =
-        otherRev === 0 && (sunRev > 0 || holRev > 0) && sunRev + holRev === extraRevVal
-          ? '(' + utils.formatPLN(sunRev) + ' + ' + utils.formatPLN(holRev) + ') / 2'
-          : utils.formatPLN(extraRevVal) + ' / 2';
       lines.push(
         '  ↳ Lương cứng ' +
-          utils.formatPLN(baseSalVal) +
-          (parts.length ? ' · ' + parts.join(' + ') : '') +
-          ' (DT: ' +
-          utils.formatPLN(extraRevVal) +
-          ') → ' +
-          utils.formatPLN(baseSalVal) +
+          utils.formatPLN(salParts.normalSalary) +
+          ' · ' +
+          (parts.length ? parts.join(' + ') + ' ' : '') +
+          '(DT: ' +
+          utils.formatPLN(salParts.extraRev) +
+          ') / 2 = ' +
+          utils.formatPLN(salParts.extraSalary) +
+          ' → ' +
+          utils.formatPLN(salParts.normalSalary) +
           ' + ' +
-          extraExpr +
+          utils.formatPLN(salParts.extraSalary) +
           ' = ' +
-          utils.formatPLN(baseSalVal) +
-          ' + ' +
-          utils.formatPLN(halfExtraVal)
+          utils.formatPLN(salParts.revenueSalary)
       );
     })();
     const totalTipShare = Math.max(0, Math.trunc(Number(s.totalTip) || 0));
@@ -483,8 +517,9 @@
 
     const offDeductPng = toNonNegInt(safeS.totalOffDeduction);
     const offDeductRowH = offDeductPng > 0 ? 48 : 0;
+    const splitRowsH = 96;
 
-    const H = Math.max(1256, 956 + formulaSubH + offDeductRowH + autoNoteBlockH + noteBlockH + daysBlockH + bonusBlockH + penaltyBlockH + advanceBlockH + 112);
+    const H = Math.max(1256, 956 + splitRowsH + formulaSubH + offDeductRowH + autoNoteBlockH + noteBlockH + daysBlockH + bonusBlockH + penaltyBlockH + advanceBlockH + 112);
     const scale = 2;
     const canvas = document.createElement('canvas');
     canvas.width = W * scale;
@@ -576,16 +611,12 @@
       y += 48;
     }
 
+    const salPartsPng = resolvePayslipSalaryParts(safeS);
     drawLineRow('Tổng doanh thu trong kỳ', utils.formatPLN(toNonNegInt(safeS.totalRevenue), true), true, '#0f172a');
-    drawLineRow('Lương theo doanh thu', utils.formatPLN(toNonNegInt(safeS.revenueSalary), true), false, '#4338ca');
+    drawLineRow(salPartsPng.normalLabel, utils.formatPLN(salPartsPng.normalSalary, true), false, '#4338ca');
+    drawLineRow(salPartsPng.extraLabel, utils.formatPLN(salPartsPng.extraSalary, true), false, '#4338ca');
+    drawLineRow('Tổng lương theo doanh thu', utils.formatPLN(salPartsPng.revenueSalary, true), true, '#312e81');
     if (hasFormulaSubLine) {
-      const baseSalPng = toNonNegInt(safeS.baseSalary);
-      const revSalPng = toNonNegInt(safeS.revenueSalary);
-      const totalRevPng = toNonNegInt(safeS.totalRevenue);
-      const baseRevPng =
-        safeS.baseRev !== undefined && safeS.baseRev !== null
-          ? toNonNegInt(safeS.baseRev)
-          : Math.max(0, totalRevPng - extraRevPng);
       const partsPng = [];
       if (overtimePng > 0) partsPng.push(overtimePng + ' ngày làm thêm');
       else {
@@ -595,36 +626,40 @@
       ctx.fillStyle = '#64748b';
       ctx.font = '500 23px -apple-system, BlinkMacSystemFont, sans-serif';
       let subLineTextPng = '';
-      if (safeS.formulaMode === 'split') {
+      if (salPartsPng.isSplit) {
         subLineTextPng =
-          'Vượt mốc (DT thường ' +
-          utils.formatPLN(baseRevPng) +
-          ')' +
-          (partsPng.length ? ' · ' + partsPng.join(' + ') : '') +
-          ' → (' +
-          utils.formatPLN(baseRevPng) +
-          ' + ' +
-          utils.formatPLN(extraRevPng) +
+          'DT thường ' +
+          utils.formatPLN(salPartsPng.baseRev) +
+          ' / 2 = ' +
+          utils.formatPLN(salPartsPng.normalSalary) +
+          ' · ' +
+          (partsPng.length ? partsPng.join(' + ') + ' ' : '') +
+          '(DT: ' +
+          utils.formatPLN(salPartsPng.extraRev) +
           ') / 2 = ' +
-          utils.formatPLN(revSalPng);
+          utils.formatPLN(salPartsPng.extraSalary) +
+          ' → ' +
+          utils.formatPLN(salPartsPng.normalSalary) +
+          ' + ' +
+          utils.formatPLN(salPartsPng.extraSalary) +
+          ' = ' +
+          utils.formatPLN(salPartsPng.revenueSalary);
       } else {
-        const halfExtraPng = Math.max(0, revSalPng - baseSalPng);
-        const extraExprPng =
-          otherRevPng === 0 && (sunRevPng > 0 || holRevPng > 0) && sunRevPng + holRevPng === extraRevPng
-            ? '(' + utils.formatPLN(sunRevPng) + ' + ' + utils.formatPLN(holRevPng) + ') / 2'
-            : utils.formatPLN(extraRevPng) + ' / 2';
         subLineTextPng =
           'Lương cứng ' +
-          utils.formatPLN(baseSalPng) +
-          (partsPng.length ? ' · ' + partsPng.join(' + ') : '') +
+          utils.formatPLN(salPartsPng.normalSalary) +
+          ' · ' +
+          (partsPng.length ? partsPng.join(' + ') + ' ' : '') +
+          '(DT: ' +
+          utils.formatPLN(salPartsPng.extraRev) +
+          ') / 2 = ' +
+          utils.formatPLN(salPartsPng.extraSalary) +
           ' → ' +
-          utils.formatPLN(baseSalPng) +
+          utils.formatPLN(salPartsPng.normalSalary) +
           ' + ' +
-          extraExprPng +
+          utils.formatPLN(salPartsPng.extraSalary) +
           ' = ' +
-          utils.formatPLN(baseSalPng) +
-          ' + ' +
-          utils.formatPLN(halfExtraPng);
+          utils.formatPLN(salPartsPng.revenueSalary);
       }
       ctx.fillText(subLineTextPng, 96, y - 12, W - 192);
       y += 32;
