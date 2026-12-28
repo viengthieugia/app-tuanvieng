@@ -3784,6 +3784,13 @@
     }
   }
 
+  function getAuthRedirectUrl() {
+    if (typeof window !== 'undefined' && window.location && window.location.origin) {
+      return window.location.origin.replace(/\/+$/, '') + '/';
+    }
+    return 'https://soluong.netlify.app/';
+  }
+
   async function signInWithGoogle() {
     const client = getClient();
     if (!client) return { error: 'Supabase SDK chưa sẵn sàng.' };
@@ -3794,7 +3801,7 @@
     } catch (e) { /* ignore */ }
     const res = await client.auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo: window.location.origin }
+      options: { redirectTo: getAuthRedirectUrl() }
     });
     return res;
   }
@@ -3819,7 +3826,7 @@
       email: normalizeEmail(email),
       password: String(password || ''),
       options: {
-        emailRedirectTo: window.location.origin
+        emailRedirectTo: getAuthRedirectUrl()
       }
     });
   }

@@ -57,6 +57,28 @@
     };
   }
 
+  function getBonusDisplayLinesSafe(summary) {
+    if (App.calc && typeof App.calc.getPayslipBonusDisplayLines === 'function') {
+      return App.calc.getPayslipBonusDisplayLines(summary);
+    }
+    const s = summary && typeof summary === 'object' ? summary : {};
+    const totalBonus = Math.max(0, Math.trunc(Number(s.totalBonus) || 0));
+    const rawList = Array.isArray(s.bonuses) ? s.bonuses : [];
+    const positive = rawList.filter(function (b) {
+      return b && Math.trunc(Number(b.amount) || 0) > 0;
+    });
+    if (!positive.length) {
+      return [{ label: 'Tiền thưởng (+)', amount: totalBonus, isDefault: true }];
+    }
+    return positive.map(function (b) {
+      return {
+        label: String((b && (b.reason || b.note)) || 'Tiền thưởng').trim() || 'Tiền thưởng',
+        amount: Math.trunc(Number(b.amount) || 0),
+        isDefault: false
+      };
+    });
+  }
+
   function downloadBlob(blob, filename) {
     try {
       const url = URL.createObjectURL(blob);
@@ -78,7 +100,11 @@
           }, 15000);
         }
       }, 300);
-    } catch (e) { /* ignore */ }
+      return true;
+    } catch (e) {
+      console.error('[downloadBlob]', e);
+      return false;
+    }
   }
 
   function formatBackupTimestamp(dateObj) {
@@ -150,7 +176,7 @@
       }
       if (salParts.isSplit) {
         lines.push(
-          '  ↳ DT thường ' +
+          '  ↳ Doanh thu ' +
             utils.formatPLN(salParts.baseRev) +
             ' / 2 = ' +
             utils.formatPLN(salParts.normalSalary) +
@@ -204,20 +230,10 @@
           ((s.badRatingCount || 0) > 0 ? ' (Có ' + s.badRatingCount + ' đánh giá bị phạt)' : '')
       );
     })();
-    lines.push('• Tổng tiền thưởng (+): +' + utils.formatPLN(s.totalBonus, true));
-    if (s.bonuses && s.bonuses.length) {
-      s.bonuses.forEach(function (b) {
-        lines.push(
-          '   + ' +
-            utils.formatDateVN(b.date) +
-            ': ' +
-            utils.formatPLN(b.amount, true) +
-            ' — ' +
-            (b.reason || 'Thưởng') +
-            (b.note ? ' (' + b.note + ')' : '')
-        );
-      });
-    }
+    const bonusTextLines = getBonusDisplayLinesSafe(s);
+    bonusTextLines.forEach(function (line) {
+      lines.push('• ' + line.label + ': ' + (line.amount > 0 ? '+' + utils.formatPLN(line.amount, true) : '0'));
+    });
     const penEmpTxt = Math.max(0, Math.trunc(Number(s.totalPenalty) || 0));
     const penFineTxt =
       s.totalPenaltyAmount !== undefined && s.totalPenaltyAmount !== null
@@ -439,6 +455,7 @@
    * 3. High-DPI Canvas PNG Payslip Generator (PLN)
    */
   function exportPayslipPNG(s, appName) {
+    try {
     const safeS = s && typeof s === 'object' ? s : {};
     const toInt = function (v) {
       const n = Number(v);
@@ -515,11 +532,13 @@
       extraRevPng > 0 || overtimePng > 0 || extraSunPng > 0 || extraHolPng > 0;
     const formulaSubH = hasFormulaSubLine ? 32 : 0;
 
+    const bonusDisplayLines = getBonusDisplayLinesSafe(safeS);
+    const extraBonusRowsH = Math.max(0, bonusDisplayLines.length - 1) * 48;
     const offDeductPng = toNonNegInt(safeS.totalOffDeduction);
     const offDeductRowH = offDeductPng > 0 ? 48 : 0;
     const splitRowsH = 96;
 
-    const H = Math.max(1256, 956 + splitRowsH + formulaSubH + offDeductRowH + autoNoteBlockH + noteBlockH + daysBlockH + bonusBlockH + penaltyBlockH + advanceBlockH + 112);
+    const H = Math.max(1256, 956 + splitRowsH + formulaSubH + extraBonusRowsH + offDeductRowH + autoNoteBlockH + noteBlockH + daysBlockH + bonusBlockH + penaltyBlockH + advanceBlockH + 112);
     const scale = 2;
     const canvas = document.createElement('canvas');
     canvas.width = W * scale;
@@ -628,7 +647,7 @@
       let subLineTextPng = '';
       if (salPartsPng.isSplit) {
         subLineTextPng =
-          'DT thường ' +
+          'Doanh thu ' +
           utils.formatPLN(salPartsPng.baseRev) +
           ' / 2 = ' +
           utils.formatPLN(salPartsPng.normalSalary) +
@@ -671,13 +690,15 @@
         : Math.max(0, totalTipPng - toNonNegInt(safeS.paidTip));
     drawLineRow('Tổng tip (tham chiếu)', utils.formatPLN(totalTipPng, true), false, '#64748b');
     drawLineRow('Tip chưa trả (cộng vào lương)', '+' + utils.formatPLN(unpaidTipPng, true), false, '#0f766e');
-    const bonusPng = toNonNegInt(safeS.totalBonus);
-    drawLineRow(
-      'Tiền thưởng (+)',
-      bonusPng > 0 ? '+' + utils.formatPLN(bonusPng, true) : '0',
-      false,
-      bonusPng > 0 ? '#15803d' : '#64748b'
-    );
+    bonusDisplayLines.forEach(function (line) {
+      const bAmtLine = toNonNegInt(line.amount);
+      drawLineRow(
+        line.label,
+        bAmtLine > 0 ? '+' + utils.formatPLN(bAmtLine, true) : '0',
+        false,
+        bAmtLine > 0 ? '#15803d' : '#64748b'
+      );
+    });
     const rNetPng =
       safeS.reviewNet !== undefined && safeS.reviewNet !== null
         ? toInt(safeS.reviewNet)
@@ -916,22 +937,74 @@
       W - 144
     );
 
-    canvas.toBlob(function (blob) {
-      if (!blob) {
-        utils.showToast('Không thể tạo ảnh PNG phiếu lương.', 'error');
-        return;
+    const buildSafeFilename = function () {
+      const slug = safeSlug(empNameSafe) || 'nhan-vien';
+      const sDate = String(safeS.startDate || '').replace(/[^0-9-]/g, '') || 'tu-ngay';
+      const eDate = String(safeS.endDate || '').replace(/[^0-9-]/g, '') || 'den-ngay';
+      return 'phieu-luong-' + slug + '-' + sDate + '-den-' + eDate + '.png';
+    };
+
+    const triggerDataUrlDownload = function (dataUrl, fname) {
+      if (!dataUrl || typeof dataUrl !== 'string' || dataUrl.indexOf('data:image/png') !== 0) {
+        return false;
       }
-      const fname =
-        'phieu-luong-' +
-        safeSlug(empNameSafe) +
-        '-' +
-        (safeS.startDate || '') +
-        '-den-' +
-        (safeS.endDate || '') +
-        '.png';
-      downloadBlob(blob, fname);
-      utils.showToast('Đã xuất ảnh PNG phiếu lương cho ' + empNameSafe, 'success');
-    }, 'image/png');
+      try {
+        const a = document.createElement('a');
+        a.href = dataUrl;
+        a.download = fname;
+        a.rel = 'noopener';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () {
+          try { document.body.removeChild(a); } catch (e) { /* ignore */ }
+        }, 300);
+        return true;
+      } catch (e) {
+        console.error('[exportPayslipPNG][dataUrl]', e);
+        return false;
+      }
+    };
+
+    const fname = buildSafeFilename();
+    if (typeof canvas.toBlob === 'function') {
+      canvas.toBlob(function (blob) {
+        try {
+          if (blob) {
+            const ok = downloadBlob(blob, fname);
+            if (ok) {
+              utils.showToast('Đã xuất ảnh PNG phiếu lương cho ' + empNameSafe, 'success');
+              return;
+            }
+            const blobUrl = URL.createObjectURL(blob);
+            const win = window.open(blobUrl, '_blank', 'noopener');
+            if (win) {
+              utils.showToast('Đã mở ảnh PNG trong tab mới (bấm giữ hoặc chuột phải để lưu).', 'info', 5000);
+              return;
+            }
+          }
+          const dataUrl = canvas.toDataURL('image/png');
+          if (triggerDataUrlDownload(dataUrl, fname)) {
+            utils.showToast('Đã xuất ảnh PNG phiếu lương cho ' + empNameSafe, 'success');
+            return;
+          }
+          utils.showToast('Không thể lưu ảnh PNG phiếu lương. Vui lòng thử lại hoặc dùng In PDF.', 'error', 5000);
+        } catch (err) {
+          console.error('[exportPayslipPNG][toBlob]', err);
+          utils.showToast('Lỗi xuất ảnh PNG: ' + ((err && err.message) || String(err)), 'error', 5000);
+        }
+      }, 'image/png');
+    } else {
+      const dataUrl = canvas.toDataURL('image/png');
+      if (triggerDataUrlDownload(dataUrl, fname)) {
+        utils.showToast('Đã xuất ảnh PNG phiếu lương cho ' + empNameSafe, 'success');
+      } else {
+        utils.showToast('Trình duyệt không hỗ trợ xuất PNG.', 'error', 5000);
+      }
+    }
+    } catch (err) {
+      console.error('[exportPayslipPNG]', err);
+      utils.showToast('Không thể xuất ảnh PNG phiếu lương: ' + ((err && err.message) || String(err)), 'error', 5000);
+    }
   }
 
   function printPayslips(htmlContent) {

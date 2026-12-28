@@ -295,7 +295,36 @@
         parsed.settings.bonusSlotLabels = ['CN 1', 'CN 2', 'CN 3'];
       }
       parsed.employees = parsed.employees.map(function (e) {
-        return Object.assign({ isHidden: false, cycleDay: 1 }, e);
+        const emp = Object.assign({ isHidden: false, cycleDay: 1 }, e);
+        const rawCycle = String(emp.payCycle || emp.payPeriodType || '').trim().toLowerCase();
+        const isLegacyShortCycle = rawCycle === 'weekly' || rawCycle === 'biweekly';
+        let isShortRange = false;
+        if (!isLegacyShortCycle && utils && typeof utils.parseISODate === 'function') {
+          const sDt = utils.parseISODate(emp.periodStart);
+          const eDt = utils.parseISODate(emp.periodEnd);
+          if (sDt && eDt && sDt <= eDt) {
+            const diffDays = Math.round((eDt.getTime() - sDt.getTime()) / 86400000) + 1;
+            if (diffDays <= 14) isShortRange = true;
+          }
+        }
+        emp.payCycle = 'monthly';
+        emp.payPeriodType = 'monthly';
+        if (isLegacyShortCycle || isShortRange) {
+          emp.cycleDay = 1;
+          const refISO =
+            utils && typeof utils.parseISODate === 'function' && utils.parseISODate(emp.periodEnd)
+              ? emp.periodEnd
+              : utils && typeof utils.parseISODate === 'function' && utils.parseISODate(emp.periodStart)
+              ? emp.periodStart
+              : (utils && typeof utils.todayISO === 'function' ? utils.todayISO() : '');
+          if (utils && typeof utils.getCalendarMonthRange === 'function') {
+            const rng = utils.getCalendarMonthRange(refISO);
+            emp.periodStart = rng.startDate;
+            emp.periodEnd = rng.endDate;
+          }
+          needsSave = true;
+        }
+        return emp;
       });
       parsed.dailyEntries = Array.isArray(parsed.dailyEntries) ? parsed.dailyEntries : [];
       parsed.staffDayEntries = Array.isArray(parsed.staffDayEntries) ? parsed.staffDayEntries : [];

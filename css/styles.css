@@ -2523,6 +2523,18 @@ body {
   transform: scale(1.02);
 }
 
+#overview-kpi-grid .kpi-card.kpi-card-empty-slot {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+#overview-kpi-grid.is-kpi-edit-mode .kpi-card.kpi-card-empty-slot {
+  visibility: visible;
+  pointer-events: auto;
+  opacity: 0.35;
+  border-style: dashed;
+}
+
 .kpi-card-ghost {
   position: fixed;
   margin: 0;
@@ -3107,37 +3119,38 @@ table.data-table {
 .payroll-table-wrap {
   width: 100%;
   max-width: 100%;
-  overflow-x: auto;
+  min-width: 0;
+  overflow-x: hidden;
   overflow-y: hidden;
-  -webkit-overflow-scrolling: touch;
 }
 
 .payroll-current-table {
+  table-layout: fixed;
   width: 100%;
-  min-width: max-content;
+  min-width: 0;
 }
 
 .payroll-current-table th,
 .payroll-current-table td {
-  white-space: nowrap;
-  padding: 9px 10px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  min-width: 0;
+  padding: 8px 6px;
 }
 
 .payroll-current-table .sticky-col {
-  position: sticky;
-  left: 0;
-  z-index: 2;
-  background: var(--surface);
-  box-shadow: 2px 0 6px -3px rgba(15, 23, 42, 0.14);
+  position: static;
+  box-shadow: none;
+  background: transparent;
 }
 
 .payroll-current-table thead th.sticky-col {
-  z-index: 3;
   background: var(--surface-alt);
 }
 
 .payroll-current-table tbody tr:hover td.sticky-col {
-  background: #f8fafc;
+  background: transparent;
 }
 
 .payroll-current-table tbody tr.payroll-row-past td.sticky-col {
@@ -5234,14 +5247,12 @@ button.emp-stat-box.is-clickable:active {
   font-weight: 900;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
+  color: #2563eb;
 }
 
-.salon-net-hero.is-profit .salon-net-amount {
-  color: var(--success);
-}
-
+.salon-net-hero.is-profit .salon-net-amount,
 .salon-net-hero.is-loss .salon-net-amount {
-  color: var(--danger);
+  color: #2563eb;
 }
 
 /* Salon Bottom Synced Chart & Unlimited Monthly Income History */
@@ -5764,16 +5775,14 @@ button.emp-stat-box.is-clickable:active {
   .salon-net-amount { font-size: 22px; }
   .payroll-current-table th,
   .payroll-current-table td {
-    padding: 7px 7px;
-    font-size: 12px;
-  }
-  .payroll-current-table th {
+    padding: 6px 4px;
     font-size: 11px;
   }
+  .payroll-current-table th {
+    font-size: 10.5px;
+  }
   .payroll-current-table .sticky-col {
-    max-width: 108px;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    max-width: none;
   }
   .payroll-edit-cell-btn {
     padding: 3px 6px;
@@ -6420,17 +6429,19 @@ body.is-employee-portal .app-main {
 }
 
 .emp-portal-net-card {
-  background: linear-gradient(135deg, var(--primary) 0%, #0f766e 100%);
-  color: #fff;
-  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  width: 100%;
   padding: 14px 16px;
   margin-bottom: 12px;
-  box-shadow: var(--shadow);
+  text-align: center;
+  cursor: default;
+  white-space: normal;
 }
 
 .emp-portal-net-label {
   font-size: 12px;
-  opacity: 0.9;
+  color: rgba(59, 44, 17, 0.78);
   font-weight: 600;
 }
 
@@ -6439,12 +6450,13 @@ body.is-employee-portal .app-main {
   font-weight: 800;
   line-height: 1.2;
   margin: 4px 0;
+  color: #2563eb;
   font-variant-numeric: tabular-nums;
 }
 
 .emp-portal-net-sub {
   font-size: 12px;
-  opacity: 0.9;
+  color: rgba(59, 44, 17, 0.78);
 }
 
 .emp-portal-summary-grid {
@@ -9965,3 +9977,71 @@ body.is-kiosk-mode.kiosk-dark .kiosk-status-desc {
   width: 100%;
 }
 
+
+.payroll-row-detail-tr > td {
+  background: var(--bg-soft, #f8fafc);
+  padding: 10px 12px;
+}
+
+.payroll-row-detail-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.payroll-row-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+}
+
+.payroll-current-table [data-payroll-col="employee"],
+.payroll-current-table thead th:nth-child(1),
+.payroll-current-table tbody tr:not(.payroll-row-detail-tr) td:nth-child(1) {
+  width: 24%;
+}
+
+.payroll-current-table [data-payroll-col="netPay"],
+.payroll-current-table thead th:nth-child(2),
+.payroll-current-table tbody tr:not(.payroll-row-detail-tr) td:nth-child(2) {
+  width: 19%;
+}
+
+.payroll-current-table [data-payroll-col="revenueSalary"],
+.payroll-current-table thead th:nth-child(3),
+.payroll-current-table tbody tr:not(.payroll-row-detail-tr) td:nth-child(3) {
+  width: 19%;
+}
+
+.payroll-current-table [data-payroll-col="totalRevenue"],
+.payroll-current-table thead th:nth-child(4),
+.payroll-current-table tbody tr:not(.payroll-row-detail-tr) td:nth-child(4) {
+  width: 19%;
+}
+
+.payroll-current-table [data-payroll-col="actions"],
+.payroll-current-table thead th:nth-child(5),
+.payroll-current-table tbody tr:not(.payroll-row-detail-tr) td:nth-child(5) {
+  width: 19%;
+  white-space: nowrap;
+}
+
+.payroll-current-table [data-payroll-col="actions"] .btn {
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .payroll-current-table th,
+  .payroll-current-table td {
+    padding: 6px 3px;
+    font-size: 11px;
+  }
+
+  .payroll-current-table [data-payroll-col="actions"] .btn {
+    padding: 4px 5px;
+    font-size: 10.5px;
+  }
+}

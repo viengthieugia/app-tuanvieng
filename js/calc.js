@@ -197,7 +197,7 @@
   }
 
   function getBonusSlotLabels(state) {
-    const defaults = ['CN 1', 'CN 2', 'CN 3'];
+    const defaults = ['CN 1', 'CN 2', 'CN 3', 'CN 4'];
     const raw = state && state.settings && Array.isArray(state.settings.bonusSlotLabels)
       ? state.settings.bonusSlotLabels
       : null;
@@ -205,6 +205,32 @@
     return defaults.map(function (defLabel, idx) {
       const val = typeof raw[idx] === 'string' ? raw[idx].trim() : '';
       return val || defLabel;
+    });
+  }
+
+  function getPayslipBonusDisplayLines(summary) {
+    const s = summary && typeof summary === 'object' ? summary : {};
+    const totalBonus = Math.max(0, Math.trunc(Number(s.totalBonus) || 0));
+    const rawList = Array.isArray(s.bonuses) ? s.bonuses : [];
+    const positive = rawList.filter(function (b) {
+      return b && Math.trunc(Number(b.amount) || 0) > 0;
+    });
+    if (!positive.length) {
+      return [
+        {
+          label: 'Tiền thưởng (+)',
+          amount: totalBonus,
+          isDefault: true
+        }
+      ];
+    }
+    return positive.map(function (b) {
+      const name = String((b && (b.reason || b.note)) || 'Tiền thưởng').trim() || 'Tiền thưởng';
+      return {
+        label: name,
+        amount: Math.trunc(Number(b.amount) || 0),
+        isDefault: false
+      };
     });
   }
 
@@ -1036,16 +1062,22 @@
   }
 
   function getActivePeriodSummary(employee, state) {
+    const range =
+      utils && typeof utils.getCalendarMonthRange === 'function'
+        ? utils.getCalendarMonthRange(
+            (employee && (employee.periodEnd || employee.periodStart)) || utils.todayISO()
+          )
+        : { startDate: employee.periodStart, endDate: employee.periodEnd };
     const snap = findClosedPeriodExact(
       employee.id,
-      employee.periodStart,
-      employee.periodEnd,
+      range.startDate,
+      range.endDate,
       state.closedPeriods
     );
     if (snap) {
       return normalizeLockedSnapshot(snap, state);
     }
-    return calculateEmployeePayroll(employee, employee.periodStart, employee.periodEnd, state);
+    return calculateEmployeePayroll(employee, range.startDate, range.endDate, state);
   }
 
   function hasEmployeeDataInPeriod(empId, startDate, endDate, state) {
@@ -1319,7 +1351,7 @@
         manualExpensesTotal + dailyExpSummary.total + totalEmployeeSupport + legacyZusSalonSupport;
       const fin = calculateSalonMonthlyFinanceStats(year, month, state);
       const totalAllBonus = totalBonus + totalReviewNet;
-      const totalEmployeeCost = totalSalary + totalAllBonus;
+      const totalEmployeeCost = totalSalary + totalAllBonus - totalPenalty;
       const salonNetIncome =
         totalRevenue - totalEmployeeCost - totalOperatingExpenses;
 
@@ -2049,6 +2081,7 @@
     getReviewStarRules: getReviewStarRules,
     getStarRule: getStarRule,
     getBonusSlotLabels: getBonusSlotLabels,
+    getPayslipBonusDisplayLines: getPayslipBonusDisplayLines,
     getSupportLabel: getSupportLabel,
     getPeriodSupportKey: getPeriodSupportKey,
     getPeriodSupportAmount: getPeriodSupportAmount,

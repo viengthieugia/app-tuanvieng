@@ -117,37 +117,41 @@
     return addDaysISO(mon, weeks * 7 - 1);
   }
 
-  function inferPayCycle(startDate, endDate, savedCycle) {
-    const clean = String(savedCycle || '').trim().toLowerCase();
-    if (clean === 'weekly' || clean === 'biweekly' || clean === 'monthly') {
-      return clean;
+  function getCalendarMonthRange(dateOrYmISO) {
+    const ref = String(dateOrYmISO || '').trim();
+    const match = ref.match(/^(\d{4})-(\d{2})/);
+    let y;
+    let m;
+    if (match) {
+      y = parseInt(match[1], 10);
+      m = parseInt(match[2], 10);
+    } else {
+      const now = new Date();
+      y = now.getFullYear();
+      m = now.getMonth() + 1;
     }
-    const sDt = parseISODate(startDate);
-    const eDt = parseISODate(endDate);
-    if (sDt && eDt && sDt <= eDt) {
-      const diffDays = Math.round((eDt.getTime() - sDt.getTime()) / 86400000) + 1;
-      if (diffDays <= 7) return 'weekly';
-      if (diffDays <= 14) return 'biweekly';
+    if (!Number.isFinite(y) || !Number.isFinite(m) || m < 1 || m > 12) {
+      const now = new Date();
+      y = now.getFullYear();
+      m = now.getMonth() + 1;
     }
+    const lastDay = new Date(y, m, 0).getDate();
+    const ym = y + '-' + pad2(m);
+    return {
+      ym: ym,
+      startDate: ym + '-01',
+      endDate: ym + '-' + pad2(lastDay),
+      payCycle: 'monthly'
+    };
+  }
+
+  function inferPayCycle() {
     return 'monthly';
   }
 
-  function computePayPeriodByCycle(baseDateISO, payCycle) {
-    const cycle = payCycle === 'weekly' || payCycle === 'biweekly' ? payCycle : 'monthly';
+  function computePayPeriodByCycle(baseDateISO) {
     const anchor = parseISODate(baseDateISO) ? baseDateISO : todayISO();
-    if (cycle === 'weekly') {
-      const s = getMondayISO(anchor);
-      return { startDate: s, endDate: getSundayISO(s, 1), payCycle: 'weekly' };
-    }
-    if (cycle === 'biweekly') {
-      const s = getMondayISO(anchor);
-      return { startDate: s, endDate: getSundayISO(s, 2), payCycle: 'biweekly' };
-    }
-    return {
-      startDate: anchor,
-      endDate: addDaysISO(addMonthsISO(anchor, 1), -1),
-      payCycle: 'monthly'
-    };
+    return getCalendarMonthRange(anchor);
   }
 
   function getDefaultMonthPeriod(anchorDay) {
@@ -364,6 +368,7 @@
     addMonthsISO: addMonthsISO,
     getMondayISO: getMondayISO,
     getSundayISO: getSundayISO,
+    getCalendarMonthRange: getCalendarMonthRange,
     inferPayCycle: inferPayCycle,
     computePayPeriodByCycle: computePayPeriodByCycle,
     getDefaultMonthPeriod: getDefaultMonthPeriod,
