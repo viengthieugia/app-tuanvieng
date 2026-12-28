@@ -1263,18 +1263,23 @@
       const insp = authState.inspectingOwner;
       const isViewing = Boolean(authState.isAdmin && insp && insp.ownerId);
       const isUnlocked = Boolean(isViewing && insp.unlocked === true && insp.readOnly === false);
+      const inspectMode = isViewing ? String(insp.inspectMode || (isUnlocked ? 'advanced' : 'quick')) : '';
       return {
         isSuperAdminViewingSalon: isViewing,
         viewingSalonId: isViewing ? String(insp.salonId || authState.activeSalonId || '') : '',
         isEditingUnlocked: isUnlocked,
-        isLockedReadOnly: Boolean(isViewing && !isUnlocked)
+        isLockedReadOnly: Boolean(isViewing && !isUnlocked),
+        inspectMode: inspectMode,
+        isAdvancedInspect: Boolean(isViewing && inspectMode === 'advanced' && isUnlocked)
       };
     } catch (e) {
       return {
         isSuperAdminViewingSalon: false,
         viewingSalonId: '',
         isEditingUnlocked: false,
-        isLockedReadOnly: false
+        isLockedReadOnly: false,
+        inspectMode: '',
+        isAdvancedInspect: false
       };
     }
   }
@@ -2600,7 +2605,10 @@
       }
     } catch (e) { /* ignore context read error */ }
 
+    const endpoint = (App.supabaseConfig && App.supabaseConfig.SUPABASE_URL ? App.supabaseConfig.SUPABASE_URL + '/functions/v1/' + fnName : fnName);
     console.error('[EdgeFunction:' + fnName + ']', {
+      endpoint: endpoint,
+      origin: typeof window !== 'undefined' && window.location ? window.location.origin : '',
       functionName: fnName,
       errorName: errName,
       status: status || null,
@@ -2626,9 +2634,98 @@
     }
 
     if (detailMsg) {
-      return (status ? '[HTTP ' + status + '] ' : '') + detailMsg;
+      return (status ? '[HTTP ' + status + '] ' : '') + detailMsg + (detailReason ? ' (' + detailReason + ')' : '');
     }
     return (status ? '[HTTP ' + status + '] ' : '') + rawMsg;
+  }
+
+  async function invokeEdgeWithFreshSession(fnName, body) {
+    const client = getClient();
+    const baseUrl = App.supabaseConfig && App.supabaseConfig.SUPABASE_URL ? App.supabaseConfig.SUPABASE_URL : '';
+    const anonKey = App.supabaseConfig && App.supabaseConfig.SUPABASE_ANON_KEY ? App.supabaseConfig.SUPABASE_ANON_KEY : '';
+    const endpoint = baseUrl ? baseUrl + '/functions/v1/' + fnName : fnName;
+    if (!client) {
+      return { data: null, error: new Error('Supabase SDK chưa sẵn sàng.'), endpoint: endpoint, status: 0 };
+    }
+
+    async function getValidAccessToken(forceRefresh) {
+      try {
+        if (forceRefresh) {
+          const refRes = await client.auth.refreshSession();
+          const refSess = refRes && refRes.data ? refRes.data.session : null;
+          if (refSess && refSess.access_token) {
+            authState.session = refSess;
+            return refSess.access_token;
+          }
+        }
+        const sessRes = await client.auth.getSession();
+        let sess = sessRes && sessRes.data ? sessRes.data.session : authState.session;
+        const nowSec = Math.floor(Date.now() / 1000);
+        const expiresAt = sess && typeof sess.expires_at === 'number' ? sess.expires_at : 0;
+        if (!sess || !sess.access_token || (expiresAt && expiresAt - nowSec < 60)) {
+          const refRes = await client.auth.refreshSession();
+          if (refRes && refRes.data && refRes.data.session && refRes.data.session.access_token) {
+            sess = refRes.data.session;
+            authState.session = sess;
+          }
+        }
+        return sess && sess.access_token ? sess.access_token : '';
+      } catch (e) {
+        return '';
+      }
+    }
+
+    async function callOnce(token) {
+      const headers = {};
+      if (anonKey) headers.apikey = anonKey;
+      if (token) headers.Authorization = 'Bearer ' + token;
+      return client.functions.invoke(fnName, {
+        body: body,
+        headers: headers
+      });
+    }
+
+    let token = await getValidAccessToken(false);
+    if (!token) {
+      console.warn('[EdgeAuth:' + fnName + '] Missing owner access_token before call', {
+        endpoint: endpoint,
+        origin: typeof window !== 'undefined' && window.location ? window.location.origin : '',
+        mode: authState.mode
+      });
+      return {
+        data: null,
+        error: new Error('[HTTP 401] Phiên đăng nhập đã hết hạn (không có access_token). Vui lòng đăng xuất và đăng nhập lại.'),
+        endpoint: endpoint,
+        status: 401
+      };
+    }
+
+    let fnRes = await callOnce(token);
+    let errStatus = fnRes && fnRes.error && fnRes.error.context && typeof fnRes.error.context.status === 'number'
+      ? fnRes.error.context.status
+      : 0;
+
+    if (errStatus === 401) {
+      console.warn('[EdgeAuth:' + fnName + '] Received HTTP 401, attempting refreshSession() and retry...', {
+        endpoint: endpoint,
+        origin: typeof window !== 'undefined' && window.location ? window.location.origin : ''
+      });
+      const refreshedToken = await getValidAccessToken(true);
+      if (refreshedToken) {
+        fnRes = await callOnce(refreshedToken);
+        errStatus = fnRes && fnRes.error && fnRes.error.context && typeof fnRes.error.context.status === 'number'
+          ? fnRes.error.context.status
+          : 0;
+      }
+      if (errStatus === 401) {
+        console.error('[EdgeAuth:' + fnName + '] Still HTTP 401 after refreshSession()', {
+          endpoint: endpoint,
+          origin: typeof window !== 'undefined' && window.location ? window.location.origin : ''
+        });
+      }
+    }
+
+    return fnRes;
   }
 
   async function saveStaffMascot(mascot) {
@@ -3840,6 +3937,8 @@
     // 10-letter (A-Z) single-code login flow (also supports legacy 10-digit until rotated)
     if ((/^[A-Z]{10}$/.test(rawIdentifier) || /^\d{10}$/.test(rawIdentifier)) && rawIdentifier.indexOf('@') === -1) {
       try {
+        const baseUrl = App.supabaseConfig && App.supabaseConfig.SUPABASE_URL ? App.supabaseConfig.SUPABASE_URL : '';
+        const staffLoginEndpoint = baseUrl ? baseUrl + '/functions/v1/staff-code-login' : 'staff-code-login';
         const anonKey = App.supabaseConfig && App.supabaseConfig.SUPABASE_ANON_KEY ? App.supabaseConfig.SUPABASE_ANON_KEY : '';
         const invokeOpts = {
           body: { loginCode: rawIdentifier }
@@ -3852,17 +3951,23 @@
         }
         const fnRes = await client.functions.invoke('staff-code-login', invokeOpts);
         if (fnRes && fnRes.error) {
+          const errStatus = fnRes.error.context && typeof fnRes.error.context.status === 'number' ? fnRes.error.context.status : 0;
           const msg = await formatEdgeFunctionError('staff-code-login', fnRes.error);
           console.warn('[StaffLogin] staff-code-login failed', {
+            endpoint: staffLoginEndpoint,
+            origin: typeof window !== 'undefined' && window.location ? window.location.origin : '',
+            status: errStatus || null,
             codeLength: rawIdentifier.length,
             codePrefix: rawIdentifier.slice(0, 2) + '***',
             error: msg
           });
-          return { error: { message: msg || 'Mã đăng nhập không đúng hoặc đã bị vô hiệu hóa.' } };
+          return { error: { message: msg || 'Mã đăng nhập không đúng hoặc đã bị vô hiệu hóa.', status: errStatus } };
         }
         const data = fnRes && fnRes.data ? fnRes.data : {};
         if (data.error) {
           console.warn('[StaffLogin] staff-code-login returned error', {
+            endpoint: staffLoginEndpoint,
+            origin: typeof window !== 'undefined' && window.location ? window.location.origin : '',
             reason: data.reason || null,
             error: data.error
           });
@@ -4589,6 +4694,10 @@
         o.preservedUnlocked !== undefined
           ? Boolean(o.preservedUnlocked)
           : Boolean(authState.inspectingOwner && authState.inspectingOwner.ownerId === ownerId && authState.inspectingOwner.unlocked);
+      const resolvedDashMode =
+        o.inspectMode ||
+        (authState.inspectingOwner && authState.inspectingOwner.ownerId === ownerId && authState.inspectingOwner.inspectMode) ||
+        (prevUnlockedDash ? 'advanced' : 'quick');
       authState.inspectingOwner = {
         ownerId: ownerId,
         ownerEmail: effectiveOwnerEmail,
@@ -4598,7 +4707,8 @@
         salonLimit: ownerLimit,
         isMultiSalon: true,
         readOnly: !prevUnlockedDash,
-        unlocked: prevUnlockedDash
+        unlocked: prevUnlockedDash,
+        inspectMode: resolvedDashMode
       };
       authState.adminSalons = ownerSalons.map(function (s, idx) {
         return { id: String(s.id || DEFAULT_SALON_ID), name: String(s.name || 'Salon của tôi'), order: idx };
@@ -4633,6 +4743,10 @@
       o.preservedUnlocked !== undefined
         ? Boolean(o.preservedUnlocked)
         : Boolean(authState.inspectingOwner && authState.inspectingOwner.ownerId === ownerId && authState.inspectingOwner.unlocked);
+    const resolvedInspectMode =
+      o.inspectMode ||
+      (authState.inspectingOwner && authState.inspectingOwner.ownerId === ownerId && authState.inspectingOwner.inspectMode) ||
+      (prevUnlocked ? 'advanced' : 'quick');
     authState.inspectingOwner = {
       ownerId: ownerId,
       ownerEmail: effectiveOwnerEmail,
@@ -4642,7 +4756,8 @@
       salonLimit: ownerLimit,
       isMultiSalon: isMulti,
       readOnly: !prevUnlocked,
-      unlocked: prevUnlocked
+      unlocked: prevUnlocked,
+      inspectMode: resolvedInspectMode
     };
     authState.activeSalonId = sid;
     authState.adminView = 'salon';
@@ -5966,12 +6081,10 @@
     try {
       let edgeErrMsg = '';
       try {
-        const fnRes = await client.functions.invoke('manage-staff-auth', {
-          body: {
-            action: 'delete_user',
-            userId: userId,
-            email: normEmail || email || ''
-          }
+        const fnRes = await invokeEdgeWithFreshSession('manage-staff-auth', {
+          action: 'delete_user',
+          userId: userId,
+          email: normEmail || email || ''
         });
         if (fnRes && fnRes.error) {
           edgeErrMsg = await formatEdgeFunctionError('manage-staff-auth', fnRes.error);
@@ -6056,13 +6169,11 @@
       // 2. Fallback/reinforce via Edge Function & direct staff_access delete
       if (!rpcHandled && normEmail && normEmail.indexOf('@') !== -1) {
         try {
-          const delRes = await client.functions.invoke('manage-staff-auth', {
-            body: {
-              action: 'delete',
-              email: normEmail,
-              salonId: targetSalonId,
-              salonOwnerId: targetOwnerId
-            }
+          const delRes = await invokeEdgeWithFreshSession('manage-staff-auth', {
+            action: 'delete',
+            email: normEmail,
+            salonId: targetSalonId,
+            salonOwnerId: targetOwnerId
           });
           if (delRes && delRes.error) {
             await formatEdgeFunctionError('manage-staff-auth', delRes.error);
@@ -6800,12 +6911,32 @@
       } else {
         fnBody.password = rawLoginCode;
       }
-      const fnRes = await client.functions.invoke('manage-staff-auth', {
-        body: fnBody
-      });
-      if (fnRes.error) {
+      const fnRes = await invokeEdgeWithFreshSession('manage-staff-auth', fnBody);
+      if (fnRes && fnRes.error) {
+        const errStatus = fnRes.error.context && typeof fnRes.error.context.status === 'number' ? fnRes.error.context.status : (fnRes.status || 0);
         const detailedMsg = await formatEdgeFunctionError('manage-staff-auth', fnRes.error);
-        return { ok: false, error: detailedMsg || 'Lỗi Edge Function manage-staff-auth' };
+        console.error('[ProvisionStaffAccess] Edge call failed, DB staff_access NOT updated', {
+          endpoint: (App.supabaseConfig && App.supabaseConfig.SUPABASE_URL ? App.supabaseConfig.SUPABASE_URL + '/functions/v1/manage-staff-auth' : 'manage-staff-auth'),
+          status: errStatus || null,
+          employeeId: emp.id,
+          codePrefix: rawLoginCode.slice(0, 2) + '***',
+          error: detailedMsg
+        });
+        return {
+          ok: false,
+          status: errStatus,
+          error: errStatus === 401
+            ? '[HTTP 401] Phiên đăng nhập chủ salon hết hạn hoặc không hợp lệ. Vui lòng đăng xuất và đăng nhập lại bằng Google rồi thử cấp mã lại.'
+            : (detailedMsg || 'Lỗi Edge Function manage-staff-auth')
+        };
+      }
+      if (fnRes && fnRes.data && fnRes.data.error) {
+        console.error('[ProvisionStaffAccess] Edge returned error payload, DB staff_access NOT updated', {
+          endpoint: (App.supabaseConfig && App.supabaseConfig.SUPABASE_URL ? App.supabaseConfig.SUPABASE_URL + '/functions/v1/manage-staff-auth' : 'manage-staff-auth'),
+          employeeId: emp.id,
+          error: fnRes.data.error
+        });
+        return { ok: false, error: String(fnRes.data.error) };
       }
 
       const nextVersion =
@@ -6836,8 +6967,19 @@
         : await client.from('staff_access').upsert(upsertPayload, { onConflict: 'email' });
 
       if (saRes.error) {
+        console.error('[ProvisionStaffAccess] staff_access DB write failed', {
+          employeeId: emp.id,
+          salonId: salonId,
+          error: saRes.error.message
+        });
         return { ok: false, error: saRes.error.message };
       }
+      console.info('[ProvisionStaffAccess] Saved to DB staff_access successfully', {
+        employeeId: emp.id,
+        salonId: salonId,
+        codePrefix: rawLoginCode.slice(0, 2) + '***',
+        codeVersion: nextVersion
+      });
 
       // Auto-revoke old 10-digit code auth account(s) on server so old code can never log in
       if (oldEmailsToRevoke.size > 0) {

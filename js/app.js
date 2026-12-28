@@ -21,7 +21,7 @@
   const ACTIVE_TAB_STORAGE_KEY = 'so_luong_5nv_active_tab_v1';
   const VALID_TABS = ['overview', 'daily', 'salon', 'employees', 'settings'];
   // Temporary test flag for staff "Hủy chấm công hôm nay" button (set false to disable after testing)
-  const ENABLE_CANCEL_CHECKIN_TEST = true;
+  const ENABLE_CANCEL_CHECKIN_TEST = false;
 
   function getActiveTabScopeSuffix(authState) {
     try {
@@ -191,6 +191,7 @@
     dailyCloseHistoryMonths: {},
     employeePortalMonthPickerOpen: false,
     employeePortalDailyExpanded: false,
+    mgrBackupHistoryOpen: false,
     kioskModeActive: false,
     kioskManualQrUnlocked: false,
     kioskRevealedEmpId: '',
@@ -389,20 +390,30 @@
       }
       if (e.cancelable) e.preventDefault();
       const rows = Array.from(listEl.querySelectorAll(rowSelector));
+      const is2ColGrid = listEl.classList.contains('svc-catalog-2col');
       for (let i = 0; i < rows.length; i++) {
         const other = rows[i];
         if (other === dragState.rowEl) continue;
         const r = other.getBoundingClientRect();
-        const midY = r.top + r.height / 2;
         const curIdx = rows.indexOf(dragState.rowEl);
-        if (curIdx < i && e.clientY > midY) {
-          listEl.insertBefore(dragState.rowEl, other.nextSibling);
-          updateOrderNumbers();
-          break;
-        } else if (curIdx > i && e.clientY < midY) {
-          listEl.insertBefore(dragState.rowEl, other);
-          updateOrderNumbers();
-          break;
+        if (is2ColGrid) {
+          if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+            if (curIdx < i) listEl.insertBefore(dragState.rowEl, other.nextSibling);
+            else listEl.insertBefore(dragState.rowEl, other);
+            updateOrderNumbers();
+            break;
+          }
+        } else {
+          const midY = r.top + r.height / 2;
+          if (curIdx < i && e.clientY > midY) {
+            listEl.insertBefore(dragState.rowEl, other.nextSibling);
+            updateOrderNumbers();
+            break;
+          } else if (curIdx > i && e.clientY < midY) {
+            listEl.insertBefore(dragState.rowEl, other);
+            updateOrderNumbers();
+            break;
+          }
         }
       }
     });
@@ -765,8 +776,8 @@
     openModal({
       title: '⚙️ Sắp xếp thứ tự dịch vụ',
       bodyHTML:
-        '<div class="small text-muted mb-2">Nhấn giữ <strong>~1 giây</strong> vào một dịch vụ rồi kéo lên/xuống để sắp xếp thứ tự hiển thị riêng cho bạn. Thứ tự của Chủ salon và nhân viên khác không bị ảnh hưởng.</div>' +
-        '<div id="emp-svc-order-list" class="svc-catalog-list">' +
+        '<div class="small text-muted mb-2">Nhấn giữ <strong>~1 giây</strong> vào một dịch vụ rồi kéo sang trái/phải hoặc lên/xuống để sắp xếp thứ tự hiển thị 2 cột riêng cho bạn. Thứ tự của Chủ salon và nhân viên khác không bị ảnh hưởng.</div>' +
+        '<div id="emp-svc-order-list" class="svc-catalog-list svc-catalog-2col">' +
         ordered
           .map(function (svc, idx) {
             return (
@@ -856,12 +867,14 @@
     );
   }
 
-  function ensureOwnerWorkingEmployee() {
+  function ensureOwnerWorkingEmployee(forceRestore) {
     const existing = getOwnerEmployee(true);
     if (existing) {
       existing.is_owner = true;
       existing.isOwner = true;
-      existing.isHidden = false;
+      if (forceRestore === true) {
+        existing.isHidden = false;
+      }
       return existing;
     }
     const todayISO = utils.todayISO();
@@ -2014,6 +2027,7 @@
       b.className = 'btn ' + (btn.className || 'btn-outline');
       b.textContent = btn.label;
       if (btn.id) b.id = btn.id;
+      if (btn.style) b.style.cssText = btn.style;
       if (btn.disabled) b.disabled = true;
       b.addEventListener('click', function () {
         if (btn.onClick) {
@@ -2401,18 +2415,30 @@
 
   function renderSystemChrome() {
     const appName = getAppName();
+    const supaAuth = App.supabaseSync ? App.supabaseSync.authState : null;
+    const isStaffMode = Boolean(supaAuth && supaAuth.mode === 'staff');
+    let headerDisplayTitle = appName || 'Salon của tôi';
+    if (isStaffMode) {
+      const staffEid = (supaAuth.staffAccess && supaAuth.staffAccess.employee_id) || uiState.employeePortalEmpId || '';
+      const staffEmpObj = staffEid ? getEmployee(staffEid) : null;
+      const staffEmpName =
+        (staffEmpObj && staffEmpObj.name) ||
+        (supaAuth.staffAccess && (supaAuth.staffAccess.employee_name || supaAuth.staffAccess.staff_name)) ||
+        '';
+      const staffRealName = String((staffEmpObj && staffEmpObj.realName) || '').trim();
+      headerDisplayTitle = [headerDisplayTitle, staffEmpName, staffRealName].filter(Boolean).join(' - ');
+    }
     const titleEl = document.getElementById('header-app-name');
     if (titleEl) {
-      titleEl.textContent = appName;
+      titleEl.textContent = headerDisplayTitle;
     }
     const mobileTopNameEl = document.getElementById('mobile-top-salon-name');
     if (mobileTopNameEl) {
-      mobileTopNameEl.textContent = appName || 'Salon của tôi';
+      mobileTopNameEl.textContent = headerDisplayTitle;
     }
     document.title = (appName || 'Salon của tôi') + ' — Quản Lý Doanh Thu & Tính Lương';
 
     // Undo & Inspect buttons
-    const supaAuth = App.supabaseSync ? App.supabaseSync.authState : null;
     const isMgrMode = isStaffManagerMode();
     document.body.classList.toggle('is-staff-manager', isMgrMode);
     const brandSubEl = document.getElementById('header-brand-sub');
@@ -3252,8 +3278,9 @@
     return '<img class="salary-race-mascot-img" src="icons/zodiac/tho.png?v=20261222a" alt="" loading="lazy" />';
   }
 
-  function buildEmployeePortalMascotCardHTML(emp) {
-    if (!emp) return '';
+  function buildEmployeePortalMascotCardHTML(emp, opts) {
+    if (!emp) return (opts && opts.splitMode) ? { controlsHTML: '', gridHTML: '' } : '';
+    const o = opts || {};
     const savedKey = String(emp.mascot || '').trim().toLowerCase();
     const hasDraft = uiState.empPortalMascotDraft !== undefined && uiState.empPortalMascotDraft !== null;
     const activeKey = hasDraft ? String(uiState.empPortalMascotDraft).trim().toLowerCase() : savedKey;
@@ -3288,6 +3315,23 @@
         '</div>'
       : '';
 
+    const controlsHTML =
+      '<div class="btn-group">' +
+      (isDirty
+        ? '<button type="button" class="btn btn-xs btn-primary" data-action="save-portal-mascot"' + (saving ? ' disabled' : '') + '>' + (saving ? '⏳ Đang lưu...' : '💾 Lưu') + '</button>'
+        : '') +
+      '  <button type="button" class="btn btn-xs btn-outline" data-action="toggle-portal-mascot-picker">' +
+      (pickerOpen ? '▲ Đóng' : '🐾 Chọn linh thú') +
+      '  </button>' +
+      '</div>';
+
+    if (o.splitMode) {
+      return {
+        controlsHTML: controlsHTML,
+        gridHTML: gridHTML ? '<div class="emp-portal-mascot-card" style="margin-top:8px;">' + gridHTML + '</div>' : ''
+      };
+    }
+
     return (
       '<div class="emp-portal-mascot-card">' +
       '  <div class="emp-portal-mascot-head">' +
@@ -3295,14 +3339,7 @@
       currentIconHTML +
       '      <span>Linh thú đường đua: <strong>' + utils.escapeHTML(currentLabel) + '</strong>' + (isDirty ? ' <span class="badge badge-warning" style="font-size:10px;margin-left:4px">Chưa lưu</span>' : '') + '</span>' +
       '    </div>' +
-      '    <div class="btn-group">' +
-      (isDirty
-        ? '<button type="button" class="btn btn-xs btn-primary" data-action="save-portal-mascot"' + (saving ? ' disabled' : '') + '>' + (saving ? '⏳ Đang lưu...' : '💾 Lưu') + '</button>'
-        : '') +
-      '      <button type="button" class="btn btn-xs btn-outline" data-action="toggle-portal-mascot-picker">' +
-      (pickerOpen ? '▲ Đóng' : '🐾 Chọn linh thú') +
-      '</button>' +
-      '    </div>' +
+      controlsHTML +
       '  </div>' +
       gridHTML +
       '</div>'
@@ -3592,10 +3629,12 @@
         return (
           '<div class="salary-race-row' + rowCls + '">' +
           '  <div class="salary-race-info">' +
-          '    <div class="salary-race-emp-head">' +
-          '      <span class="salary-race-emp-name" title="' + utils.escapeHTML(s.employeeName || '') + '">' + utils.escapeHTML(s.employeeName || 'Nhân viên') + '</span>' +
-          '      <span class="salary-race-days">' + utils.escapeHTML(daysInfoText) + '</span>' +
-          '    </div>' +
+          (!(opts && opts.hideEmpHead)
+            ? '    <div class="salary-race-emp-head">' +
+              '      <span class="salary-race-emp-name" title="' + utils.escapeHTML(s.employeeName || '') + '">' + utils.escapeHTML(s.employeeName || 'Nhân viên') + '</span>' +
+              '      <span class="salary-race-days">' + utils.escapeHTML(daysInfoText) + '</span>' +
+              '    </div>'
+            : '') +
           '    <span class="salary-race-pill">' + utils.escapeHTML(pillText) + '</span>' +
           '  </div>' +
           '  <div class="salary-race-track-col">' +
@@ -3613,7 +3652,7 @@
           '        </div>' +
           '      </div>' +
           '    </div>' +
-          (subText ? '    <div class="salary-race-sub">' + utils.escapeHTML(subText) + '</div>' : '') +
+          (subText && !(opts && opts.hideSubText) ? '    <div class="salary-race-sub">' + utils.escapeHTML(subText) + '</div>' : '') +
           '  </div>' +
           '</div>'
         );
@@ -3621,9 +3660,15 @@
       .join('');
 
     const extraFooterHTML = opts && typeof opts.footerHTML === 'string' ? opts.footerHTML : '';
+    const headerRightHTML = opts && typeof opts.headerRightHTML === 'string' ? opts.headerRightHTML : '';
     return (
       '<div id="overview-salary-race-card" class="salary-race-card mb-3 is-anim-forced">' +
-      '  <h3 class="salary-race-title">Linh thú săn lương</h3>' +
+      (headerRightHTML
+        ? '  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">' +
+          '    <h3 class="salary-race-title" style="margin:0;">Linh thú săn lương</h3>' +
+          headerRightHTML +
+          '  </div>'
+        : '  <h3 class="salary-race-title">Linh thú săn lương</h3>') +
       '  <div class="salary-race-list">' +
       rowsHTML +
       '  </div>' +
@@ -4180,6 +4225,9 @@
             '</strong></div>'
           );
         })() +
+        (opts && opts.includeBadStarsAndNotes
+          ? buildEmployeePeriodBadStarsAndNotesHTML(emp.id, safeSum.startDate, safeSum.endDate)
+          : '') +
         '<div class="summary-line total"><span>Thực lãnh</span><strong class="money text-danger">' + utils.formatPLN(displayNetPay, true) + '</strong></div>'
       );
     };
@@ -4357,7 +4405,7 @@
       (emp.realName && String(emp.realName).trim()
         ? '<div class="summary-line"><span>Tên thật</span><strong>' + utils.escapeHTML(String(emp.realName).trim()) + '</strong></div>'
         : '') +
-      buildPeriodDetailLinesHTML(activeSum) +
+      buildPeriodDetailLinesHTML(activeSum, { includeBadStarsAndNotes: true }) +
       '    </div>' +
       '    <div class="payslip-summary-box">' +
       '      <div class="fw-bold mb-1">2. Các kỳ lương trước (' + pastSummaries.length + ')</div>' +
@@ -4366,17 +4414,17 @@
       '      </div>' +
       '    </div>' +
       '    <div class="payslip-summary-box">' +
-      '      <div class="fw-bold mb-1">3. Sao xấu</div>' +
-      badStarsHTML +
+      buildEmployeeBadStarsHistoryPreviewHTML(emp.id, { title: '3. Lịch sử Sao xấu và đánh giá' }) +
       '    </div>' +
-      '    <div class="payslip-summary-box">' +
-      '      <div class="fw-bold mb-1">4. Tổng số tip từng kỳ</div>' +
+      buildEmployeePenaltyHistoryHTML(emp.id, { title: '4. Lịch sử phạt nguội', noTopMargin: true }) +
+      '  </div>' +
+      '  <div class="payslip-summary-box mt-2">' +
+      '    <div class="fw-bold mb-1">5. Tổng số tip từng kỳ</div>' +
       tipsPerPeriodHTML +
-      '    </div>' +
       '  </div>' +
       '  <div class="payslip-summary-box mt-2">' +
       '    <button type="button" class="emp-cfg-accordion-btn" data-action="toggle-emp-info-rev-logs">' +
-      '      <span class="fw-bold">5. Lịch sử cập nhật doanh thu</span>' +
+      '      <span class="fw-bold">6. Lịch sử cập nhật doanh thu</span>' +
       (function () {
         const cnt = getFilteredEmployeeRevenueLogs(emp.id, { startDate: activeStartDate, endDate: activeEndDate }).length;
         if (cnt <= 1) return '';
@@ -4392,7 +4440,13 @@
       '    </div>' +
       '  </div>' +
       '  <div class="payslip-summary-box mt-2">' +
-      '    <div class="fw-bold mb-1">6. Hoàn tác chốt sổ ngày cho nhân viên</div>' +
+      '    <button type="button" class="emp-cfg-accordion-btn" data-action="open-emp-period-attendance-modal" data-emp-id="' + utils.escapeHTML(emp.id) + '" data-start="' + utils.escapeHTML(activeStartDate) + '" data-end="' + utils.escapeHTML(activeEndDate) + '">' +
+      '      <span class="fw-bold">7. Lịch sử chấm công trong kỳ lương</span>' +
+      '      <span class="small text-primary fw-600">Xem chi tiết →</span>' +
+      '    </button>' +
+      '  </div>' +
+      '  <div class="payslip-summary-box mt-2">' +
+      '    <div class="fw-bold mb-1">8. Hoàn tác chốt sổ ngày cho nhân viên</div>' +
       (function () {
         const empDayRecs = (Array.isArray(state && state.staffDayEntries) ? state.staffDayEntries : [])
           .filter(function (r) { return r && r.employeeId === emp.id && r.isClosed === true; })
@@ -4426,7 +4480,7 @@
       (isEmployeeOwner(emp)
         ? ''
         : '  <div class="payslip-summary-box mt-2">' +
-          '    <div class="fw-bold mb-1">7. Mã đăng nhập nhân viên (' + utils.escapeHTML(emp.name) + ')</div>' +
+          '    <div class="fw-bold mb-1">9. Mã đăng nhập nhân viên (' + utils.escapeHTML(emp.name) + ')</div>' +
           '    <div class="emp-info-login-code-row">' +
           '      <span class="small text-muted">Mã đăng nhập hiện tại</span>' +
           (displayLoginCode
@@ -4437,7 +4491,6 @@
             : '      <span class="small text-muted emp-info-no-code">Chưa có mã</span>') +
           '    </div>' +
           '  </div>') +
-      buildEmployeePenaltyHistoryHTML(emp.id) +
       '</div>'
     );
   }
@@ -4450,7 +4503,57 @@
     bodyEl.innerHTML = buildEmployeeInfoDetailModalBodyHTML(emp);
   }
 
-  function buildEmployeePenaltyHistoryHTML(empId) {
+  function renderPenaltyHistoryRowHTML(p, allowActions) {
+    const normP = calc && typeof calc.normalizePenaltyItem === 'function'
+      ? calc.normalizePenaltyItem(p)
+      : { fineAmount: Math.max(0, Math.trunc(Number(p.amount) || 0)), waivedAmount: 0, employeePenalty: Math.max(0, Math.trunc(Number(p.amount) || 0)) };
+    const splitMeta =
+      normP.fineAmount > 0 && normP.waivedAmount >= normP.fineAmount
+        ? 'Tha toàn bộ'
+        : 'Phạt: ' + utils.formatPLN(normP.fineAmount, true) + ' | Tha: ' + utils.formatPLN(normP.waivedAmount, true);
+    return (
+      '<div class="sub-item-row penalty">' +
+      '  <div class="sub-item-meta">' +
+      '    <span class="badge badge-danger">' + utils.formatDateVN(p.date || '') + '</span>' +
+      '    <span>' + utils.escapeHTML(p.reason || 'Phạt nguội') + '</span>' +
+      '    <span class="small text-muted">(' + utils.escapeHTML(splitMeta) + ')</span>' +
+      '  </div>' +
+      '  <div style="display:flex;align-items:center;gap:6px">' +
+      '    <span class="money ' + (normP.employeePenalty > 0 ? 'text-danger' : 'text-muted') + ' fw-bold">' + (normP.employeePenalty > 0 ? '-' + utils.formatPLN(normP.employeePenalty, true) : '0') + '</span>' +
+      (allowActions
+        ? '<button type="button" class="btn btn-xs btn-outline" data-action="edit-penalty-waive" data-penalty-id="' + utils.escapeHTML(p.id || '') + '" title="Nhập / sửa tiền Tha">✏️ Tha</button>' +
+          '<button type="button" class="btn btn-xs btn-outline" data-action="delete-emp-penalty" data-penalty-id="' + utils.escapeHTML(p.id || '') + '" title="Xóa khoản phạt">🗑️</button>'
+        : '') +
+      '  </div>' +
+      '</div>'
+    );
+  }
+
+  function openEmployeePenaltyHistoryModal(empId) {
+    const emp = getEmployee(empId);
+    const empName = (emp && emp.name) || 'Nhân viên';
+    const list = (Array.isArray(state && state.penalties) ? state.penalties : [])
+      .filter(function (p) { return p && p.employeeId === empId; })
+      .slice()
+      .sort(function (a, b) {
+        return String(b.date || '').localeCompare(String(a.date || '')) ||
+          String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+      });
+    openModal({
+      title: '⚖️ Lịch sử phạt nguội — ' + empName,
+      bodyHTML: list.length
+        ? '<div class="sub-items-list">' +
+          list.map(function (p) { return renderPenaltyHistoryRowHTML(p, false); }).join('') +
+          '</div>'
+        : '<div class="small text-muted">Chưa có khoản phạt nguội nào.</div>',
+      buttons: [{ label: 'Đóng', className: 'btn-primary' }]
+    });
+  }
+
+  function buildEmployeePenaltyHistoryHTML(empId, opts) {
+    const o = opts || {};
+    const titleLabel = o.title || '4. Lịch sử phạt nguội';
+    const boxCls = o.noTopMargin ? 'payslip-summary-box' : 'payslip-summary-box mt-2';
     const list = (Array.isArray(state && state.penalties) ? state.penalties : [])
       .filter(function (p) { return p && p.employeeId === empId; })
       .slice()
@@ -4459,45 +4562,130 @@
           String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
       });
     const isMgr = isStaffManagerMode();
+    const latestOnly = list.slice(0, 1);
     return (
-      '<div class="payslip-summary-box mt-2">' +
-      '  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">' +
-      '    <span class="fw-bold">⚖️ Lịch sử phạt nguội (' + list.length + ')</span>' +
-      '    <button type="button" class="btn btn-xs btn-outline" data-action="open-cold-penalty-modal" data-emp-id="' + utils.escapeHTML(empId) + '">Phạt nguội</button>' +
+      '<div class="' + boxCls + '">' +
+      '  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap">' +
+      '    <span class="fw-bold">' + utils.escapeHTML(titleLabel) + ' (' + list.length + ')</span>' +
+      '    <button type="button" class="btn btn-xs btn-outline" data-action="open-emp-penalty-history-modal" data-emp-id="' + utils.escapeHTML(empId) + '">Xem thêm</button>' +
       '  </div>' +
-      (list.length
+      (latestOnly.length
         ? '<div class="sub-items-list">' +
-          list
-            .map(function (p) {
-              const normP = calc && typeof calc.normalizePenaltyItem === 'function'
-                ? calc.normalizePenaltyItem(p)
-                : { fineAmount: Math.max(0, Math.trunc(Number(p.amount) || 0)), waivedAmount: 0, employeePenalty: Math.max(0, Math.trunc(Number(p.amount) || 0)) };
-              const splitMeta =
-                normP.fineAmount > 0 && normP.waivedAmount >= normP.fineAmount
-                  ? 'Tha toàn bộ'
-                  : 'Phạt: ' + utils.formatPLN(normP.fineAmount, true) + ' | Tha: ' + utils.formatPLN(normP.waivedAmount, true);
-              return (
-                '<div class="sub-item-row penalty">' +
-                '  <div class="sub-item-meta">' +
-                '    <span class="badge badge-danger">' + utils.formatDateVN(p.date || '') + '</span>' +
-                '    <span>' + utils.escapeHTML(p.reason || 'Phạt nguội') + '</span>' +
-                '    <span class="small text-muted">(' + utils.escapeHTML(splitMeta) + ')</span>' +
-                '  </div>' +
-                '  <div style="display:flex;align-items:center;gap:6px">' +
-                '    <span class="money ' + (normP.employeePenalty > 0 ? 'text-danger' : 'text-muted') + ' fw-bold">' + (normP.employeePenalty > 0 ? '-' + utils.formatPLN(normP.employeePenalty, true) : '0') + '</span>' +
-                (!isMgr
-                  ? '<button type="button" class="btn btn-xs btn-outline" data-action="edit-penalty-waive" data-penalty-id="' + utils.escapeHTML(p.id || '') + '" title="Nhập / sửa tiền Tha">✏️ Tha</button>' +
-                    '<button type="button" class="btn btn-xs btn-outline" data-action="delete-emp-penalty" data-penalty-id="' + utils.escapeHTML(p.id || '') + '" title="Xóa khoản phạt">🗑️</button>'
-                  : '') +
-                '  </div>' +
-                '</div>'
-              );
-            })
-            .join('') +
+          latestOnly.map(function (p) { return renderPenaltyHistoryRowHTML(p, false); }).join('') +
           '</div>'
         : '<div class="small text-muted">Chưa có khoản phạt nguội nào.</div>') +
       '</div>'
     );
+  }
+
+  function openEmployeePeriodAttendanceModal(empId, startDate, endDate) {
+    const emp = getEmployee(empId);
+    if (!emp) return;
+    const wasInInfoModal = Boolean(document.getElementById('emp-info-detail-modal-body'));
+    const todayISO = utils.todayISO();
+    const sDate = startDate || emp.periodStart || todayISO.slice(0, 7) + '-01';
+    const eDate = endDate || emp.periodEnd || todayISO;
+
+    const supaAuth = App.supabaseSync ? App.supabaseSync.authState : null;
+    const allLogs =
+      (supaAuth && Array.isArray(supaAuth.attendanceLogs) && supaAuth.attendanceLogs.length)
+        ? supaAuth.attendanceLogs
+        : (Array.isArray(state && state.attendanceLogs) ? state.attendanceLogs : []);
+
+    const logsByDate = {};
+    allLogs.forEach(function (log) {
+      if (!log || log.employeeId !== emp.id || !log.dateISO) return;
+      if (sDate && log.dateISO < sDate) return;
+      if (eDate && log.dateISO > eDate) return;
+      if (!logsByDate[log.dateISO]) logsByDate[log.dateISO] = { inLogs: [], outLogs: [] };
+      if (log.type === 'out') logsByDate[log.dateISO].outLogs.push(log);
+      else logsByDate[log.dateISO].inLogs.push(log);
+    });
+
+    const workDatesSet = new Set(Object.keys(logsByDate));
+    (Array.isArray(state && state.dailyEntries) ? state.dailyEntries : []).forEach(function (de) {
+      if (!de || de.employeeId !== emp.id || !de.date || de.isOffDay) return;
+      if (sDate && de.date < sDate) return;
+      if (eDate && de.date > eDate) return;
+      if ((Number(de.revenue) || 0) > 0 || (Number(de.tip) || 0) > 0) {
+        workDatesSet.add(de.date);
+      }
+    });
+    const closedByDate = {};
+    (Array.isArray(state && state.staffDayEntries) ? state.staffDayEntries : []).forEach(function (r) {
+      if (!r || r.employeeId !== emp.id || !r.date) return;
+      if (sDate && r.date < sDate) return;
+      if (eDate && r.date > eDate) return;
+      if (r.isClosed === true) closedByDate[r.date] = true;
+      if (Array.isArray(r.items) && r.items.length > 0) {
+        workDatesSet.add(r.date);
+      }
+    });
+
+    const sortedDates = Array.from(workDatesSet)
+      .filter(function (d) { return d <= todayISO; })
+      .sort(function (a, b) { return b.localeCompare(a); });
+
+    const rowsHTML = sortedDates.length
+      ? '<div class="admin-owner-list">' +
+        sortedDates.map(function (dISO) {
+          const dayBucket = logsByDate[dISO] || { inLogs: [], outLogs: [] };
+          const inLog = dayBucket.inLogs.length ? dayBucket.inLogs[dayBucket.inLogs.length - 1] : null;
+          const outLog = dayBucket.outLogs.length ? dayBucket.outLogs[0] : null;
+          const inEval = inLog ? evaluateAttendanceLog(inLog, state && state.settings) : null;
+          const outEval = outLog ? evaluateAttendanceLog(outLog, state && state.settings) : null;
+          const missingIn = !inLog;
+          const missingOut = !outLog && (dISO < todayISO || closedByDate[dISO] === true);
+
+          const inSlotHTML = inLog
+            ? '<span class="fw-600" style="color:' + inEval.color + ';">' +
+              utils.escapeHTML(inLog.timeText || '--:--') +
+              ' <span class="small">(' + utils.escapeHTML(inEval.label) + ')</span>' +
+              '</span>'
+            : (missingIn
+                ? '<span class="small fw-600" style="color:#b45309;display:inline-flex;align-items:center;gap:4px;">' +
+                  renderYellowWarningTriangleSVG('Thiếu chấm công vào') +
+                  '<span>Thiếu chấm công vào</span></span>'
+                : '<span class="small text-muted">—</span>');
+
+          const outSlotHTML = outLog
+            ? '<span class="fw-600" style="color:' + outEval.color + ';">' +
+              utils.escapeHTML(outLog.timeText || '--:--') +
+              ' <span class="small">(' + utils.escapeHTML(outEval.label) + ')</span>' +
+              '</span>'
+            : (missingOut
+                ? '<span class="small fw-600" style="color:#b45309;display:inline-flex;align-items:center;gap:4px;">' +
+                  renderYellowWarningTriangleSVG('Thiếu chấm công ra') +
+                  '<span>Thiếu chấm công ra</span></span>'
+                : '<span class="small text-muted">Chưa chấm ra</span>');
+
+          return (
+            '<div class="payslip-summary-box" style="margin-bottom:8px;padding:8px 10px;">' +
+            '  <div class="fw-bold small mb-1">📅 ' + utils.formatDateVN(dISO) + '</div>' +
+            '  <div class="summary-line" style="font-size:12.5px;"><span>Chấm công vào:</span>' + inSlotHTML + '</div>' +
+            '  <div class="summary-line" style="font-size:12.5px;"><span>Chấm công ra:</span>' + outSlotHTML + '</div>' +
+            '</div>'
+          );
+        }).join('') +
+        '</div>'
+      : '<div class="small text-muted">Chưa có dữ liệu chấm công nào trong kỳ lương hiện tại.</div>';
+
+    openModal({
+      title: '🕒 Lịch sử chấm công — ' + (emp.name || 'Nhân viên'),
+      bodyHTML:
+        '<div class="small text-muted mb-2">Kỳ lương: <strong>' + utils.formatDateVN(sDate) + ' – ' + utils.formatDateVN(eDate) + '</strong> (mới nhất lên trên)</div>' +
+        rowsHTML,
+      buttons: [
+        {
+          label: wasInInfoModal ? '← Quay lại' : 'Đóng',
+          className: 'btn-primary',
+          onClick: function (close) {
+            close();
+            if (wasInInfoModal) openEmployeeInfoDetailModal(emp.id);
+          }
+        }
+      ]
+    });
   }
 
   function openEmployeeInfoDetailModal(empId) {
@@ -4552,6 +4740,192 @@
       }
     });
     return counts;
+  }
+
+  function getConfiguredBadStarLevels() {
+    const levels = new Set([1, 2, 3]);
+    try {
+      const starRules = calc.getReviewStarRules(state);
+      [1, 2, 3, 4, 5].forEach(function (n) {
+        if (starRules && starRules[String(n)] && starRules[String(n)].type === 'penalty') {
+          levels.add(n);
+        }
+      });
+      const mode2 = calc.getReviewMode2Settings(state);
+      if (mode2 && mode2.enabled) {
+        const minS = Math.max(1, Math.min(5, Math.trunc(Number(mode2.excludeMin) || 1)));
+        const maxS = Math.max(minS, Math.min(5, Math.trunc(Number(mode2.excludeMax) || 3)));
+        for (let s = minS; s <= maxS; s++) levels.add(s);
+      }
+    } catch (e) { /* ignore */ }
+    return Array.from(levels).sort(function (a, b) { return a - b; });
+  }
+
+  function buildEmployeePeriodBadStarsAndNotesHTML(empId, startDate, endDate, opts) {
+    if (!empId) return '';
+    const o = opts || {};
+    const badLevels = getConfiguredBadStarLevels();
+    const badSet = new Set(badLevels);
+    const ratings = Array.isArray(state && state.ratings) ? state.ratings : [];
+    const periodBadCounts = {};
+    let periodBadTotal = 0;
+    const periodNotes = [];
+
+    ratings.forEach(function (r) {
+      if (!r || r.employeeId !== empId || typeof r.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(r.date)) return;
+      if (startDate && r.date < startDate) return;
+      if (endDate && r.date > endDate) return;
+      const st = Math.trunc(Number(r.stars) || 0);
+      if (st < 1 || st > 5) return;
+      if (badSet.has(st)) {
+        periodBadCounts[st] = (periodBadCounts[st] || 0) + 1;
+        periodBadTotal++;
+      }
+      if (String(r.note || '').trim()) {
+        periodNotes.push(r);
+      }
+    });
+    periodNotes.sort(function (a, b) { return String(b.date || '').localeCompare(String(a.date || '')); });
+
+    const badParts = badLevels
+      .filter(function (n) { return (periodBadCounts[n] || 0) > 0; })
+      .map(function (n) { return n + '★×' + periodBadCounts[n]; });
+
+    if (o.compactRows) {
+      return (
+        '      <div class="summary-line"><span>Sao xấu</span>' +
+        (periodBadTotal > 0
+          ? '<span class="fw-600 text-danger">' + periodBadTotal + ' lần' + (badParts.length ? ' (' + badParts.join(', ') + ')' : '') + '</span>'
+          : '<span class="text-muted">0</span>') +
+        '</div>' +
+        '      <div class="summary-line" style="align-items:flex-start;gap:8px;"><span>Ghi chú</span>' +
+        (periodNotes.length
+          ? '<div style="text-align:right;word-break:break-word;min-width:0;">' +
+            periodNotes.map(function (r) {
+              return (
+                '<div class="small" style="line-height:1.35;">' +
+                '<span class="text-muted">' + utils.formatDateVN(r.date) + ' (' + Math.trunc(Number(r.stars) || 0) + '★):</span> ' +
+                '<span class="fw-600">' + utils.escapeHTML(String(r.note || '').trim()) + '</span>' +
+                '</div>'
+              );
+            }).join('') +
+            '</div>'
+          : '<span class="text-muted">Chưa có ghi chú</span>') +
+        '</div>'
+      );
+    }
+
+    return (
+      '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);">' +
+      '  <div class="summary-line">' +
+      '    <span class="fw-bold">Sao xấu</span>' +
+      (periodBadTotal > 0
+        ? '<strong class="text-danger">' + periodBadTotal + ' lần' + (badParts.length ? ' (' + badParts.join(', ') + ')' : '') + '</strong>'
+        : '<span class="small text-muted">Chưa có sao xấu nào trong kỳ</span>') +
+      '  </div>' +
+      '  <div style="margin-top:6px;">' +
+      '    <div class="fw-bold mb-1">Ghi chú ở đánh giá</div>' +
+      (periodNotes.length
+        ? periodNotes.map(function (r) {
+            return (
+              '<div class="summary-line" style="align-items:flex-start;gap:8px;">' +
+              '  <span class="small text-muted" style="white-space:nowrap;">' + utils.formatDateVN(r.date) + ' (' + Math.trunc(Number(r.stars) || 0) + '★)</span>' +
+              '  <span class="small fw-600" style="text-align:right;word-break:break-word;">' + utils.escapeHTML(String(r.note || '').trim()) + '</span>' +
+              '</div>'
+            );
+          }).join('')
+        : '<div class="small text-muted">Chưa có ghi chú nào trong kỳ hiện tại.</div>') +
+      '  </div>' +
+      '</div>'
+    );
+  }
+
+  function buildEmployeeBadStarsHistoryPreviewHTML(empId, opts) {
+    const title = (opts && opts.title) || 'Lịch sử Sao xấu và đánh giá';
+    const badLevels = getConfiguredBadStarLevels();
+    const badSet = new Set(badLevels);
+    const ratings = Array.isArray(state && state.ratings) ? state.ratings : [];
+    const badWithNotes = ratings
+      .filter(function (r) {
+        if (!r || r.employeeId !== empId || !r.date) return false;
+        const st = Math.trunc(Number(r.stars) || 0);
+        return badSet.has(st) && String(r.note || '').trim() !== '';
+      })
+      .sort(function (a, b) { return String(b.date || '').localeCompare(String(a.date || '')); });
+    const latestBadNote = badWithNotes.length ? badWithNotes[0] : null;
+
+    return (
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap;">' +
+      '  <div class="fw-bold">' + utils.escapeHTML(title) + '</div>' +
+      '  <button type="button" class="btn btn-xs btn-outline" data-action="open-emp-bad-stars-history-modal" data-emp-id="' + utils.escapeHTML(empId || '') + '">Xem thêm</button>' +
+      '</div>' +
+      (latestBadNote
+        ? '<div class="summary-line" style="align-items:flex-start;gap:8px;">' +
+          '  <span class="small text-danger fw-600" style="white-space:nowrap;">' + utils.formatDateVN(latestBadNote.date) + ' · ' + Math.trunc(Number(latestBadNote.stars) || 0) + '★</span>' +
+          '  <span class="small fw-600" style="text-align:right;word-break:break-word;">' + utils.escapeHTML(String(latestBadNote.note || '').trim()) + '</span>' +
+          '</div>'
+        : '<div class="small text-muted">Chưa có sao xấu kèm ghi chú nào.</div>')
+    );
+  }
+
+  function openEmployeeBadStarsHistoryModal(empId) {
+    const emp = getEmployee(empId);
+    const empName = (emp && emp.name) || 'Nhân viên';
+    const badLevels = getConfiguredBadStarLevels();
+    const badSet = new Set(badLevels);
+    const ratings = Array.isArray(state && state.ratings) ? state.ratings : [];
+    const countsByStar = {};
+    badLevels.forEach(function (n) { countsByStar[n] = 0; });
+    const allBadNotes = [];
+
+    ratings.forEach(function (r) {
+      if (!r || r.employeeId !== empId || !r.date) return;
+      const st = Math.trunc(Number(r.stars) || 0);
+      if (!badSet.has(st)) return;
+      countsByStar[st] = (countsByStar[st] || 0) + 1;
+      if (String(r.note || '').trim()) {
+        allBadNotes.push(r);
+      }
+    });
+    allBadNotes.sort(function (a, b) { return String(b.date || '').localeCompare(String(a.date || '')); });
+
+    const countsHTML = badLevels.map(function (n) {
+      return (
+        '<div class="summary-line">' +
+        '  <span>' + n + ' sao:</span>' +
+        '  <strong class="' + ((countsByStar[n] || 0) > 0 ? 'text-danger' : 'text-muted') + '">' + (countsByStar[n] || 0) + '</strong>' +
+        '</div>'
+      );
+    }).join('');
+
+    const notesHTML = allBadNotes.length
+      ? '<div class="admin-owner-list">' +
+        allBadNotes.map(function (r) {
+          return (
+            '<div class="admin-owner-row admin-owner-row-compact" style="align-items:flex-start;">' +
+            '  <div class="admin-owner-info-line" style="flex-direction:column;align-items:flex-start;gap:2px;">' +
+            '    <span class="small fw-600 text-danger">' + utils.formatDateVN(r.date) + ' · ' + Math.trunc(Number(r.stars) || 0) + '★</span>' +
+            '    <span class="small" style="word-break:break-word;">' + utils.escapeHTML(String(r.note || '').trim()) + '</span>' +
+            '  </div>' +
+            '</div>'
+          );
+        }).join('') +
+        '</div>'
+      : '<div class="small text-muted">Chưa có ghi chú sao xấu nào trong lịch sử.</div>';
+
+    openModal({
+      title: '⭐ Lịch sử Sao xấu và đánh giá — ' + empName,
+      bodyHTML:
+        '<div class="payslip-summary-box mb-3">' +
+        '  <div class="fw-bold mb-1">Tổng hợp sao xấu (toàn bộ lịch sử)</div>' +
+        countsHTML +
+        '</div>' +
+        '<div>' +
+        '  <div class="fw-bold mb-2">Danh sách ghi chú sao xấu (mới nhất lên trên)</div>' +
+        notesHTML +
+        '</div>',
+      buttons: [{ label: 'Đóng', className: 'btn-primary' }]
+    });
   }
 
   function buildEmployeeMonthlyBadStarsHTML(empId) {
@@ -4966,7 +5340,7 @@
       ? '<button type="button" class="btn btn-primary btn-sm" data-action="save-emp-reorder">💾 Lưu vị trí</button>' +
         '<button type="button" class="btn btn-outline btn-sm" data-action="cancel-emp-reorder">Hủy</button>'
       : '<button class="btn btn-outline btn-sm" id="btn-add-employee">➕ Thêm nhân viên</button>' +
-        '<button class="btn btn-danger btn-sm" id="btn-delete-employee-modal"' + (emps.filter(function (e) { return !isEmployeeOwner(e); }).length === 0 ? ' disabled' : '') + '>Xóa nhân viên</button>' +
+        '<button class="btn btn-danger btn-sm" id="btn-delete-employee-modal"' + (emps.length === 0 ? ' disabled' : '') + '>Xóa nhân viên</button>' +
         '<button type="button" class="btn btn-outline btn-sm" data-action="toggle-emp-reorder-mode"' + (emps.length <= 1 ? ' disabled' : '') + '>Sửa vị trí</button>';
 
     return (
@@ -7708,20 +8082,30 @@
         Array.isArray(state.advances) &&
         state.advances.some(function (a) { return a && a.date === iso && Math.trunc(Number(a.amount) || 0) > 0; })
       );
+      const hasSalonNoteDay = Boolean(
+        state &&
+        state.salonDayNotes &&
+        typeof state.salonDayNotes[iso] === 'string' &&
+        state.salonDayNotes[iso].trim() !== ''
+      );
       const expDotHTML = hasSalonExpDay
         ? '<span class="salon-cal-dot is-expense" title="Có chi tiêu tại salon"></span>'
         : '';
       const advDotHTML = hasAdvDay
         ? '<span class="salon-cal-dot is-advance" title="Có tiền ứng"></span>'
         : '';
+      const noteDotHTML = hasSalonNoteDay
+        ? '<span class="salon-cal-dot is-note" style="background:#2563eb;" title="Có ghi chú ngày"></span>'
+        : '';
 
       const salonTopHTML =
-        holidayBadgeHTML || salonStarHTML || isCollectSelected || expDotHTML || advDotHTML
+        holidayBadgeHTML || salonStarHTML || isCollectSelected || expDotHTML || advDotHTML || noteDotHTML
           ? '<div class="emp-cal-top">' +
             holidayBadgeHTML +
             salonStarHTML +
             expDotHTML +
             advDotHTML +
+            noteDotHTML +
             (isCollectSelected ? '<span class="salon-collect-check">✓</span>' : '') +
             '</div>'
           : '';
@@ -7874,6 +8258,8 @@
       '    <span><span class="salon-cal-dot is-expense" style="vertical-align:middle;margin-right:3px;"></span>Chi tiêu</span>' +
       '    <span>·</span>' +
       '    <span><span class="salon-cal-dot is-advance" style="vertical-align:middle;margin-right:3px;"></span>Tiền ứng</span>' +
+      '    <span>·</span>' +
+      '    <span><span class="salon-cal-dot is-note" style="background:#2563eb;vertical-align:middle;margin-right:3px;"></span>Ghi chú</span>' +
       '    <span>·</span>' +
       '    <span class="salon-legend-star"><svg class="salon-legend-star-icon" width="11" height="11" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1.2l2.1 4.3 4.7.7-3.4 3.3.8 4.7L8 12l-4.2 2.2.8-4.7L1.2 6.2l4.7-.7L8 1.2z"/></svg>Có đánh giá</span>' +
       '  </div>' +
@@ -8139,18 +8525,8 @@
       })
       .join('');
 
-    const mgrPayMethod =
-      uiState.mgrBackupPayMethod === 'card'
-        ? 'card'
-        : uiState.mgrBackupPayMethod === 'cash'
-        ? 'cash'
-        : '';
-    const mgrTipPayMethod =
-      uiState.mgrBackupTipPayMethod === 'card'
-        ? 'card'
-        : uiState.mgrBackupTipPayMethod === 'cash'
-        ? 'cash'
-        : '';
+    const mgrPayMethod = uiState.mgrBackupPayMethod === 'cash' ? 'cash' : 'card';
+    const mgrTipPayMethod = uiState.mgrBackupTipPayMethod === 'cash' ? 'cash' : 'card';
     const selectedMgrEmpId = String(uiState.mgrBackupEmpId || '');
     const mgrEmpOptions =
       '<option value="">-- Chọn nhân viên --</option>' +
@@ -8170,55 +8546,48 @@
       '    </div>' +
       '    <span class="badge badge-info">Hôm nay</span>' +
       '  </div>' +
-      '  <div class="payslip-summary-box mb-3">' +
-      '    <div class="form-group mb-2">' +
+      '  <div class="payslip-summary-box staff-log-new-card mb-3">' +
+      '    <div class="form-group mb-1">' +
       '      <label class="form-label" for="mgr-backup-emp-id">Nhân viên *</label>' +
       '      <select id="mgr-backup-emp-id" class="input">' + mgrEmpOptions + '</select>' +
       '    </div>' +
-      '    <div class="form-group mb-2">' +
-      '      <label class="form-label" for="mgr-backup-service">Dịch vụ *</label>' +
-      '      <div class="staff-svc-combo-wrap">' +
-      '        <input id="mgr-backup-service" class="input" type="text" maxlength="80" autocomplete="off" placeholder="' + (getSalonServiceCatalog().length ? 'Chọn hoặc nhập tên dịch vụ đã làm...' : 'Nhập tên dịch vụ đã làm...') + '" />' +
-      '        <div id="mgr-backup-service-dropdown" class="staff-svc-dropdown hidden"></div>' +
+      '    <div class="form-group mb-1">' +
+      '      <div class="staff-log-svc-note-row">' +
+      '        <div class="staff-svc-combo-wrap">' +
+      '          <input id="mgr-backup-service" class="input" type="text" maxlength="80" autocomplete="off" placeholder="' + (getSalonServiceCatalog().length ? 'Chọn hoặc nhập tên dịch vụ...' : 'Nhập tên dịch vụ đã làm...') + '" />' +
+      '          <div id="mgr-backup-service-dropdown" class="staff-svc-dropdown hidden"></div>' +
+      '        </div>' +
+      '        <button type="button" id="mgr-backup-open-note-btn" class="btn btn-outline btn-sm staff-log-note-trigger' + (String(uiState.mgrBackupCustomerNoteDraft || '').trim() ? ' has-note' : '') + '" data-action="mgr-backup-open-customer-note-modal">' + (String(uiState.mgrBackupCustomerNoteDraft || '').trim() ? '📝 Ghi chú ✓' : '📝 Ghi chú') + '</button>' +
       '      </div>' +
       '    </div>' +
-      '    <div class="form-group mb-2">' +
-      '      <label class="form-label" for="mgr-backup-amount">Số tiền *</label>' +
-      '      <div class="staff-log-inline-row">' +
-      '        <input id="mgr-backup-amount" class="input staff-int-money-4" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="0" />' +
+      '    <div class="form-group mb-1">' +
+      '      <div class="staff-log-amount-row">' +
+      '        <input id="mgr-backup-amount" class="input staff-int-money-4 staff-log-amount-5" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="5" placeholder="Số tiền" />' +
       '        <div class="staff-log-pay-toggle">' +
-      '          <button type="button" class="btn btn-sm staff-log-pay-btn ' + (mgrPayMethod === 'cash' ? 'btn-primary' : 'btn-outline') + '" data-action="mgr-backup-set-pay-method" data-pay-method="cash">' + (mgrPayMethod === 'cash' ? '✓ TM' : 'TM') + '</button>' +
-      '          <button type="button" class="btn btn-sm staff-log-pay-btn ' + (mgrPayMethod === 'card' ? 'btn-primary' : 'btn-outline') + '" data-action="mgr-backup-set-pay-method" data-pay-method="card">' + (mgrPayMethod === 'card' ? '✓ Thẻ' : 'Thẻ') + '</button>' +
+      '          <button type="button" class="btn btn-sm btn-outline staff-log-pay-btn ' + (mgrPayMethod === 'cash' ? 'is-pay-selected' : '') + '" data-action="mgr-backup-set-pay-method" data-pay-method="cash"><span>TM</span>' + (mgrPayMethod === 'cash' ? '<span class="pay-blue-tick">✓</span>' : '') + '</button>' +
+      '          <button type="button" class="btn btn-sm btn-outline staff-log-pay-btn ' + (mgrPayMethod === 'card' ? 'is-pay-selected' : '') + '" data-action="mgr-backup-set-pay-method" data-pay-method="card"><span>Thẻ</span>' + (mgrPayMethod === 'card' ? '<span class="pay-blue-tick">✓</span>' : '') + '</button>' +
       '        </div>' +
       '      </div>' +
       '    </div>' +
-      '    <div class="form-group mb-2">' +
-      '      <label class="form-label" for="mgr-backup-customer-type">Khách hàng *</label>' +
-      '      <div class="staff-log-customer-row">' +
-      '        <select id="mgr-backup-customer-type" class="input">' +
+      '    <div class="form-group mb-1">' +
+      '      <div class="staff-log-cust-tip-row">' +
+      '        <div class="staff-log-cust-col">' +
+      '          <label class="form-label" for="mgr-backup-customer-type">Khách hàng *</label>' +
+      '          <select id="mgr-backup-customer-type" class="input">' +
       buildCustomerTypeOptionsHTML(getDefaultCustomerTypeName()) +
-      '        </select>' +
-      '        <span id="mgr-backup-customer-err" class="staff-log-inline-err hidden">Vui lòng chọn khách hàng!</span>' +
-      '      </div>' +
-      '    </div>' +
-      '    <div class="form-group mb-2">' +
-      '      <label class="form-label" for="mgr-backup-tip">Tiền tip</label>' +
-      '      <div class="staff-log-inline-row">' +
-      '        <input id="mgr-backup-tip" class="input staff-int-money-4" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="0" />' +
-      '        <div class="staff-log-pay-toggle">' +
-      '          <button type="button" class="btn btn-sm staff-log-pay-btn ' + (mgrTipPayMethod === 'cash' ? 'btn-primary' : 'btn-outline') + '" data-action="mgr-backup-set-tip-pay-method" data-tip-pay-method="cash">' + (mgrTipPayMethod === 'cash' ? '✓ TM' : 'TM') + '</button>' +
-      '          <button type="button" class="btn btn-sm staff-log-pay-btn ' + (mgrTipPayMethod === 'card' ? 'btn-primary' : 'btn-outline') + '" data-action="mgr-backup-set-tip-pay-method" data-tip-pay-method="card">' + (mgrTipPayMethod === 'card' ? '✓ Thẻ' : 'Thẻ') + '</button>' +
+      '          </select>' +
+      '        </div>' +
+      '        <div class="staff-log-tip-col">' +
+      '          <label class="form-label" for="mgr-backup-tip">Tiền tip</label>' +
+      '          <input id="mgr-backup-tip" class="input staff-int-money-4" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="0" />' +
+      '        </div>' +
+      '        <button type="button" class="btn btn-sm staff-log-confirm-dark-btn" data-action="mgr-backup-add-item" aria-label="Xác nhận" title="Xác nhận">✓ Xác nhận</button>' +
+      '        <div class="staff-log-tip-toggle">' +
+      '          <button type="button" class="btn btn-sm btn-outline staff-log-pay-btn ' + (mgrTipPayMethod === 'cash' ? 'is-pay-selected' : '') + '" data-action="mgr-backup-set-tip-pay-method" data-tip-pay-method="cash"><span>TM</span>' + (mgrTipPayMethod === 'cash' ? '<span class="pay-blue-tick">✓</span>' : '') + '</button>' +
+      '          <button type="button" class="btn btn-sm btn-outline staff-log-pay-btn ' + (mgrTipPayMethod === 'card' ? 'is-pay-selected' : '') + '" data-action="mgr-backup-set-tip-pay-method" data-tip-pay-method="card"><span>Thẻ</span>' + (mgrTipPayMethod === 'card' ? '<span class="pay-blue-tick">✓</span>' : '') + '</button>' +
       '        </div>' +
       '      </div>' +
-      '    </div>' +
-      '    <div class="form-group mb-2">' +
-      '      <div class="staff-log-inline-row">' +
-      '        <input id="mgr-backup-customer-note" class="input" type="text" placeholder="Ghi chú khách hàng" value="' + utils.escapeHTML(uiState.mgrBackupCustomerNoteDraft || '') + '" />' +
-      '        <button type="button" class="btn btn-outline btn-sm" style="white-space:nowrap" data-action="mgr-backup-save-customer-note">Lưu ghi chú</button>' +
-      '      </div>' +
-      '    </div>' +
-      '    <div style="display:flex;justify-content:flex-end;margin-top:10px">' +
-      '      <button type="button" class="btn btn-primary btn-sm" data-action="mgr-backup-add-item" aria-label="Xác nhận" title="Xác nhận">✓ Xác nhận</button>' +
+      '      <span id="mgr-backup-customer-err" class="staff-log-inline-err hidden">Vui lòng chọn khách hàng!</span>' +
       '    </div>' +
       '  </div>' +
       (function () {
@@ -8492,9 +8861,10 @@
         ? '<div class="banner banner-info mb-3"><span>📅 <strong>Chế độ Quản lý:</strong> Chỉ xem và chỉnh sửa dữ liệu của ngày hôm nay (' + utils.formatDateVN(d) + ').</span></div>' +
           buildManagerBackupStaffLogCardHTML(activeEmps, d) +
           '<div class="ai-scan-box mb-3">' +
-          '  <div class="btn-group ai-scan-actions">' +
-          '    <button type="button" class="btn btn-outline btn-sm" data-action="open-manual-daily-entry">Nhập thủ công</button>' +
-          '    <button type="button" class="btn btn-outline btn-sm" data-action="open-salon-daily-expenses" data-date="' + utils.escapeHTML(d) + '">Chi tiêu</button>' +
+          '  <div class="ai-scan-actions ai-scan-actions-3" style="width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;">' +
+          '    <button type="button" class="btn btn-outline btn-sm" style="white-space:nowrap;padding-inline:6px;" data-action="open-manual-daily-entry">Nhập thủ công</button>' +
+          '    <button type="button" class="btn btn-outline btn-sm" style="white-space:nowrap;padding-inline:6px;" data-action="open-salon-daily-expenses" data-date="' + utils.escapeHTML(d) + '">Chi tiêu</button>' +
+          '    <button type="button" class="btn btn-outline btn-sm" style="white-space:nowrap;padding-inline:6px;" data-action="open-mgr-today-salon-note">Ghi chú ngày</button>' +
           '  </div>' +
           '</div>'
         : '') +
@@ -8591,18 +8961,12 @@
       '  </div>' +
       '</div>' +
 
-      // Employee Daily Cards (for Manager: render only selected employee's monthly calendar + today panel, no card list)
-      '<div class="emp-daily-grid">' +
-      (isMgrDaily
-        ? (function () {
-            const selMgrEmp =
-              activeEmps.find(function (e) { return e && String(e.id) === String(uiState.dailySelectedEmpId); }) ||
-              activeEmps[0] ||
-              null;
-            return selMgrEmp ? renderEmployeeDailyCard(selMgrEmp, d) : '';
-          })()
-        : activeEmps.map(function (emp) { return renderEmployeeDailyCard(emp, d); }).join('')) +
-      '</div>' +
+      // Employee Daily Cards & Monthly Calendar (hidden for Manager in Ghi sổ tab)
+      (!isMgrDaily
+        ? '<div class="emp-daily-grid">' +
+          activeEmps.map(function (emp) { return renderEmployeeDailyCard(emp, d); }).join('') +
+          '</div>'
+        : '') +
       buildDailyCloseHistorySectionHTML(isMgrDaily) +
       (!isMgrDaily
         ? '<div class="ai-scan-box ai-scan-box-bottom mt-3 mb-3">' +
@@ -11151,7 +11515,8 @@
           '      <div class="summary-line"><span>Chấm công trong kỳ</span><span class="fw-600">' +
           '<span style="color:#2563eb;">👍 ' + attStat.likeDays + ' ngày</span> · ' +
           '<span style="color:#dc2626;">👎 ' + attStat.dislikeDays + ' ngày</span>' +
-          '</span></div>'
+          '</span></div>' +
+          buildEmployeePeriodBadStarsAndNotesHTML(s.employeeId, s.startDate, s.endDate, { compactRows: true })
         );
       })() +
       '      <div class="summary-line total"><span>THỰC LÃNH</span><span class="money text-primary">' + utils.formatPLN(s.netPay || 0, true) + '</span></div>' +
@@ -12032,7 +12397,9 @@
       hasMonthAdvances ||
       hasMonthBonusesOrPenalties ||
       hasMonthFinance ||
-      Math.trunc(Number(s && s.totalSalonRevenue) || 0) > 0
+      Math.trunc(Number(s && s.totalSalonRevenue) || 0) > 0 ||
+      Math.trunc(Number(s && s.totalOperatingExpenses) || 0) > 0 ||
+      (Array.isArray(s && s.expenses) && s.expenses.length > 0)
     );
 
     const monthOptionsHTML = Array.from({ length: 12 }, function (_, idx) {
@@ -12154,10 +12521,8 @@
 
       salonMonthPickerHTML +
 
-      (!hasMonthData
-        ? '<div class="card mb-3"><div class="empty-state" style="padding:28px 16px">Tháng này đang trống trơn! Có vẻ salon chưa hoạt động hoặc số liệu lương và doanh thu chưa được nhập lên.</div></div>'
-        : // Unified 2x3 Salon Finance KPI summary cards (reorderable in Sửa vị trí mode)
-          (function () {
+      // Unified 2x3 Salon Finance KPI summary cards (always visible even when revenue is 0)
+      (function () {
             const salonKpiCardsMap = {
               totalRevenue:
                 '<div class="kpi-card highlight kpi-value-black" data-salon-kpi-key="totalRevenue">' +
@@ -12386,7 +12751,7 @@
       // Bottom Section 6: Unlimited Monthly Income History Box (collapsed by default)
       '<div id="salon-monthly-history-section" class="card">' +
       buildSalonMonthlyHistoryInnerHTML(allMonthlyData, s.monthKey) +
-      '</div>');
+      '</div>';
 
     rootEl.querySelectorAll('.input-money').forEach(function (inp) {
       if (!inp.readOnly && !inp.disabled) {
@@ -20647,7 +21012,13 @@
         storage.saveStateRaw(state);
         utils.showToast('Đã lưu thông tin & đồng bộ mã đăng nhập cho ' + name + '!', 'success');
       } else {
-        utils.showToast((res && res.error) || 'Đã lưu thông tin nhân viên (chưa đồng bộ được tài khoản).', 'warning');
+        if (updatedEmp) {
+          updatedEmp.loginCode = prevCode;
+          updatedEmp.accessCode = prevCode;
+          updatedEmp.email = prevEmail;
+        }
+        storage.saveStateRaw(state);
+        utils.showToast((res && res.error) || 'Không đồng bộ được mã đăng nhập lên máy chủ.', 'error', 6000);
       }
     } else {
       if (App.supabaseSync && typeof App.supabaseSync.syncStaffAccessEmployeeNames === 'function') {
@@ -20987,9 +21358,9 @@
   }
 
   function handleDeleteEmployeePickerModal() {
-    const workingEmps = (state.employees || []).filter(function (e) { return !e.isHidden && !isEmployeeOwner(e); });
+    const workingEmps = (state.employees || []).filter(function (e) { return !e.isHidden; });
     if (workingEmps.length === 0) {
-      utils.showToast('Không có nhân viên nào khác để chuyển sang nghỉ việc (không thể xóa/ẩn Chủ salon).', 'warning');
+      utils.showToast('Không có nhân viên nào để chuyển sang nghỉ việc.', 'warning');
       return;
     }
     let selectedId = workingEmps[0].id;
@@ -21003,10 +21374,11 @@
         workingEmps
           .map(function (e, idx) {
             const checked = idx === 0;
+            const ownerTag = isEmployeeOwner(e) ? ' (Chủ salon)' : '';
             return (
               '<label class="emp-delete-picker-item' + (checked ? ' is-selected' : '') + '">' +
               '  <input type="radio" name="delete-emp-radio" value="' + utils.escapeHTML(e.id) + '"' + (checked ? ' checked' : '') + ' />' +
-              '  <span class="emp-delete-picker-name">' + (idx + 1) + '. ' + utils.escapeHTML(e.name || 'Nhân viên') + '</span>' +
+              '  <span class="emp-delete-picker-name">' + (idx + 1) + '. ' + utils.escapeHTML(e.name || 'Nhân viên') + ownerTag + '</span>' +
               '</label>'
             );
           })
@@ -21080,22 +21452,22 @@
   async function handleDeleteEmployee(empId) {
     const emp = getEmployee(empId);
     if (!emp || emp.isHidden) return;
-    if (isEmployeeOwner(emp)) {
-      utils.showToast('Không thể xóa hoặc ẩn bản ghi Chủ salon.', 'warning');
-      return;
-    }
+    const isOwnerEmp = isEmployeeOwner(emp);
     const workingEmps = (state.employees || []).filter(function (e) { return !e.isHidden; });
-    if (workingEmps.length <= 1) {
+    if (workingEmps.length <= 1 && !isOwnerEmp) {
       utils.showToast('Không thể chuyển nhân viên đang làm cuối cùng sang nghỉ việc.', 'warning');
       return;
     }
 
     const conf = await askConfirm({
       title: 'Chuyển nhân viên sang mục "Nhân viên nghỉ việc"',
-      message:
-        'Bạn muốn chuyển "' +
-        emp.name +
-        '" sang danh sách Nhân viên nghỉ việc? Tài khoản đăng nhập & mã 10 số của nhân viên sẽ tự động bị xóa, nhưng toàn bộ lịch sử doanh thu, tip, tạm ứng, đánh giá và báo cáo salon trước đây vẫn được bảo toàn nguyên vẹn.',
+      message: isOwnerEmp
+        ? 'Bạn muốn chuyển Chủ salon ("' +
+          emp.name +
+          '") sang danh sách Nhân viên nghỉ việc (không trực tiếp làm việc)? Tài khoản đăng nhập Chủ salon vẫn hoạt động bình thường và toàn bộ số liệu lịch sử được bảo toàn nguyên vẹn. Bạn có thể Khôi phục bất kỳ lúc nào.'
+        : 'Bạn muốn chuyển "' +
+          emp.name +
+          '" sang danh sách Nhân viên nghỉ việc? Tài khoản đăng nhập & mã 10 số của nhân viên sẽ tự động bị xóa, nhưng toàn bộ lịch sử doanh thu, tip, tạm ứng, đánh giá và báo cáo salon trước đây vẫn được bảo toàn nguyên vẹn.',
       requireReason: false,
       confirmLabel: '🚪 Chuyển sang Nghỉ việc',
       confirmClass: 'btn-danger'
@@ -21119,20 +21491,33 @@
       oldValue: { isHidden: false },
       newValue: { isHidden: true },
       reason: 'Chuyển nhân viên sang mục Nghỉ việc',
-      description: 'Chuyển ' + emp.name + ' sang mục Nhân viên nghỉ việc (thu hồi tài khoản & bảo toàn số liệu lịch sử)',
+      description: 'Chuyển ' + emp.name + ' sang mục Nhân viên nghỉ việc (' + (isOwnerEmp ? 'chủ salon không trực tiếp làm việc' : 'thu hồi tài khoản & bảo toàn số liệu lịch sử') + ')',
       mutate: function (st) {
         const target = (st.employees || []).find(function (x) { return x.id === empId; });
         if (target) {
           target.isHidden = true;
           target.resignedAt = new Date().toISOString();
-          target.email = '';
-          target.accessCode = '';
-          target.loginCode = '';
+          if (!isOwnerEmp) {
+            target.email = '';
+            target.accessCode = '';
+            target.loginCode = '';
+          }
         }
       }
     });
 
-    revokeEmployeeAuthAndCode(empSnap);
+    if (!isOwnerEmp) {
+      revokeEmployeeAuthAndCode(empSnap);
+    } else if (uiState.ownerWorkMode) {
+      const supaAuthOwner = App.supabaseSync ? App.supabaseSync.authState : null;
+      saveOwnerWorkMode(false, supaAuthOwner);
+      uiState.ownerWorkMode = false;
+      uiState.employeePortalMode = false;
+      uiState.employeePortalEmpId = '';
+      if (uiState.activeTab === 'employee-portal') {
+        uiState.activeTab = 'employees';
+      }
+    }
 
     const nextActive = getActiveEmployees();
     const fallbackId = nextActive.length ? nextActive[0].id : '';
@@ -22109,6 +22494,18 @@
           '  </div>' +
           '</div>' +
 
+          '<div class="card mb-3">' +
+          buildEmployeePeriodBadStarsAndNotesHTML(emp.id, netStartISO || monthInfo.startDate, netEndISO || monthInfo.endDate) +
+          '</div>' +
+
+          '<div class="card mb-3">' +
+          buildEmployeeBadStarsHistoryPreviewHTML(emp.id, { title: 'Lịch sử Sao xấu và đánh giá' }) +
+          '</div>' +
+
+          '<div class="card mb-3">' +
+          buildEmployeePenaltyHistoryHTML(emp.id, { title: '4. Lịch sử phạt nguội', noTopMargin: true, readOnly: true }) +
+          '</div>' +
+
           '<div class="card">' +
           '  <div class="card-header"' + (dailyExpanded ? '' : ' style="margin-bottom:0"') + '>' +
           '    <div>' +
@@ -22152,10 +22549,10 @@
           ? 'attendance'
           : 'daily_log';
       const portalTabsHTML =
-        '<div class="emp-portal-tabs-bar mb-3">' +
-        '  <button type="button" class="btn emp-portal-tab-btn ' + (portalTab === 'payroll' ? 'btn-primary' : 'btn-outline') + '" data-action="emp-portal-switch-tab" data-portal-tab="payroll">👤 Lương của tôi</button>' +
-        '  <button type="button" class="btn emp-portal-tab-btn ' + (portalTab === 'attendance' ? 'btn-primary' : 'btn-outline') + '" data-action="emp-portal-switch-tab" data-portal-tab="attendance">⏱️ Chấm công</button>' +
-        '  <button type="button" class="btn emp-portal-tab-btn ' + (portalTab === 'daily_log' ? 'btn-primary' : 'btn-outline') + '" data-action="emp-portal-switch-tab" data-portal-tab="daily_log">📝 Ghi sổ</button>' +
+        '<div class="emp-portal-tabs-bar" role="navigation" aria-label="Điều hướng nhân viên">' +
+        '  <button type="button" class="btn emp-portal-tab-btn ' + (portalTab === 'payroll' ? 'btn-primary is-active-dark' : 'btn-outline') + '" data-action="emp-portal-switch-tab" data-portal-tab="payroll">👤 Lương của tôi</button>' +
+        '  <button type="button" class="btn emp-portal-tab-btn ' + (portalTab === 'attendance' ? 'btn-primary is-active-dark' : 'btn-outline') + '" data-action="emp-portal-switch-tab" data-portal-tab="attendance">⏱️ Chấm công</button>' +
+        '  <button type="button" class="btn emp-portal-tab-btn ' + (portalTab === 'daily_log' ? 'btn-primary is-active-dark' : 'btn-outline') + '" data-action="emp-portal-switch-tab" data-portal-tab="daily_log">📝 Ghi sổ</button>' +
         '</div>';
 
       const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
@@ -22201,17 +22598,16 @@
           : '') +
         (function () {
           const todayAttISO = utils.todayISO();
-          const nextAttType = getNextAttendanceTypeForToday(emp.id, todayAttISO);
-          if (nextAttType === 'out' && !isTodayStaffDayClosed(emp.id, todayAttISO)) {
-            return '<div class="banner banner-warning mb-3"><span>🔒 Bạn cần <strong>chốt sổ ngày hôm nay</strong> trước khi chấm công về (OUT).</span></div>';
+          const attTarget = typeof resolveAttendanceActionForNow === 'function'
+            ? resolveAttendanceActionForNow(emp.id)
+            : { type: getNextAttendanceTypeForToday(emp.id, todayAttISO), dateISO: todayAttISO };
+          if (attTarget.type === 'out' && !isTodayStaffDayClosed(emp.id, attTarget.dateISO)) {
+            return '<div class="banner banner-warning mb-3"><span>🔒 Bạn cần <strong>chốt sổ ngày ' + utils.formatDateVN(attTarget.dateISO) + '</strong> trước khi chấm công về (OUT).</span></div>';
           }
           return '';
         })() +
         '  <p class="small text-muted mb-3">Hướng camera vào mã QR tại quầy lễ tân (mã tự đổi mỗi 60 giây) để ghi nhận giờ đi làm/ra về.</p>' +
         '  <button type="button" class="btn btn-primary" style="width:100%" data-action="emp-open-qr-scanner"' + (!isOnline ? ' disabled' : '') + '>📷 Mở camera quét QR</button>' +
-        (ENABLE_CANCEL_CHECKIN_TEST && myAttLogs.some(function (l) { return l && l.dateISO === utils.todayISO(); })
-          ? '  <button type="button" class="btn btn-outline btn-sm mt-2" style="width:100%" data-action="emp-cancel-today-checkin-test">🧪 Hủy chấm công hôm nay (Test)</button>'
-          : '') +
         '</div>' +
         '<div class="card">' +
         '  <div class="card-header" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
@@ -22221,35 +22617,56 @@
         (uiState.empAttError
           ? '<div class="banner banner-danger mb-2"><span>❌ ' + utils.escapeHTML(uiState.empAttError) + '</span></div>'
           : '') +
-        (myAttLogs.length
-          ? '<div class="admin-owner-list">' +
-            myAttLogs.map(function (log) {
+        (function () {
+          const warnMap = getAttendanceDayWarningsMap(myAttLogs, emp.id);
+          const mergedRows = buildMergedAttendanceHistoryRows(myAttLogs, warnMap, emp.id);
+          if (!mergedRows.length) {
+            return '<div class="small text-muted">' + (uiState.empAttLoading ? 'Đang tải lịch sử chấm công từ Supabase...' : 'Chưa có lượt chấm công nào.') + '</div>';
+          }
+          return (
+            '<div class="admin-owner-list">' +
+            mergedRows.map(function (item) {
+              if (item.isMissingInSynthetic) {
+                return (
+                  '<div class="admin-owner-row admin-owner-row-compact">' +
+                  '  <div class="admin-owner-info-line">' +
+                  '    ' + renderYellowWarningTriangleSVG(item.warningText) +
+                  '    <span class="badge badge-warning">Thiếu chấm công vào</span>' +
+                  '    <span class="small fw-600" style="color:#b45309;">' + utils.escapeHTML(item.warningText) + '</span>' +
+                  '  </div>' +
+                  '  <span class="small fw-600 text-muted">' + utils.escapeHTML(utils.formatDateVN(item.dateISO)) + '</span>' +
+                  '</div>'
+                );
+              }
+              const log = item.log;
               const ev = evaluateAttendanceLog(log);
+              const wKey = String(log.employeeId || emp.id || '') + '|' + String(log.dateISO || '');
+              const wText = warnMap[wKey] || '';
               return (
                 '<div class="admin-owner-row admin-owner-row-compact">' +
                 '  <div class="admin-owner-info-line">' +
+                (wText ? renderYellowWarningTriangleSVG(wText) : '') +
                 '    <span class="badge ' + (log.type === 'out' ? 'badge-warning' : 'badge-success') + '">' + (log.type === 'out' ? 'Ra về' : 'Đi làm') + '</span>' +
                 '    <span class="fw-600" style="color:' + ev.color + ';">' + ev.icon + ' ' + utils.escapeHTML(log.timeText || '') + ' · ' + utils.escapeHTML(ev.label) + '</span>' +
+                (wText ? '    <span class="small fw-600" style="color:#b45309;">(' + utils.escapeHTML(wText) + ')</span>' : '') +
                 '  </div>' +
                 '  <span class="small fw-600" style="color:' + ev.color + ';">' + utils.escapeHTML(log.dateText || '') + '</span>' +
                 '</div>'
               );
             }).join('') +
             '</div>'
-          : '<div class="small text-muted">' + (uiState.empAttLoading ? 'Đang tải lịch sử chấm công từ Supabase...' : 'Chưa có lượt chấm công nào.') + '</div>') +
+          );
+        })() +
         '</div>';
 
       const empDailyLogHTML = portalTab === 'daily_log' ? renderStaffDailyLogTabHTML(emp) : '';
 
+      const isMgrPortalLayout = isStaffManagerMode();
       portalEl.innerHTML =
-        '<div class="emp-portal-topbar">' +
-        '  <div class="emp-portal-title-wrap">' +
-        '    <h2 class="page-title">📝 Ghi sổ trong ngày</h2>' +
-        '    <p class="page-desc">' + (isOwnerSelfMode ? 'Chế độ Ghi sổ (Chủ salon · Quản lý)' : isStaffManagerMode() ? 'Tài khoản quản lý' : 'Tài khoản nhân viên') + ' · ' + utils.escapeHTML(resolvedEmpName) + '</p>' +
-        '  </div>' +
-        topActionBtnHTML +
-        '</div>' +
-        portalTabsHTML +
+        (topActionBtnHTML
+          ? '<div class="emp-portal-topbar" style="justify-content:flex-end;">' + topActionBtnHTML + '</div>'
+          : '') +
+        (isMgrPortalLayout ? portalTabsHTML : '') +
         (portalTab === 'attendance'
           ? empAttendanceHTML
           : portalTab === 'daily_log'
@@ -22281,12 +22698,19 @@
                         supaAuth.staffAccess &&
                         String(supaAuth.staffAccess.employee_id || '') === String(emp.id || ''))
                   );
-                  const mascotCardHTML = canPickOwnMascot ? buildEmployeePortalMascotCardHTML(emp) : '';
-                  return buildOverviewSalaryRaceHTML([portalActiveSummary], { footerHTML: mascotCardHTML });
+                  const mascotSplit = canPickOwnMascot
+                    ? buildEmployeePortalMascotCardHTML(emp, { splitMode: true })
+                    : { controlsHTML: '', gridHTML: '' };
+                  return buildOverviewSalaryRaceHTML([portalActiveSummary], {
+                    headerRightHTML: mascotSplit.controlsHTML,
+                    footerHTML: mascotSplit.gridHTML,
+                    hideEmpHead: true,
+                    hideSubText: false
+                  });
                 })() +
 
                 '<div class="card mb-3">' +
-                '  <div class="card-header"><h3 class="card-title">' + renderAppIcon('idcard') + ' Thông tin nhân viên</h3></div>' +
+                '  <div class="card-header"><h3 class="card-title">' + renderAppIcon('idcard') + ' Thông tin của tôi</h3></div>' +
                 '  <div class="emp-portal-avatar-header">' +
                 renderEmployeeAvatarHTML(emp, 'emp-avatar-lg', {
                   editable: Boolean((supaAuthAtt && supaAuthAtt.mode === 'staff') || isOwnerSelfMode)
@@ -22312,21 +22736,13 @@
                   ? '    <div class="summary-line"><span>Ngày bắt đầu làm việc</span><strong>' + utils.escapeHTML(empStartWorkText) + '</strong></div>'
                   : '') +
                 '  </div>' +
-                '  <div class="payslip-summary-box mt-2">' +
-                '    <div class="fw-bold mb-1">Lịch sử sao xấu</div>' +
-                buildEmployeeMonthlyBadStarsHTML(emp.id) +
-                '  </div>' +
-                '  <div class="payslip-summary-box mt-2">' +
-                '    <div class="fw-bold mb-1">⭐ Đánh giá khách hàng trong kỳ (1–5 sao)</div>' +
-                '    <div class="emp-portal-stat-stars">' + portalStarsHTML + '</div>' +
-                '    <div class="emp-portal-stat-sub">' + (portalStars.total > 0 ? 'Tổng cộng ' + portalStars.total + ' lượt đánh giá' : 'Chưa có đánh giá trong kỳ') + '</div>' +
-                '  </div>' +
                 '</div>' +
 
                 portalPayrollContentHTML +
                 portalControlsCardHTML
               );
-            })());
+            })()) +
+        (!isMgrPortalLayout ? portalTabsHTML : '');
       const avatarInp = portalEl.querySelector('#staff-avatar-file-input');
       if (avatarInp && !avatarInp._avatarBound) {
         avatarInp._avatarBound = true;
@@ -22435,6 +22851,56 @@
           svcDrop.classList.add('hidden');
         });
       }
+      const advInpEl = portalEl.querySelector('#emp-log-advance-input');
+      if (advInpEl && !advInpEl._advAutoSaveBound) {
+        advInpEl._advAutoSaveBound = true;
+        const triggerAdvSave = function () {
+          const btnProxy = portalEl.querySelector('[data-action="emp-log-confirm-advance"]');
+          if (btnProxy) btnProxy.click();
+        };
+        advInpEl.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Enter') {
+            ev.preventDefault();
+            triggerAdvSave();
+          }
+        });
+        advInpEl.addEventListener('change', triggerAdvSave);
+      }
+      const dayNoteInlineEl = portalEl.querySelector('#emp-log-day-note-inline');
+      if (dayNoteInlineEl && !dayNoteInlineEl._dayNoteInlineBound) {
+        dayNoteInlineEl._dayNoteInlineBound = true;
+        const saveDayNoteInline = async function () {
+          const noteText = String(dayNoteInlineEl.value || '').trim();
+          const savedAttr = String(dayNoteInlineEl.getAttribute('data-saved-note') || '').trim();
+          if (noteText === savedAttr) return;
+          const dateISO = uiState.empPortalLogDate || utils.todayISO();
+          const curRec = getStaffDayRecord(emp.id, dateISO) || {
+            id: 'sde_' + emp.id + '_' + dateISO,
+            employeeId: emp.id,
+            date: dateISO,
+            items: [],
+            advanceAmount: 0,
+            advanceTime: '',
+            note: '',
+            isClosed: false,
+            closedAt: ''
+          };
+          if (curRec.isClosed) return;
+          const nextRec = Object.assign({}, curRec, { note: noteText });
+          const ok = await saveStaffDayRecordAndSync(emp, dateISO, nextRec, 'Đã lưu ghi chú ngày hôm nay lên máy chủ!');
+          if (ok) {
+            dayNoteInlineEl.setAttribute('data-saved-note', noteText);
+          }
+        };
+        dayNoteInlineEl.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Enter') {
+            ev.preventDefault();
+            saveDayNoteInline();
+            dayNoteInlineEl.blur();
+          }
+        });
+        dayNoteInlineEl.addEventListener('change', saveDayNoteInline);
+      }
       const custSel = portalEl.querySelector('#emp-log-customer-type');
       const custErr = portalEl.querySelector('#emp-log-customer-err');
       if (custSel && custErr) {
@@ -22524,8 +22990,9 @@
   function attachStaffInt4Behavior(inp) {
     if (!inp || inp._staffInt4Bound) return;
     inp._staffInt4Bound = true;
+    const maxDigits = Math.max(1, parseInt(inp.getAttribute('maxlength') || '4', 10) || 4);
     const sanitize = function () {
-      const cleaned = String(inp.value || '').replace(/\D/g, '').slice(0, 4);
+      const cleaned = String(inp.value || '').replace(/\D/g, '').slice(0, maxDigits);
       if (inp.value !== cleaned) inp.value = cleaned;
     };
     inp.addEventListener('keydown', function (e) {
@@ -22551,7 +23018,23 @@
     return Boolean(rec && rec.isClosed === true);
   }
 
-  function getNextAttendanceTypeForToday(empId, todayISO) {
+  function getPrevISODate(dateISO) {
+    try {
+      const p = String(dateISO || '').split('-');
+      if (p.length !== 3) return '';
+      const d = new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10) - 1);
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function resolveAttendanceActionForNow(empId, nowDate) {
+    const now = nowDate instanceof Date ? nowDate : new Date();
+    const todayISO = utils.todayISO();
+    const hh = now.getHours();
+    const mm = now.getMinutes();
+    const timeText = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
     const supaSync = App.supabaseSync || null;
     const supaAuth = supaSync && supaSync.authState ? supaSync.authState : null;
     const currentLogs =
@@ -22560,11 +23043,103 @@
         : Array.isArray(state && state.attendanceLogs)
         ? state.attendanceLogs
         : [];
+
+    // Check-out is only allowed up to 00:00 (for yesterday's unclosed shift).
+    // From 00:01 onward, scanning counts as check-in for today.
+    if (hh === 0 && mm === 0) {
+      const yesterdayISO = getPrevISODate(todayISO);
+      if (yesterdayISO) {
+        const yLogs = currentLogs.filter(function (x) {
+          return x && (!empId || !x.employeeId || x.employeeId === empId) && x.dateISO === yesterdayISO;
+        });
+        const yLast = yLogs.length ? yLogs[0] : null;
+        if (yLast && yLast.type === 'in') {
+          return { type: 'out', dateISO: yesterdayISO, timeText: '00:00' };
+        }
+      }
+    }
+
     const myTodayLogs = currentLogs.filter(function (x) {
       return x && (!empId || !x.employeeId || x.employeeId === empId) && x.dateISO === todayISO;
     });
     const lastLog = myTodayLogs.length ? myTodayLogs[0] : null;
-    return lastLog && lastLog.type === 'in' ? 'out' : 'in';
+    return {
+      type: lastLog && lastLog.type === 'in' ? 'out' : 'in',
+      dateISO: todayISO,
+      timeText: timeText
+    };
+  }
+
+  function renderYellowWarningTriangleSVG(titleText) {
+    const safeTitle = utils.escapeHTML(titleText || 'Cảnh báo chấm công');
+    return (
+      '<span class="att-warn-triangle" title="' + safeTitle + '" aria-label="' + safeTitle + '" style="display:inline-flex;align-items:center;flex-shrink:0;">' +
+      '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">' +
+      '<path d="M12 2.5L1.8 20.5h20.4L12 2.5z" fill="#facc15" stroke="#b45309" stroke-width="1.8" stroke-linejoin="round"/>' +
+      '<path d="M12 9v5.2" stroke="#78350f" stroke-width="2" stroke-linecap="round"/>' +
+      '<circle cx="12" cy="17.2" r="1.15" fill="#78350f"/>' +
+      '</svg>' +
+      '</span>'
+    );
+  }
+
+  function getAttendanceDayWarningsMap(logs, empIdFilter) {
+    const warnMap = {};
+    const byEmpDay = {};
+    const todayISO = utils.todayISO();
+    (Array.isArray(logs) ? logs : []).forEach(function (l) {
+      if (!l || !l.dateISO) return;
+      const eid = String(l.employeeId || empIdFilter || '');
+      if (empIdFilter && eid !== String(empIdFilter)) return;
+      const key = eid + '|' + String(l.dateISO);
+      if (!byEmpDay[key]) {
+        byEmpDay[key] = { empId: eid, dateISO: String(l.dateISO), hasIn: false, hasOut: false, empName: l.employeeName || '' };
+      }
+      if (l.type === 'out') byEmpDay[key].hasOut = true;
+      else byEmpDay[key].hasIn = true;
+    });
+    const staffRecs = Array.isArray(state && state.staffDayEntries) ? state.staffDayEntries : [];
+    staffRecs.forEach(function (r) {
+      if (!r || !r.date || !r.employeeId) return;
+      const eid = String(r.employeeId);
+      if (empIdFilter && eid !== String(empIdFilter)) return;
+      const key = eid + '|' + String(r.date);
+      if (byEmpDay[key] && r.isClosed === true) {
+        byEmpDay[key].isClosed = true;
+      }
+    });
+    Object.keys(byEmpDay).forEach(function (key) {
+      const info = byEmpDay[key];
+      if (info.hasIn && !info.hasOut && (info.dateISO < todayISO || info.isClosed)) {
+        warnMap[key] = 'Thiếu chấm công ra';
+      }
+    });
+    return warnMap;
+  }
+
+  function buildMergedAttendanceHistoryRows(logs, warnMap, empIdFilter) {
+    return (Array.isArray(logs) ? logs : []).map(function (l) {
+      return { isMissingInSynthetic: false, dateISO: String((l && l.dateISO) || ''), log: l };
+    });
+  }
+
+  function getNextAttendanceTypeForToday(empId, todayISO) {
+    return resolveAttendanceActionForNow(empId).type;
+  }
+
+  function hasEmployeeCheckedInOnDate(empId, dateISO) {
+    if (!empId || !dateISO) return false;
+    const supaSync = App.supabaseSync || null;
+    const supaAuth = supaSync && supaSync.authState ? supaSync.authState : null;
+    const currentLogs =
+      supaAuth && Array.isArray(supaAuth.attendanceLogs) && supaAuth.attendanceLogs.length
+        ? supaAuth.attendanceLogs
+        : Array.isArray(state && state.attendanceLogs)
+        ? state.attendanceLogs
+        : [];
+    return currentLogs.some(function (x) {
+      return x && (!x.employeeId || x.employeeId === empId) && x.dateISO === dateISO && x.type === 'in';
+    });
   }
 
   function getStaffDayRecord(empId, dateISO) {
@@ -22813,7 +23388,10 @@
             : '') +
           '      </div>' +
           (custNote
-            ? '<div class="small text-muted" style="margin-top:3px">💬 ' + utils.escapeHTML(custNote) + '</div>'
+            ? '<div class="small text-muted" style="margin-top:4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+              '  <span>📝 Có ghi chú</span>' +
+              '  <button type="button" class="btn btn-xs btn-outline" data-action="emp-log-view-item-note" data-item-id="' + utils.escapeHTML(it.id || '') + '">👁️ Xem</button>' +
+              '</div>'
             : '') +
           (function () {
             const srcLbl = formatStaffLogSourceLabel(it);
@@ -23022,16 +23600,8 @@
       ? getUnclosedPreviousStaffDay(emp, dateISO)
       : null;
     const canSaveToday = Boolean(!isBeforeStartWork && !isClosed && !lockedPeriod && !unclosedPrevDay);
-    const payMethod = uiState.empPortalLogPayMethod === 'card'
-      ? 'card'
-      : uiState.empPortalLogPayMethod === 'cash'
-      ? 'cash'
-      : '';
-    const tipPayMethod = uiState.empPortalLogTipPayMethod === 'card'
-      ? 'card'
-      : uiState.empPortalLogTipPayMethod === 'cash'
-      ? 'cash'
-      : '';
+    const payMethod = uiState.empPortalLogPayMethod === 'cash' ? 'cash' : 'card';
+    const tipPayMethod = uiState.empPortalLogTipPayMethod === 'cash' ? 'cash' : 'card';
     const datePickerOpen = Boolean(uiState.empPortalLogDatePickerOpen);
     const historyOpen = Boolean(uiState.empPortalLogHistoryOpen);
 
@@ -23105,55 +23675,48 @@
           '</div>'
         : '') +
       (canSaveToday
-        ? '<div class="payslip-summary-box mb-3">' +
-          '  <div class="staff-log-new-head mb-2">' +
-          '    <div class="fw-bold small">📝 Ghi phiếu dịch vụ mới</div>' +
+        ? '<div class="payslip-summary-box staff-log-new-card mb-2">' +
+          '  <div class="staff-log-new-head mb-1">' +
+          '    <h3 class="card-title">📝 Ghi phiếu dịch vụ mới</h3>' +
           '    <button type="button" class="btn btn-xs btn-outline svc-gear-btn" data-action="open-emp-service-order-modal" title="Sắp xếp thứ tự dịch vụ" aria-label="Sắp xếp thứ tự dịch vụ"' + (getSalonServiceCatalog().length <= 1 ? ' disabled' : '') + '>⚙️</button>' +
           '  </div>' +
-          '  <div class="form-group mb-2">' +
-          '    <label class="form-label" for="emp-log-service">Dịch vụ *</label>' +
-          '    <div class="staff-svc-combo-wrap">' +
-          '      <input id="emp-log-service" class="input" type="text" autocomplete="off" placeholder="' + (getSalonServiceCatalog().length ? 'Chọn hoặc nhập tên dịch vụ đã làm...' : 'Nhập tên dịch vụ đã làm...') + '" />' +
-          '      <div id="emp-log-service-dropdown" class="staff-svc-dropdown hidden"></div>' +
+          '  <div class="form-group mb-1">' +
+          '    <div class="staff-log-svc-note-row">' +
+          '      <div class="staff-svc-combo-wrap">' +
+          '        <input id="emp-log-service" class="input" type="text" autocomplete="off" placeholder="' + (getSalonServiceCatalog().length ? 'Chọn hoặc nhập tên dịch vụ...' : 'Nhập tên dịch vụ đã làm...') + '" />' +
+          '        <div id="emp-log-service-dropdown" class="staff-svc-dropdown hidden"></div>' +
+          '      </div>' +
+          '      <button type="button" id="emp-log-open-note-btn" class="btn btn-outline btn-sm staff-log-note-trigger' + (String(uiState.empPortalLogCustomerNoteDraft || '').trim() ? ' has-note' : '') + '" data-action="emp-log-open-customer-note-modal"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>' + (String(uiState.empPortalLogCustomerNoteDraft || '').trim() ? '📝 Ghi chú ✓' : '📝 Ghi chú') + '</button>' +
           '    </div>' +
           '  </div>' +
-          '  <div class="form-group mb-2">' +
-          '    <label class="form-label" for="emp-log-amount">Số tiền *</label>' +
-          '    <div class="staff-log-inline-row">' +
-          '      <input id="emp-log-amount" class="input staff-int-money-4" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="0" />' +
+          '  <div class="form-group mb-1">' +
+          '    <div class="staff-log-amount-row">' +
+          '      <input id="emp-log-amount" class="input staff-int-money-4 staff-log-amount-5" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="5" placeholder="Số tiền" />' +
           '      <div class="staff-log-pay-toggle">' +
-          '        <button type="button" class="btn btn-sm staff-log-pay-btn ' + (payMethod === 'cash' ? 'btn-primary' : 'btn-outline') + '" data-action="emp-log-set-pay-method" data-pay-method="cash">' + (payMethod === 'cash' ? '✓ TM' : 'TM') + '</button>' +
-          '        <button type="button" class="btn btn-sm staff-log-pay-btn ' + (payMethod === 'card' ? 'btn-primary' : 'btn-outline') + '" data-action="emp-log-set-pay-method" data-pay-method="card">' + (payMethod === 'card' ? '✓ Thẻ' : 'Thẻ') + '</button>' +
+          '        <button type="button" class="btn btn-sm btn-outline staff-log-pay-btn ' + (payMethod === 'cash' ? 'is-pay-selected' : '') + '" data-action="emp-log-set-pay-method" data-pay-method="cash"><span>TM</span>' + (payMethod === 'cash' ? '<span class="pay-blue-tick">✓</span>' : '') + '</button>' +
+          '        <button type="button" class="btn btn-sm btn-outline staff-log-pay-btn ' + (payMethod === 'card' ? 'is-pay-selected' : '') + '" data-action="emp-log-set-pay-method" data-pay-method="card"><span>Thẻ</span>' + (payMethod === 'card' ? '<span class="pay-blue-tick">✓</span>' : '') + '</button>' +
           '      </div>' +
           '    </div>' +
           '  </div>' +
-          '  <div class="form-group mb-2">' +
-          '    <label class="form-label" for="emp-log-customer-type">Khách hàng *</label>' +
-          '    <div class="staff-log-customer-row">' +
-          '      <select id="emp-log-customer-type" class="input">' +
+          '  <div class="form-group mb-1">' +
+          '    <div class="staff-log-cust-tip-row">' +
+          '      <div class="staff-log-cust-col">' +
+          '        <label class="form-label" for="emp-log-customer-type">Khách hàng *</label>' +
+          '        <select id="emp-log-customer-type" class="input">' +
           buildCustomerTypeOptionsHTML(getDefaultCustomerTypeName()) +
-          '      </select>' +
-          '      <span id="emp-log-customer-err" class="staff-log-inline-err hidden">Vui lòng chọn khách hàng!</span>' +
-          '    </div>' +
-          '  </div>' +
-          '  <div class="form-group mb-2">' +
-          '    <label class="form-label" for="emp-log-tip">Tiền tip</label>' +
-          '    <div class="staff-log-inline-row">' +
-          '      <input id="emp-log-tip" class="input staff-int-money-4" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="0" />' +
-          '      <div class="staff-log-pay-toggle">' +
-          '        <button type="button" class="btn btn-sm staff-log-pay-btn ' + (tipPayMethod === 'cash' ? 'btn-primary' : 'btn-outline') + '" data-action="emp-log-set-tip-pay-method" data-tip-pay-method="cash">' + (tipPayMethod === 'cash' ? '✓ TM' : 'TM') + '</button>' +
-          '        <button type="button" class="btn btn-sm staff-log-pay-btn ' + (tipPayMethod === 'card' ? 'btn-primary' : 'btn-outline') + '" data-action="emp-log-set-tip-pay-method" data-tip-pay-method="card">' + (tipPayMethod === 'card' ? '✓ Thẻ' : 'Thẻ') + '</button>' +
+          '        </select>' +
+          '      </div>' +
+          '      <div class="staff-log-tip-col">' +
+          '        <label class="form-label" for="emp-log-tip">Tiền tip</label>' +
+          '        <input id="emp-log-tip" class="input staff-int-money-4" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="0" />' +
+          '      </div>' +
+          '      <button type="button" class="btn btn-sm staff-log-confirm-dark-btn" data-action="emp-log-add-item" aria-label="Xác nhận" title="Xác nhận"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>' + (uiState.empPortalLogSaving ? '⏳ Lưu...' : '✓ Xác nhận') + '</button>' +
+          '      <div class="staff-log-tip-toggle">' +
+          '        <button type="button" class="btn btn-sm btn-outline staff-log-pay-btn ' + (tipPayMethod === 'cash' ? 'is-pay-selected' : '') + '" data-action="emp-log-set-tip-pay-method" data-tip-pay-method="cash"><span>TM</span>' + (tipPayMethod === 'cash' ? '<span class="pay-blue-tick">✓</span>' : '') + '</button>' +
+          '        <button type="button" class="btn btn-sm btn-outline staff-log-pay-btn ' + (tipPayMethod === 'card' ? 'is-pay-selected' : '') + '" data-action="emp-log-set-tip-pay-method" data-tip-pay-method="card"><span>Thẻ</span>' + (tipPayMethod === 'card' ? '<span class="pay-blue-tick">✓</span>' : '') + '</button>' +
           '      </div>' +
           '    </div>' +
-          '  </div>' +
-          '  <div class="form-group mb-2">' +
-          '    <div class="staff-log-inline-row">' +
-          '      <input id="emp-log-customer-note" class="input" type="text" placeholder="Ghi chú khách hàng" value="' + utils.escapeHTML(uiState.empPortalLogCustomerNoteDraft || '') + '" />' +
-          '      <button type="button" class="btn btn-outline btn-sm" style="white-space:nowrap" data-action="emp-log-save-customer-note"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>Lưu ghi chú</button>' +
-          '    </div>' +
-          '  </div>' +
-          '  <div style="display:flex;justify-content:flex-end;margin-top:10px">' +
-          '    <button type="button" class="btn btn-primary btn-sm" data-action="emp-log-add-item" aria-label="Xác nhận" title="Xác nhận"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>' + (uiState.empPortalLogSaving ? '⏳ Đang lưu...' : '✓ Xác nhận') + '</button>' +
+          '    <span id="emp-log-customer-err" class="staff-log-inline-err hidden">Vui lòng chọn khách hàng!</span>' +
           '  </div>' +
           '</div>'
         : '') +
@@ -23173,35 +23736,72 @@
       (historyOpen ? renderStaffLogHistoryCalendarHTML(emp.id, todayISO) : '') +
       '</div>' +
 
+      (function () {
+        const svcCountMap = {};
+        const notedItems = [];
+        items.forEach(function (it) {
+          if (!it) return;
+          const sName = String(it.service || '').trim();
+          if (sName) svcCountMap[sName] = (svcCountMap[sName] || 0) + 1;
+          if (String(it.customerNote || '').trim()) notedItems.push(it);
+        });
+        const svcSorted = Object.keys(svcCountMap)
+          .map(function (k) { return { name: k, count: svcCountMap[k] }; })
+          .sort(function (a, b) { return b.count - a.count || a.name.localeCompare(b.name); });
+        const topSvc = svcSorted.length ? svcSorted[0] : null;
+        const grandTotal = totals.totalRevenue + totals.totalTip;
+        const hasNotes = notedItems.length > 0;
+        const detailLineHTML =
+          '<span class="money-color-total">' + utils.formatPLN(grandTotal, true) + '</span>' +
+          ' / <span class="money-color-cashcard">' + utils.formatPLN(totals.totalCash, true) + '</span>' +
+          ' / <span class="money-color-cashcard">' + utils.formatPLN(totals.totalCard, true) + '</span>' +
+          ' / <span class="money-color-tip">' + utils.formatPLN(totals.totalTip, true) + '</span>';
+        return (
+          '<div class="card mb-3">' +
+          '  <div class="card-header"><h3 class="card-title">📊 Tổng kết ngày ' + utils.formatDateVN(dateISO) + '</h3></div>' +
+          '  <div class="staff-log-summary-top-row' + (hasNotes ? ' has-notes' : '') + '">' +
+          '    <div class="staff-log-summary-details-box">' +
+          '      <div class="small text-muted">Chi tiết tiền <span style="font-size:11px;">(Tổng / TM / Thẻ / Tip)</span></div>' +
+          '      <div class="staff-log-details-line money">' + detailLineHTML + '</div>' +
+          '    </div>' +
+          (hasNotes
+            ? '    <button type="button" class="staff-log-summary-box staff-log-notes-summary-btn" data-action="emp-log-open-day-customer-notes-modal">' +
+              '      <div class="small text-muted">Ghi chú</div>' +
+              '      <div class="fw-bold text-primary">' + notedItems.length + ' ghi chú</div>' +
+              '    </button>'
+            : '') +
+          '  </div>' +
+          '  <div class="staff-log-summary-2col">' +
+          '    <div class="staff-log-summary-box">' +
+          '      <div class="small text-muted">Khách hàng</div>' +
+          '      <div class="fw-bold money">' + items.length + '</div>' +
+          '    </div>' +
+          '    <button type="button" class="staff-log-summary-box staff-log-hot-svc-btn" data-action="emp-log-open-hot-services-modal">' +
+          '      <div class="small text-muted">Dịch vụ hot</div>' +
+          '      <div class="fw-bold" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' +
+          (topSvc ? utils.escapeHTML(topSvc.name) + ' (' + topSvc.count + ')' : '—') +
+          '      </div>' +
+          '    </button>' +
+          '  </div>' +
+          '</div>'
+        );
+      })() +
+
       '<div class="card mb-3">' +
-      '  <div class="card-header"><h3 class="card-title">📊 Tổng kết ngày ' + utils.formatDateVN(dateISO) + '</h3></div>' +
-      '  <div class="staff-log-summary-grid">' +
-      '    <div class="staff-log-summary-box"><div class="small text-muted">Tổng TM</div><div class="fw-bold money">' + utils.formatPLN(totals.totalCash, true) + '</div></div>' +
-      '    <div class="staff-log-summary-box"><div class="small text-muted">Tổng Thẻ</div><div class="fw-bold money">' + utils.formatPLN(totals.totalCard, true) + '</div></div>' +
-      '    <div class="staff-log-summary-box"><div class="small text-muted">Tổng TM + Thẻ</div><div class="fw-bold money staff-log-amt-current">' + utils.formatPLN(totals.totalRevenue, true) + '</div></div>' +
-      '    <div class="staff-log-summary-box"><div class="small text-muted">Tổng Tip</div><div class="fw-bold money text-success">' + utils.formatPLN(totals.totalTip, true) + '</div></div>' +
+      '  <div class="summary-line mb-2">' +
+      '    <h3 class="card-title">💸 Ứng lương' + (rec.advanceTime ? ' <span class="small text-muted" style="font-weight:400;">(' + utils.escapeHTML(rec.advanceTime) + ')</span>' : '') + '</h3>' +
+      '    <strong class="money text-warning">' + utils.formatPLN(totals.advanceAmount, true) + '</strong>' +
       '  </div>' +
-      '</div>' +
-
-      '<div class="card mb-3">' +
-      '  <div class="card-header" style="margin-bottom:8px"><h3 class="card-title">💸 Ứng tiền</h3></div>' +
-      '  <div class="summary-line mb-2"><span>Đã ứng ngày ' + utils.formatDateVN(dateISO) + (rec.advanceTime ? ' (' + utils.escapeHTML(rec.advanceTime) + ')' : '') + '</span><strong class="money text-warning">' + utils.formatPLN(totals.advanceAmount, true) + '</strong></div>' +
       (canSaveToday
-        ? '<div class="staff-log-advance-row">' +
-          '  <input id="emp-log-advance-input" class="input staff-int-money-4" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="Nhập số tiền ứng (tối đa 4 số)" value="' + (totals.advanceAmount > 0 ? String(Math.trunc(totals.advanceAmount)).slice(0, 4) : '') + '" />' +
-          '  <button type="button" class="btn btn-primary btn-sm" data-action="emp-log-confirm-advance"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>✓ Xác nhận</button>' +
+        ? '<div class="staff-log-bottom-bar">' +
+          '  <input id="emp-log-advance-input" class="input staff-int-money-4 staff-log-advance-4" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="" value="' + (totals.advanceAmount > 0 ? String(Math.trunc(totals.advanceAmount)).slice(0, 4) : '') + '" />' +
+          '  <button type="button" class="hidden" data-action="emp-log-confirm-advance" aria-hidden="true"></button>' +
+          '  <input id="emp-log-day-note-inline" class="input" type="text" style="flex:1 1 0;min-width:0;" placeholder="Ghi chú ngày hôm nay" data-saved-note="' + utils.escapeHTML(rec.note || '') + '" value="' + utils.escapeHTML(rec.note || '') + '" onfocus="this.dataset.ph=this.placeholder;this.placeholder=\'\'" onblur="if(!this.value)this.placeholder=this.dataset.ph||\'Ghi chú ngày hôm nay\'" />' +
+          '  <button type="button" class="btn btn-outline btn-sm" style="white-space:nowrap;flex-shrink:0;padding:6px 10px;" data-action="emp-log-save-day-note-inline"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>💾 Lưu</button>' +
           '</div>'
-        : '') +
-      '</div>' +
-
-      '<div class="card mb-3">' +
-      '  <div class="card-header" style="margin-bottom:8px"><h3 class="card-title">📝 Ghi chú</h3></div>' +
-      '  <textarea id="emp-log-note-input" class="input" rows="2" placeholder="Nhập ghi chú ngày hôm nay..." data-saved-note="' + utils.escapeHTML(rec.note || '') + '"' + (!canSaveToday ? ' disabled' : '') + '>' + utils.escapeHTML(rec.note || '') + '</textarea>' +
-      (canSaveToday
-        ? '<div id="emp-log-note-actions" class="mt-2 hidden" style="display:flex;justify-content:flex-end">' +
-          '  <button type="button" class="btn btn-primary btn-sm" data-action="emp-log-save-note"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>💾 Lưu</button>' +
-          '</div>'
-        : '') +
+        : (String(rec.note || '').trim()
+            ? '<div class="small text-muted mt-1">📝 Ghi chú: ' + utils.escapeHTML(rec.note) + '</div>'
+            : '')) +
       '</div>' +
 
       (canSaveToday
@@ -25351,21 +25951,26 @@
         { key: '0', label: 'Chủ nhật' }
       ];
       const dateOvrKeys = Object.keys(dateOvrMap).sort().reverse();
+      const allAttWarnMap = getAttendanceDayWarningsMap(allLogs, '');
       const renderAttLogRowHTML = function (log, showDate) {
         const ev = evaluateAttendanceLog(log, stSettings);
+        const wKey = String(log.employeeId || '') + '|' + String(log.dateISO || '');
+        const wText = showDate ? (allAttWarnMap[wKey] || '') : '';
         return (
           '<div class="admin-owner-row admin-owner-row-compact">' +
           '  <div class="admin-owner-info-line">' +
+          (wText ? renderYellowWarningTriangleSVG(wText) : '') +
           '    <span class="fw-600">' + utils.escapeHTML(log.employeeName || 'Nhân viên') + '</span>' +
           '    <span class="badge ' + (log.type === 'out' ? 'badge-warning' : 'badge-success') + '">' + (log.type === 'out' ? 'Ra về' : 'Đi làm') + '</span>' +
           '    <span class="fw-600" style="color:' + ev.color + ';">' + ev.icon + ' ' + utils.escapeHTML(ev.label) + '</span>' +
+          (wText ? '    <span class="small fw-600" style="color:#b45309;">(' + utils.escapeHTML(wText) + ')</span>' : '') +
           '  </div>' +
           '  <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">' +
           '    <span class="small fw-600" style="color:' + ev.color + ';">' +
           (showDate && log.dateText ? utils.escapeHTML(log.dateText) + ' · ' : '') +
           utils.escapeHTML(log.timeText || '') +
           '    </span>' +
-          (!showDate && !isAttReadOnly && (!isStaffManagerMode() || String(log.employeeId || '') === String(uiState.employeePortalEmpId || ''))
+          (!showDate && !isAttReadOnly && Boolean(supaAuthAttTab && supaAuthAttTab.isAdmin)
             ? '    <button type="button" class="btn btn-xs btn-outline" style="color:#b91c1c;border-color:#fca5a5;" data-action="owner-cancel-today-attendance" data-emp-id="' + utils.escapeHTML(log.employeeId || '') + '" data-emp-name="' + utils.escapeHTML(log.employeeName || 'Nhân viên') + '" data-date-iso="' + utils.escapeHTML(log.dateISO || todayISO) + '">Hủy chấm công</button>'
             : '') +
           '  </div>' +
@@ -25549,7 +26154,7 @@
         '  <div>' +
         '    <h2 class="page-title">' + renderAppIcon('attendance') + ' Chấm công QR — Quầy lễ tân</h2>' +
         '  </div>' +
-        '  <button type="button" class="btn btn-primary btn-sm" data-action="kiosk-open-setup"' + attDisAttr + '>🖥️ Chuyển sang máy chấm công</button>' +
+        '  <button type="button" class="btn btn-primary btn-sm" data-action="kiosk-open-setup"' + ((inspectAttFlags && inspectAttFlags.isSuperAdminViewingSalon) ? ' disabled aria-disabled="true" title="Không khả dụng khi đang xem salon khác"' : attDisAttr) + '>🖥️ Chuyển sang máy chấm công</button>' +
         '</div>' +
         '<div class="grid grid-2">' +
         '  <div class="card">' +
@@ -25704,11 +26309,32 @@
         '    <h3 class="card-title">🕒 Lịch sử chấm công</h3>' +
         '    <button type="button" class="btn btn-outline btn-sm"' + attLockWrapStyle + ' data-action="attendance-refresh-logs"' + ((uiState.ownerAttLoading || isAttReadOnly) ? ' disabled aria-disabled="true"' : '') + '>🔄 Tải lại</button>' +
         '  </div>' +
-        (historyLogs.length
-          ? '<div class="admin-owner-list">' +
-            historyLogs.map(function (log) { return renderAttLogRowHTML(log, true); }).join('') +
+        (function () {
+          const mergedOwnerHist = buildMergedAttendanceHistoryRows(historyLogs, allAttWarnMap, '');
+          if (!mergedOwnerHist.length) {
+            return '<div class="small text-muted">Chưa có lịch sử chấm công nào.</div>';
+          }
+          return (
+            '<div class="admin-owner-list">' +
+            mergedOwnerHist.map(function (item) {
+              if (item.isMissingInSynthetic) {
+                return (
+                  '<div class="admin-owner-row admin-owner-row-compact">' +
+                  '  <div class="admin-owner-info-line">' +
+                  '    ' + renderYellowWarningTriangleSVG(item.warningText) +
+                  '    <span class="fw-600">' + utils.escapeHTML(item.employeeName || 'Nhân viên') + '</span>' +
+                  '    <span class="badge badge-warning">Thiếu chấm công vào</span>' +
+                  '    <span class="small fw-600" style="color:#b45309;">(' + utils.escapeHTML(item.warningText) + ')</span>' +
+                  '  </div>' +
+                  '  <span class="small fw-600 text-muted">' + utils.escapeHTML(utils.formatDateVN(item.dateISO)) + '</span>' +
+                  '</div>'
+                );
+              }
+              return renderAttLogRowHTML(item.log, true);
+            }).join('') +
             '</div>'
-          : '<div class="small text-muted">Chưa có lịch sử chấm công nào.</div>') +
+          );
+        })() +
         '</div>';
 
       const canvas = document.getElementById('attendance-qr-canvas');
@@ -25761,18 +26387,23 @@
       const supaAuth = App.supabaseSync ? App.supabaseSync.authState : null;
       const isViewing = Boolean(supaAuth && supaAuth.isAdmin && supaAuth.inspectingOwner && supaAuth.inspectingOwner.ownerId);
       const isUnlocked = Boolean(isViewing && supaAuth.inspectingOwner.unlocked === true && supaAuth.inspectingOwner.readOnly === false);
+      const inspectMode = isViewing ? String(supaAuth.inspectingOwner.inspectMode || (isUnlocked ? 'advanced' : 'quick')) : '';
       return {
         isSuperAdminViewingSalon: isViewing,
         viewingSalonId: isViewing ? String(supaAuth.inspectingOwner.salonId || supaAuth.activeSalonId || '') : '',
         isEditingUnlocked: isUnlocked,
-        isLockedReadOnly: Boolean(isViewing && !isUnlocked)
+        isLockedReadOnly: Boolean(isViewing && !isUnlocked),
+        inspectMode: inspectMode,
+        isAdvancedInspect: Boolean(isViewing && inspectMode === 'advanced' && isUnlocked)
       };
     } catch (e) {
       return {
         isSuperAdminViewingSalon: false,
         viewingSalonId: '',
         isEditingUnlocked: false,
-        isLockedReadOnly: false
+        isLockedReadOnly: false,
+        inspectMode: '',
+        isAdvancedInspect: false
       };
     }
   }
@@ -25854,6 +26485,70 @@
           }
         }
       });
+
+      const safeViewSelects = {
+        'past-period-select': true,
+        'past-period-start': true,
+        'past-period-end': true,
+        'search-emp-select': true,
+        'payslip-emp-filter': true,
+        'compare-emp-select': true
+      };
+      document.querySelectorAll(
+        '#view-overview input, #view-overview textarea, #view-overview select, ' +
+        '#view-daily input, #view-daily textarea, #view-daily select, ' +
+        '#view-salon input, #view-salon textarea, #view-salon select, ' +
+        '#view-employees input, #view-employees textarea, #view-employees select, ' +
+        '#view-payroll input, #view-payroll textarea, #view-payroll select, ' +
+        '#view-settings input, #view-settings textarea, #view-settings select, ' +
+        '#view-attendance input, #view-attendance textarea, #view-attendance select'
+      ).forEach(function (el) {
+        if (!el || (el.id && safeViewSelects[el.id])) return;
+        if (el.tagName === 'SELECT' && !el.closest('#view-attendance, #salon-attendance-body, #view-settings') && !el.hasAttribute('data-field')) {
+          return;
+        }
+        el.disabled = true;
+        if ('readOnly' in el) {
+          try { el.readOnly = true; } catch (e) { /* ignore */ }
+        }
+        el.setAttribute('aria-disabled', 'true');
+        el.classList.add('is-inspect-locked-ctrl');
+      });
+
+      const safeActionsSet = {
+        'attendance-toggle-hours-panel': true,
+        'open-salon-settings-modal': true,
+        'open-emp-period-attendance-modal': true,
+        'open-emp-bad-stars-history-modal': true,
+        'open-emp-penalty-history-modal': true,
+        'toggle-payslip-expand': true,
+        'payslip-pdf': true,
+        'payslip-png': true,
+        'view-archive-payslip': true,
+        'view-past-periods': true,
+        'view-snapshot-payslip': true,
+        'open-past-payslip': true,
+        'set-overview-detail-metric': true,
+        'reset-emp-view-period': true,
+        'reset-all-view-periods': true,
+        'reset-payslip-custom-period': true,
+        'admin-exit-inspect-to-super-admin': true
+      };
+      document.querySelectorAll('[data-action]').forEach(function (btn) {
+        if (!btn) return;
+        const act = btn.getAttribute('data-action') || '';
+        if (!act || safeActionsSet[act] || /^toggle-.*(expand|detail|accordion|history|list|open|more|collapse)/i.test(act) || /^view-/i.test(act)) {
+          return;
+        }
+        if (
+          act === 'kiosk-open-setup' ||
+          /(save|add|create|delete|remove|lock|unlock|pay|forgive|collect|undo|reset|restore|rename|move|swap|open-salon|close-salon|provision|edit|set-|apply-|clear-|snooze|backup|confirm|submit|grant|revoke|rotate|cancel-today)/i.test(act)
+        ) {
+          btn.disabled = true;
+          btn.setAttribute('aria-disabled', 'true');
+          btn.classList.add('is-inspect-locked-ctrl');
+        }
+      });
     } catch (e) { /* ignore */ }
   }
 
@@ -25867,6 +26562,32 @@
   }
 
   function bindGlobalEvents() {
+    // Lock mobile pinch-zoom and double-tap zoom (including iOS Safari)
+    if (!window.__mobileZoomLocked) {
+      window.__mobileZoomLocked = true;
+      ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (evtName) {
+        document.addEventListener(evtName, function (e) {
+          e.preventDefault();
+        }, { passive: false });
+      });
+      document.addEventListener('touchstart', function (e) {
+        if (e.touches && e.touches.length > 1) {
+          e.preventDefault();
+        }
+      }, { passive: false });
+      let lastTouchEndAt = 0;
+      document.addEventListener('touchend', function (e) {
+        const nowTs = Date.now();
+        if (nowTs - lastTouchEndAt <= 300) {
+          const tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '';
+          if (tag !== 'input' && tag !== 'textarea' && tag !== 'select') {
+            e.preventDefault();
+          }
+        }
+        lastTouchEndAt = nowTs;
+      }, { passive: false });
+    }
+
     document.getElementById('modal-close-x').addEventListener('click', closeModal);
     document.getElementById('modal-overlay').addEventListener('click', function (e) {
       if (e.target.id === 'modal-overlay') closeModal();
@@ -27250,6 +27971,9 @@
           captureEmpCfgDraft(emp.id);
           uiState.employeesConfigSelectedId = emp.id;
           uiState.activeTab = 'employees';
+          const prevCode = emp.loginCode || '';
+          const prevAccessCode = emp.accessCode || '';
+          const prevEmail = emp.email || '';
           const codeInp = document.getElementById('emp-cfg-access-code');
           let newCode = codeInp ? codeInp.value.replace(/\s+/g, '').toUpperCase() : '';
           if (!/^[A-Z]{10}$/.test(newCode)) {
@@ -27257,14 +27981,13 @@
               ? await App.supabaseSync.generateUniqueStaffCode10()
               : App.supabaseSync.generate10DigitCode();
           }
-          emp.loginCode = newCode;
-          emp.accessCode = newCode;
-          if (!emp.email || /@staff\.local$/i.test(emp.email)) {
-            emp.email = newCode + '@staff.local';
-          }
-          if (codeInp) codeInp.value = newCode;
 
           if (App.supabaseSync && App.supabaseSync.authState && App.supabaseSync.authState.mode === 'owner') {
+            emp.loginCode = newCode;
+            emp.accessCode = newCode;
+            if (!emp.email || /@staff\.local$/i.test(emp.email)) {
+              emp.email = newCode.toLowerCase() + '@staff.local';
+            }
             actEl.disabled = true;
             App.supabaseSync.provisionStaffAccess(emp, { loginCode: newCode }).then(function (res) {
               actEl.disabled = false;
@@ -27274,19 +27997,29 @@
                 emp.codeVersion = res.codeVersion;
                 if (res.email) emp.email = res.email;
                 if (res.loginCode) emp.loginCode = res.loginCode;
+                if (codeInp) codeInp.value = emp.loginCode || newCode;
                 uiState.empCfgAccessOpen = false;
                 storage.saveStateRaw(state);
                 utils.showToast('Đã cấp mã 10 số (' + newCode + ') cho ' + (emp.name || '') + '!', 'success');
                 renderEmployees();
                 openEmployeeAccessShareModal({ loginCode: newCode, code: newCode, empName: emp.name || '' });
               } else {
+                emp.loginCode = prevCode;
+                emp.accessCode = prevAccessCode;
+                emp.email = prevEmail;
+                if (codeInp) codeInp.value = prevCode;
                 const errMsg = String((res && res.error) || '');
-                storage.saveStateRaw(state);
-                utils.showToast(errMsg || 'Đã lưu local, nhưng chưa đồng bộ được tài khoản.', 'warning');
+                utils.showToast(errMsg || 'Không thể cấp mã đăng nhập lên máy chủ.', 'error', 6000);
                 renderEmployees();
               }
             });
           } else {
+            emp.loginCode = newCode;
+            emp.accessCode = newCode;
+            if (!emp.email || /@staff\.local$/i.test(emp.email)) {
+              emp.email = newCode.toLowerCase() + '@staff.local';
+            }
+            if (codeInp) codeInp.value = newCode;
             emp.codeVersion = (Number(emp.codeVersion) || 0) + 1;
             uiState.empCfgAccessOpen = false;
             storage.saveStateRaw(state);
@@ -27383,6 +28116,9 @@
           }).then(async function (ans) {
             if (!ans || !ans.confirmed) return;
             actEl.disabled = true;
+            const prevCode = emp.loginCode || '';
+            const prevAccessCode = emp.accessCode || '';
+            const prevEmail = emp.email || '';
             const newCode = App.supabaseSync && typeof App.supabaseSync.generateUniqueStaffCode10 === 'function'
               ? await App.supabaseSync.generateUniqueStaffCode10()
               : App.supabaseSync.generate10DigitCode();
@@ -27401,7 +28137,10 @@
                 if (uiState.activeTab === 'settings') renderSettings();
                 openEmployeeAccessShareModal({ email: emp.email, loginCode: newCode, code: newCode, empName: emp.name || '' });
               } else {
-                utils.showToast((res && res.error) || 'Không thể cấp lại mã đăng nhập.', 'error');
+                emp.loginCode = prevCode;
+                emp.accessCode = prevAccessCode;
+                emp.email = prevEmail;
+                utils.showToast((res && res.error) || 'Không thể cấp lại mã đăng nhập.', 'error', 6000);
               }
             } else {
               actEl.disabled = false;
@@ -27704,6 +28443,10 @@
           return;
         }
         if (action === 'kiosk-open-setup') {
+          if (getSuperAdminInspectFlags().isSuperAdminViewingSalon) {
+            utils.showToast('Không được phép vào chế độ Máy chấm công khi đang xem salon khác.', 'warning');
+            return;
+          }
           if (isStaffManagerMode()) {
             if (!App.supabaseSync || typeof App.supabaseSync.getManagerKioskStatus !== 'function') {
               utils.showToast('Chức năng Kiosk chưa sẵn sàng.', 'error');
@@ -28195,6 +28938,8 @@
           return;
         }
         if (action === 'owner-cancel-today-attendance') {
+          const supaAuthCancel = App.supabaseSync ? App.supabaseSync.authState : null;
+          if (!supaAuthCancel || !supaAuthCancel.isAdmin) return;
           if (getSuperAdminInspectFlags().isLockedReadOnly) return;
           const empId = actEl.getAttribute('data-emp-id') || '';
           const empName = actEl.getAttribute('data-emp-name') || 'Nhân viên';
@@ -28607,6 +29352,235 @@
           });
           return;
         }
+        if (action === 'emp-log-save-day-note-inline') {
+          const emp = getEmployee(uiState.employeePortalEmpId);
+          if (!emp) return;
+          const dateISO = uiState.empPortalLogDate || utils.todayISO();
+          const noteEl = document.getElementById('emp-log-day-note-inline');
+          const noteText = noteEl ? String(noteEl.value || '').trim() : '';
+          const rec = getStaffDayRecord(emp.id, dateISO) || {
+            id: 'sde_' + emp.id + '_' + dateISO,
+            employeeId: emp.id,
+            date: dateISO,
+            items: [],
+            advanceAmount: 0,
+            advanceTime: '',
+            note: '',
+            isClosed: false,
+            closedAt: ''
+          };
+          if (rec.isClosed) {
+            utils.showToast('Sổ ngày này đã chốt, không thể chỉnh sửa ghi chú.', 'warning');
+            return;
+          }
+          const nextRec = Object.assign({}, rec, { note: noteText });
+          const ok = await saveStaffDayRecordAndSync(emp, dateISO, nextRec, 'Đã lưu ghi chú ngày hôm nay lên máy chủ!');
+          if (ok) renderEmployeePortal();
+          return;
+        }
+        if (action === 'emp-log-view-item-note') {
+          const emp = getEmployee(uiState.employeePortalEmpId);
+          if (!emp) return;
+          const dateISO = uiState.empPortalLogDate || utils.todayISO();
+          const rec = getStaffDayRecord(emp.id, dateISO);
+          const itemId = actEl.getAttribute('data-item-id') || '';
+          const it = rec && Array.isArray(rec.items)
+            ? rec.items.find(function (x) { return x && String(x.id || '') === String(itemId); })
+            : null;
+          if (!it) return;
+          const pmLabel = it.paymentMethod === 'card' ? 'Thẻ' : 'TM';
+          openModal({
+            title: '📝 Chi tiết ghi chú phiếu dịch vụ',
+            bodyHTML:
+              '<div class="payslip-summary-box mb-0">' +
+              '  <div class="summary-line"><span>Dịch vụ:</span><strong>' + utils.escapeHTML(it.service || 'Dịch vụ') + '</strong></div>' +
+              '  <div class="summary-line"><span>Khách hàng:</span><strong>' + utils.escapeHTML(it.customerType || '—') + '</strong></div>' +
+              '  <div class="summary-line"><span>Số tiền:</span><strong class="money text-primary">' + utils.formatPLN(it.amount || 0, true) + ' (' + pmLabel + ')</strong></div>' +
+              '  <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);">' +
+              '    <div class="small text-muted mb-1">Nội dung ghi chú:</div>' +
+              '    <div class="fw-600" style="white-space:pre-wrap;word-break:break-word;">' + utils.escapeHTML(String(it.customerNote || '').trim() || '—') + '</div>' +
+              '  </div>' +
+              '</div>',
+            buttons: [{ label: 'Đóng', className: 'btn-primary' }]
+          });
+          return;
+        }
+        if (action === 'emp-log-open-day-customer-notes-modal') {
+          const emp = getEmployee(uiState.employeePortalEmpId);
+          if (!emp) return;
+          const dateISO = uiState.empPortalLogDate || utils.todayISO();
+          const rec = getStaffDayRecord(emp.id, dateISO);
+          const notedItems = (rec && Array.isArray(rec.items) ? rec.items : []).filter(function (it) {
+            return it && String(it.customerNote || '').trim() !== '';
+          });
+          openModal({
+            title: '📝 Ghi chú dịch vụ ngày ' + utils.formatDateVN(dateISO),
+            bodyHTML: notedItems.length
+              ? '<div class="admin-owner-list">' +
+                notedItems.map(function (it, idx) {
+                  return (
+                    '<div class="admin-owner-row admin-owner-row-compact">' +
+                    '  <div class="admin-owner-info-line" style="min-width:0;flex:1;">' +
+                    '    <span class="fw-600">' + (idx + 1) + '. ' + utils.escapeHTML(it.service || 'Dịch vụ') + '</span>' +
+                    '    <span class="small text-muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + utils.escapeHTML(String(it.customerNote || '').trim()) + '</span>' +
+                    '  </div>' +
+                    '  <button type="button" class="btn btn-xs btn-outline" data-action="emp-log-view-item-note" data-item-id="' + utils.escapeHTML(it.id || '') + '">👁️ Xem</button>' +
+                    '</div>'
+                  );
+                }).join('') +
+                '</div>'
+              : '<p class="text-muted mb-0">Chưa có ghi chú nào trong ngày.</p>',
+            buttons: [{ label: 'Đóng', className: 'btn-primary' }]
+          });
+          return;
+        }
+        if (action === 'emp-log-open-hot-services-modal') {
+          const emp = getEmployee(uiState.employeePortalEmpId);
+          if (!emp) return;
+          const dateISO = uiState.empPortalLogDate || utils.todayISO();
+          const rec = getStaffDayRecord(emp.id, dateISO);
+          const items = rec && Array.isArray(rec.items) ? rec.items : [];
+          const countMap = {};
+          items.forEach(function (it) {
+            const sName = String((it && it.service) || '').trim();
+            if (!sName) return;
+            countMap[sName] = (countMap[sName] || 0) + 1;
+          });
+          const sorted = Object.keys(countMap)
+            .map(function (k) { return { name: k, count: countMap[k] }; })
+            .sort(function (a, b) { return b.count - a.count || a.name.localeCompare(b.name); });
+          openModal({
+            title: '🔥 Dịch vụ đã làm ngày ' + utils.formatDateVN(dateISO),
+            bodyHTML: sorted.length
+              ? '<div class="admin-owner-list">' +
+                sorted.map(function (s, idx) {
+                  return (
+                    '<div class="admin-owner-row admin-owner-row-compact">' +
+                    '  <span class="fw-600">' + (idx + 1) + '. ' + utils.escapeHTML(s.name) + '</span>' +
+                    '  <span class="badge ' + (idx === 0 ? 'badge-success' : 'badge-neutral') + '">' + s.count + ' lần</span>' +
+                    '</div>'
+                  );
+                }).join('') +
+                '</div>'
+              : '<p class="text-muted mb-0">Chưa có dịch vụ nào trong ngày.</p>',
+            buttons: [{ label: 'Đóng', className: 'btn-primary' }]
+          });
+          return;
+        }
+        if (action === 'emp-log-open-day-note-modal') {
+          const emp = getEmployee(uiState.employeePortalEmpId);
+          if (!emp) return;
+          const todayISO = utils.todayISO();
+          const dateISO = uiState.empPortalLogDate || todayISO;
+          const rec = getStaffDayRecord(emp.id, dateISO) || {
+            id: 'sde_' + emp.id + '_' + dateISO,
+            employeeId: emp.id,
+            date: dateISO,
+            items: [],
+            advanceAmount: 0,
+            advanceTime: '',
+            note: '',
+            isClosed: false,
+            closedAt: ''
+          };
+          if (rec.isClosed) {
+            utils.showToast('Sổ ngày này đã chốt, không thể chỉnh sửa ghi chú.', 'warning');
+            return;
+          }
+          openModal({
+            title: '📝 Ghi chú ngày ' + utils.formatDateVN(dateISO),
+            bodyHTML:
+              '<div class="form-group mb-0">' +
+              '  <label class="form-label" for="emp-log-day-note-modal-input">Nội dung ghi chú</label>' +
+              '  <textarea id="emp-log-day-note-modal-input" class="input" rows="3" placeholder="Nhập ghi chú ngày hôm nay...">' + utils.escapeHTML(rec.note || '') + '</textarea>' +
+              '</div>',
+            buttons: [
+              { label: 'Hủy', className: 'btn-outline' },
+              {
+                label: '💾 Lưu',
+                className: 'btn-primary',
+                onClick: async function (close, bodyEl) {
+                  const ta = bodyEl.querySelector('#emp-log-day-note-modal-input');
+                  const noteText = ta ? String(ta.value || '').trim() : '';
+                  close();
+                  const nextRec = Object.assign({}, rec, { note: noteText });
+                  const ok = await saveStaffDayRecordAndSync(emp, dateISO, nextRec, 'Đã lưu ghi chú ngày hôm nay lên máy chủ!');
+                  if (ok) renderEmployeePortal();
+                }
+              }
+            ],
+            onMount: function (bodyEl) {
+              const ta = bodyEl.querySelector('#emp-log-day-note-modal-input');
+              if (ta) setTimeout(function () { ta.focus(); }, 40);
+            }
+          });
+          return;
+        }
+        if (action === 'emp-log-open-customer-note-modal') {
+          const emp = getEmployee(uiState.employeePortalEmpId);
+          if (!emp) return;
+          const todayISO = utils.todayISO();
+          const dateISO = uiState.empPortalLogDate || todayISO;
+          const unclosedPrevDay = getUnclosedPreviousStaffDay(emp, dateISO);
+          if (unclosedPrevDay) {
+            utils.showToast(
+              'Vui lòng chốt sổ ngày ' + utils.formatDateVN(unclosedPrevDay.date) + ' trước khi ghi sổ ngày ' + utils.formatDateVN(dateISO) + '.',
+              'warning',
+              5000
+            );
+            return;
+          }
+          openModal({
+            title: '📝 Ghi chú khách hàng',
+            bodyHTML:
+              '<div class="form-group mb-0">' +
+              '  <label class="form-label" for="emp-log-customer-note-modal-input">Nội dung ghi chú</label>' +
+              '  <textarea id="emp-log-customer-note-modal-input" class="input" rows="3" placeholder="Nhập ghi chú khách hàng...">' + utils.escapeHTML(uiState.empPortalLogCustomerNoteDraft || '') + '</textarea>' +
+              '</div>',
+            buttons: [
+              { label: 'Hủy', className: 'btn-outline' },
+              {
+                label: '💾 Lưu',
+                className: 'btn-primary',
+                onClick: async function (close, bodyEl) {
+                  const ta = bodyEl.querySelector('#emp-log-customer-note-modal-input');
+                  const custNoteVal = ta ? String(ta.value || '').trim() : '';
+                  uiState.empPortalLogCustomerNoteDraft = custNoteVal;
+                  close();
+                  const svcVal = ((document.getElementById('emp-log-service') || {}).value || '').trim();
+                  const amtVal = ((document.getElementById('emp-log-amount') || {}).value || '').trim();
+                  const rec = getStaffDayRecord(emp.id, dateISO);
+                  if (!svcVal && !amtVal && rec && !rec.isClosed && Array.isArray(rec.items) && rec.items.length > 0) {
+                    const lastIdx = rec.items.length - 1;
+                    const nextItems = rec.items.map(function (it, idx) {
+                      if (idx !== lastIdx || !it) return it;
+                      return Object.assign({}, it, { customerNote: custNoteVal });
+                    });
+                    const nextRec = Object.assign({}, rec, { items: nextItems });
+                    const okNote = await saveStaffDayRecordAndSync(emp, dateISO, nextRec, 'Đã lưu ghi chú khách hàng!');
+                    if (okNote) {
+                      uiState.empPortalLogCustomerNoteDraft = '';
+                      renderEmployeePortal();
+                    }
+                    return;
+                  }
+                  const noteBtn = document.getElementById('emp-log-open-note-btn');
+                  if (noteBtn) {
+                    const hasNote = Boolean(custNoteVal);
+                    noteBtn.classList.toggle('has-note', hasNote);
+                    noteBtn.textContent = hasNote ? '📝 Ghi chú ✓' : '📝 Ghi chú';
+                  }
+                  utils.showToast('Đã lưu ghi chú khách hàng!', 'success');
+                }
+              }
+            ],
+            onMount: function (bodyEl) {
+              const ta = bodyEl.querySelector('#emp-log-customer-note-modal-input');
+              if (ta) setTimeout(function () { ta.focus(); }, 40);
+            }
+          });
+          return;
+        }
         if (action === 'emp-log-save-customer-note') {
           const emp = getEmployee(uiState.employeePortalEmpId);
           if (!emp) return;
@@ -28727,10 +29701,10 @@
           const amtRaw = amtInp ? String(amtInp.value || '').trim() : '';
           const tipRaw = tipInp ? String(tipInp.value || '').trim() : '';
           if (/[.,]/.test(amtRaw) || /[.,]/.test(tipRaw)) {
-            utils.showToast('Chỉ được nhập số nguyên tối đa 4 chữ số (không nhập dấu chấm hoặc phẩy).', 'warning');
+            utils.showToast('Chỉ được nhập số nguyên (không nhập dấu chấm hoặc phẩy).', 'warning');
             return;
           }
-          const amtDigits = amtRaw.replace(/\D/g, '').slice(0, 4);
+          const amtDigits = amtRaw.replace(/\D/g, '').slice(0, 5);
           const tipDigits = tipRaw.replace(/\D/g, '').slice(0, 4);
           const amt = amtDigits === '' ? NaN : parseInt(amtDigits, 10);
           const customerType = custSel ? String(custSel.value || '').trim() : '';
@@ -28746,15 +29720,7 @@
             if (amtInp) amtInp.focus();
             return;
           }
-          const payMethodVal = uiState.empPortalLogPayMethod === 'card'
-            ? 'card'
-            : uiState.empPortalLogPayMethod === 'cash'
-            ? 'cash'
-            : '';
-          if (!payMethodVal) {
-            utils.showToast('Vui lòng chọn phương thức thanh toán cho dịch vụ (TM hoặc Thẻ).', 'warning');
-            return;
-          }
+          const payMethodVal = uiState.empPortalLogPayMethod === 'cash' ? 'cash' : 'card';
           if (!customerType) {
             if (custErr) custErr.classList.remove('hidden');
             if (custSel) custSel.focus();
@@ -28766,15 +29732,7 @@
             if (tipInp) tipInp.focus();
             return;
           }
-          const tipPayMethodVal = uiState.empPortalLogTipPayMethod === 'card'
-            ? 'card'
-            : uiState.empPortalLogTipPayMethod === 'cash'
-            ? 'cash'
-            : '';
-          if (tipVal > 0 && !tipPayMethodVal) {
-            utils.showToast('Vui lòng chọn phương thức thanh toán cho tiền Tip (TM hoặc Thẻ).', 'warning');
-            return;
-          }
+          const tipPayMethodVal = uiState.empPortalLogTipPayMethod === 'cash' ? 'cash' : 'card';
           const prevRec = getStaffDayRecord(emp.id, dateISO) || {
             id: 'sde_' + emp.id + '_' + dateISO,
             employeeId: emp.id,
@@ -28790,6 +29748,33 @@
             utils.showToast('Sổ ngày này đã chốt, không thể thêm mới.', 'warning');
             return;
           }
+
+          const supaAuthStaffCheck = App.supabaseSync ? App.supabaseSync.authState : null;
+          const isStaffAccountMode = Boolean(supaAuthStaffCheck && supaAuthStaffCheck.mode === 'staff');
+          if (
+            isStaffAccountMode &&
+            dateISO === todayISO &&
+            !hasEmployeeCheckedInOnDate(emp.id, dateISO)
+          ) {
+            openModal({
+              title: '⏱️ Yêu cầu chấm công vào',
+              bodyHTML: '<p class="mb-0">Bạn chưa chấm công vào hôm nay. Vui lòng chấm công vào trước khi xác nhận ghi sổ.</p>',
+              buttons: [
+                {
+                  label: '📷 Chấm công ngay',
+                  className: 'btn-primary',
+                  onClick: function (close) {
+                    close();
+                    uiState.empPortalTab = 'attendance';
+                    saveStaffPortalTab('attendance', supaAuthStaffCheck, emp.id);
+                    renderEmployeePortal();
+                  }
+                }
+              ]
+            });
+            return;
+          }
+
           const nextRec = Object.assign({}, prevRec, {
             items: (prevRec.items || []).concat([
               {
@@ -29331,6 +30316,63 @@
           if (nextCustNoteEl && prevCustNote) nextCustNoteEl.value = prevCustNote;
           return;
         }
+        if (action === 'mgr-backup-open-customer-note-modal') {
+          if (!isStaffManagerMode()) return;
+          const empSel = document.getElementById('mgr-backup-emp-id');
+          const empId = empSel ? String(empSel.value || '').trim() : String(uiState.mgrBackupEmpId || '');
+          const emp = getEmployee(empId);
+          const todayISO = utils.todayISO();
+          openModal({
+            title: '📝 Ghi chú khách hàng',
+            bodyHTML:
+              '<div class="form-group mb-0">' +
+              '  <label class="form-label" for="mgr-backup-customer-note-modal-input">Nội dung ghi chú</label>' +
+              '  <textarea id="mgr-backup-customer-note-modal-input" class="input" rows="3" placeholder="Nhập ghi chú khách hàng...">' + utils.escapeHTML(uiState.mgrBackupCustomerNoteDraft || '') + '</textarea>' +
+              '</div>',
+            buttons: [
+              { label: 'Hủy', className: 'btn-outline' },
+              {
+                label: '💾 Lưu',
+                className: 'btn-primary',
+                onClick: async function (close, bodyEl) {
+                  const ta = bodyEl.querySelector('#mgr-backup-customer-note-modal-input');
+                  const custNoteVal = ta ? String(ta.value || '').trim() : '';
+                  uiState.mgrBackupCustomerNoteDraft = custNoteVal;
+                  close();
+                  const svcVal = ((document.getElementById('mgr-backup-service') || {}).value || '').trim();
+                  const amtVal = ((document.getElementById('mgr-backup-amount') || {}).value || '').trim();
+                  const rec = emp ? getStaffDayRecord(emp.id, todayISO) : null;
+                  if (emp && !svcVal && !amtVal && rec && !rec.isClosed && Array.isArray(rec.items) && rec.items.length > 0) {
+                    const lastIdx = rec.items.length - 1;
+                    const nextItems = rec.items.map(function (it, idx) {
+                      if (idx !== lastIdx || !it) return it;
+                      return Object.assign({}, it, { customerNote: custNoteVal });
+                    });
+                    const nextRec = Object.assign({}, rec, { items: nextItems, updatedAt: new Date().toISOString() });
+                    const okNote = await saveStaffDayRecordAndSync(emp, todayISO, nextRec, 'Đã lưu ghi chú khách hàng!');
+                    if (okNote) {
+                      uiState.mgrBackupCustomerNoteDraft = '';
+                      renderDaily();
+                    }
+                    return;
+                  }
+                  const noteBtn = document.getElementById('mgr-backup-open-note-btn');
+                  if (noteBtn) {
+                    const hasNote = Boolean(custNoteVal);
+                    noteBtn.classList.toggle('has-note', hasNote);
+                    noteBtn.textContent = hasNote ? '📝 Ghi chú ✓' : '📝 Ghi chú';
+                  }
+                  utils.showToast('Đã lưu ghi chú khách hàng cho phiếu đang nhập!', 'success');
+                }
+              }
+            ],
+            onMount: function (bodyEl) {
+              const ta = bodyEl.querySelector('#mgr-backup-customer-note-modal-input');
+              if (ta) setTimeout(function () { ta.focus(); }, 40);
+            }
+          });
+          return;
+        }
         if (action === 'mgr-backup-save-customer-note') {
           if (!isStaffManagerMode()) return;
           const noteInp = document.getElementById('mgr-backup-customer-note');
@@ -29391,41 +30433,26 @@
             return;
           }
           if (/[.,]/.test(amtRaw)) {
-            utils.showToast('Số tiền dịch vụ chỉ được nhập số nguyên tối đa 4 chữ số (0 - 9999, không nhập dấu chấm hoặc phẩy).', 'warning');
+            utils.showToast('Số tiền dịch vụ chỉ được nhập số nguyên tối đa 5 chữ số (0 - 99999, không nhập dấu chấm hoặc phẩy).', 'warning');
             if (amtInp) amtInp.focus();
             return;
           }
           if (/[.,]/.test(tipRaw)) {
-            utils.showToast('Tiền tip chỉ được nhập số nguyên tối đa 6 chữ số (không nhập dấu chấm hoặc phẩy).', 'warning');
+            utils.showToast('Tiền tip chỉ được nhập số nguyên tối đa 4 chữ số (không nhập dấu chấm hoặc phẩy).', 'warning');
             if (tipInp) tipInp.focus();
             return;
           }
           const amtOnlyDigits = amtRaw.replace(/\D/g, '');
-          if (amtOnlyDigits.length > 4) {
-            const clampedAmt = amtOnlyDigits.slice(0, 4);
-            if (amtInp) amtInp.value = clampedAmt;
-            utils.showToast('Số tiền dịch vụ tối đa 4 chữ số (0 - 9999).', 'warning');
-            if (amtInp) amtInp.focus();
-            return;
-          }
-          const amtDigits = amtOnlyDigits.slice(0, 4);
-          const tipDigits = tipRaw.replace(/\D/g, '').slice(0, 6);
+          const amtDigits = amtOnlyDigits.slice(0, 5);
+          const tipDigits = tipRaw.replace(/\D/g, '').slice(0, 4);
           const amt = amtDigits === '' ? NaN : parseInt(amtDigits, 10);
           const tipVal = tipDigits === '' ? 0 : parseInt(tipDigits, 10);
-          if (isNaN(amt) || amt <= 0 || amt > 9999) {
-            utils.showToast('Vui lòng nhập số tiền hợp lệ (1 - 9999).', 'warning');
+          if (isNaN(amt) || amt <= 0 || amt > 99999) {
+            utils.showToast('Vui lòng nhập số tiền hợp lệ (> 0).', 'warning');
             if (amtInp) amtInp.focus();
             return;
           }
-          const pm = uiState.mgrBackupPayMethod === 'card'
-            ? 'card'
-            : uiState.mgrBackupPayMethod === 'cash'
-            ? 'cash'
-            : '';
-          if (!pm) {
-            utils.showToast('Vui lòng chọn phương thức thanh toán cho dịch vụ (TM hoặc Thẻ).', 'warning');
-            return;
-          }
+          const pm = uiState.mgrBackupPayMethod === 'cash' ? 'cash' : 'card';
           const customerType = custSel ? String(custSel.value || '').trim() : '';
           if (!customerType) {
             if (custErr) custErr.classList.remove('hidden');
@@ -29438,15 +30465,7 @@
             if (tipInp) tipInp.focus();
             return;
           }
-          const tipPm = uiState.mgrBackupTipPayMethod === 'card'
-            ? 'card'
-            : uiState.mgrBackupTipPayMethod === 'cash'
-            ? 'cash'
-            : '';
-          if (tipVal > 0 && !tipPm) {
-            utils.showToast('Vui lòng chọn phương thức thanh toán cho tiền Tip (TM hoặc Thẻ).', 'warning');
-            return;
-          }
+          const tipPm = uiState.mgrBackupTipPayMethod === 'cash' ? 'cash' : 'card';
 
           const prevRec = getStaffDayRecord(emp.id, todayISO);
           if (prevRec && prevRec.isClosed === true) {
@@ -29574,7 +30593,6 @@
                       ]);
                   }
 
-                  uiState.mgrBackupHistoryOpen = true;
                   if (App.supabaseSync && typeof App.supabaseSync.markPendingAffectedEmployee === 'function') {
                     App.supabaseSync.markPendingAffectedEmployee(todayISO, emp.id);
                   }
@@ -30088,27 +31106,23 @@
                 const empObj = (Array.isArray(state && state.employees) ? state.employees : []).find(function (e) {
                   return e && e.id === empId;
                 });
-                const todayISO = utils.todayISO();
-                const timeText = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
-                const dateText = utils.formatDateVN(todayISO);
-
                 const supaSync = App.supabaseSync || null;
                 const supaAuth = supaSync && supaSync.authState ? supaSync.authState : null;
                 const currentLogs = (supaAuth && Array.isArray(supaAuth.attendanceLogs) && supaAuth.attendanceLogs.length)
                   ? supaAuth.attendanceLogs
                   : (Array.isArray(state.attendanceLogs) ? state.attendanceLogs : []);
-                const myTodayLogs = currentLogs.filter(function (x) {
-                  return x && (!empId || !x.employeeId || x.employeeId === empId) && x.dateISO === todayISO;
-                });
-                const lastLog = myTodayLogs.length ? myTodayLogs[0] : null;
-                const nextType = lastLog && lastLog.type === 'in' ? 'out' : 'in';
+                const attResolved = resolveAttendanceActionForNow(empId, now);
+                const todayISO = attResolved.dateISO;
+                const timeText = attResolved.timeText;
+                const dateText = utils.formatDateVN(todayISO);
+                const nextType = attResolved.type;
                 if (nextType === 'out' && !isTodayStaffDayClosed(empId, todayISO)) {
                   cleanupScanner();
                   closeActiveModal();
-                  utils.showToast('Bạn cần chốt sổ ngày hôm nay trước khi chấm công về', 'warning', 5000);
+                  utils.showToast('Bạn cần chốt sổ ngày ' + dateText + ' trước khi chấm công về', 'warning', 5000);
                   openModal({
-                    title: '⚠️ Chưa chốt sổ hôm nay',
-                    bodyHTML: '<p class="mb-0">Bạn cần <strong>chốt sổ ngày hôm nay</strong> trước khi chấm công về (OUT).</p>',
+                    title: '⚠️ Chưa chốt sổ ngày ' + dateText,
+                    bodyHTML: '<p class="mb-0">Bạn cần <strong>chốt sổ ngày ' + dateText + '</strong> trước khi chấm công về (OUT).</p>',
                     buttons: [{ label: 'Đã hiểu', className: 'btn-primary' }]
                   });
                   return;
@@ -30556,7 +31570,7 @@
             utils.showToast('Vui lòng bật "Chủ salon có trực tiếp làm việc" trong Cài đặt salon.', 'info');
             return;
           }
-          const ownerEmp = ensureOwnerWorkingEmployee();
+          const ownerEmp = ensureOwnerWorkingEmployee(true);
           storage.saveStateRaw(state);
           uiState.ownerWorkMode = true;
           uiState.employeePortalMode = true;
@@ -30688,9 +31702,11 @@
 
           if (errEl) errEl.classList.add('hidden');
           actEl.disabled = true;
+          try { sessionStorage.setItem('so_luong_staff_fresh_login_pending', '1'); } catch (e) { /* ignore */ }
           App.supabaseSync.signInStaffWithCode(loginVal).then(function (res) {
             actEl.disabled = false;
             if (res && res.error) {
+              try { sessionStorage.removeItem('so_luong_staff_fresh_login_pending'); } catch (e) { /* ignore */ }
               if (errEl) {
                 errEl.textContent = res.error.message || 'Mã đăng nhập 10 số không đúng hoặc đã bị vô hiệu hóa.';
                 errEl.classList.remove('hidden');
@@ -31401,13 +32417,18 @@
           const sname = actEl.getAttribute('data-salon-name') || 'Salon của tôi';
           const prevModal = uiState.adminActiveModal;
           openModal({
-            title: '👁️ Xác thực Xem salon',
+            title: '👁️ Chọn chế độ Xem salon',
             bodyHTML:
-              '<p class="small text-muted" style="margin:0 0 10px">Nhập mã xác thực để mở chế độ xem ẩn danh của <strong>' + utils.escapeHTML(ownerEmail || ownerId) + '</strong>.</p>' +
-              '<div class="form-group mb-0">' +
-              '  <label class="form-label" for="inspect-enter-pin">Mã xác thực *</label>' +
-              '  <input id="inspect-enter-pin" class="input" type="password" inputmode="numeric" placeholder="Nhập mã xác thực..." autocomplete="off" />' +
-              '  <div id="inspect-enter-err" class="small text-danger hidden" style="margin-top:6px">Mã xác thực không đúng.</div>' +
+              '<p class="small text-muted" style="margin:0 0 12px">Salon: <strong>' + utils.escapeHTML(sname || ownerEmail || ownerId) + '</strong> (' + utils.escapeHTML(ownerEmail || ownerId) + ')</p>' +
+              '<div style="display:flex;flex-direction:column;gap:8px;font-size:12.5px;">' +
+              '  <div class="payslip-summary-box" style="margin:0;padding:10px 12px;">' +
+              '    <div class="fw-bold">⚡ Xem nhanh</div>' +
+              '    <div class="small text-muted">Không cần mật khẩu. Khóa toàn bộ chỉnh sửa, thêm/xóa/lưu và không vào được Máy chấm công.</div>' +
+              '  </div>' +
+              '  <div class="payslip-summary-box" style="margin:0;padding:10px 12px;">' +
+              '    <div class="fw-bold">🔐 Xem nâng cao</div>' +
+              '    <div class="small text-muted">Yêu cầu mật khẩu để vào. Mọi thao tác sửa/xóa/thêm/lưu đều yêu cầu nhập lại mật khẩu. Không vào được Máy chấm công.</div>' +
+              '  </div>' +
               '</div>',
             buttons: [
               {
@@ -31419,19 +32440,14 @@
                 }
               },
               {
-                label: 'Mở xem',
-                className: 'btn-primary',
-                onClick: function (close, bodyEl) {
-                  const pinInp = bodyEl.querySelector('#inspect-enter-pin');
-                  const errEl = bodyEl.querySelector('#inspect-enter-err');
-                  const cleaned = String((pinInp && pinInp.value) || '').replace(/\s+/g, '').trim();
-                  if (cleaned !== '515151555') {
-                    if (errEl) errEl.classList.remove('hidden');
-                    if (pinInp) pinInp.focus();
-                    return;
-                  }
+                label: '⚡ Xem nhanh',
+                className: 'btn-outline',
+                onClick: function (close) {
                   close();
-                  App.supabaseSync.inspectOwnerSalon(ownerId, ownerEmail, sid, sname).then(function (res) {
+                  App.supabaseSync.inspectOwnerSalon(ownerId, ownerEmail, sid, sname, {
+                    preservedUnlocked: false,
+                    inspectMode: 'quick'
+                  }).then(function (res) {
                     if (res && res.ok) {
                       uiState.adminActiveModal = '';
                       if (res.view === 'salon') {
@@ -31443,12 +32459,68 @@
                     }
                   });
                 }
+              },
+              {
+                label: '🔐 Xem nâng cao',
+                className: 'btn-primary',
+                onClick: function (close) {
+                  close();
+                  openModal({
+                    title: '🔐 Xác thực Xem nâng cao',
+                    bodyHTML:
+                      '<p class="small text-muted" style="margin:0 0 10px">Nhập mật khẩu để mở chế độ <strong>Xem nâng cao</strong> của <strong>' + utils.escapeHTML(ownerEmail || ownerId) + '</strong>.</p>' +
+                      '<div class="form-group mb-0">' +
+                      '  <label class="form-label" for="inspect-enter-pin">Mật khẩu *</label>' +
+                      '  <input id="inspect-enter-pin" class="input" type="password" inputmode="numeric" placeholder="Nhập mật khẩu..." autocomplete="off" />' +
+                      '  <div id="inspect-enter-err" class="small text-danger hidden" style="margin-top:6px">Mật khẩu không đúng.</div>' +
+                      '</div>',
+                    buttons: [
+                      {
+                        label: 'Hủy',
+                        className: 'btn-outline',
+                        onClick: function (closePin) {
+                          closePin();
+                          reopenAdminModalByState(prevModal);
+                        }
+                      },
+                      {
+                        label: 'Mở xem nâng cao',
+                        className: 'btn-primary',
+                        onClick: function (closePin, bodyEl) {
+                          const pinInp = bodyEl.querySelector('#inspect-enter-pin');
+                          const errEl = bodyEl.querySelector('#inspect-enter-err');
+                          const cleaned = String((pinInp && pinInp.value) || '').replace(/\s+/g, '').trim();
+                          if (cleaned !== '515151555') {
+                            if (errEl) errEl.classList.remove('hidden');
+                            if (pinInp) pinInp.focus();
+                            return;
+                          }
+                          closePin();
+                          App.supabaseSync.inspectOwnerSalon(ownerId, ownerEmail, sid, sname, {
+                            preservedUnlocked: true,
+                            inspectMode: 'advanced'
+                          }).then(function (res) {
+                            if (res && res.ok) {
+                              uiState.adminActiveModal = '';
+                              if (res.view === 'salon') {
+                                uiState.activeTab = 'overview';
+                              }
+                              closeModal();
+                            } else {
+                              utils.showToast((res && res.error) || 'Không thể mở salon.', 'error');
+                            }
+                          });
+                        }
+                      }
+                    ],
+                    onMount: function (bodyEl) {
+                      const pinInp = bodyEl.querySelector('#inspect-enter-pin');
+                      if (pinInp) setTimeout(function () { pinInp.focus(); }, 40);
+                    }
+                  });
+                }
               }
-            ],
-            onMount: function (bodyEl) {
-              const pinInp = bodyEl.querySelector('#inspect-enter-pin');
-              if (pinInp) setTimeout(function () { pinInp.focus(); }, 40);
-            }
+            ]
           });
           return;
         }
@@ -32972,6 +34044,23 @@
           handleSetSalonDayStatus(targetDate, makeClosed);
           return;
         }
+        if (action === 'open-emp-period-attendance-modal') {
+          const targetEmpId = actEl.getAttribute('data-emp-id') || '';
+          const sDate = actEl.getAttribute('data-start') || '';
+          const eDate = actEl.getAttribute('data-end') || '';
+          if (targetEmpId) openEmployeePeriodAttendanceModal(targetEmpId, sDate, eDate);
+          return;
+        }
+        if (action === 'open-emp-penalty-history-modal') {
+          const targetEmpId = actEl.getAttribute('data-emp-id') || uiState.employeePortalEmpId || '';
+          if (targetEmpId) openEmployeePenaltyHistoryModal(targetEmpId);
+          return;
+        }
+        if (action === 'open-emp-bad-stars-history-modal') {
+          const targetEmpId = actEl.getAttribute('data-emp-id') || uiState.employeePortalEmpId || '';
+          if (targetEmpId) openEmployeeBadStarsHistoryModal(targetEmpId);
+          return;
+        }
         if (action === 'rate-employee-day') {
           await handleRateEmployeeDayModal(actEl.getAttribute('data-emp-id'));
           return;
@@ -33001,6 +34090,66 @@
         }
         if (action === 'undo-last') {
           await handleUndoLast();
+          return;
+        }
+        if (action === 'open-mgr-today-salon-note') {
+          if (!isStaffManagerMode()) return;
+          const dISO = utils.todayISO();
+          const currentNote =
+            state && state.salonDayNotes && typeof state.salonDayNotes[dISO] === 'string'
+              ? state.salonDayNotes[dISO]
+              : '';
+          openModal({
+            title: '📝 Ghi chú ngày ' + utils.formatDateVN(dISO),
+            bodyHTML:
+              '<div class="form-group mb-0">' +
+              '  <label class="form-label" for="mgr-salon-day-note-input">Nội dung ghi chú của salon hôm nay</label>' +
+              '  <textarea id="mgr-salon-day-note-input" class="input" rows="4" placeholder="Nhập ghi chú ngày hôm nay...">' + utils.escapeHTML(currentNote) + '</textarea>' +
+              '</div>',
+            buttons: [
+              { label: 'Hủy', className: 'btn-outline' },
+              {
+                label: '💾 Lưu ghi chú',
+                className: 'btn-primary',
+                onClick: async function (close, bodyEl) {
+                  const ta = bodyEl.querySelector('#mgr-salon-day-note-input');
+                  const nextNote = ta ? String(ta.value || '').trim() : '';
+                  storage.commitMutation(state, {
+                    action: 'CONFIG',
+                    entityType: 'salonDayNote',
+                    entityId: dISO,
+                    employeeId: '',
+                    employeeName: 'Salon',
+                    date: dISO,
+                    oldValue: currentNote,
+                    newValue: nextNote,
+                    reason: 'Quản lý cập nhật ghi chú ngày ' + utils.formatDateVN(dISO),
+                    description: 'Cập nhật ghi chú ngày ' + utils.formatDateVN(dISO),
+                    mutate: function (st) {
+                      st.salonDayNotes = st.salonDayNotes && typeof st.salonDayNotes === 'object' ? st.salonDayNotes : {};
+                      if (nextNote) st.salonDayNotes[dISO] = nextNote;
+                      else delete st.salonDayNotes[dISO];
+                    }
+                  });
+                  storage.saveStateRaw(state);
+                  if (App.supabaseSync && typeof App.supabaseSync.saveManagerTodayDaily === 'function' && typeof App.supabaseSync.extractDayPayload === 'function') {
+                    const dayPayload = App.supabaseSync.extractDayPayload(state, dISO);
+                    const saveRes = await App.supabaseSync.saveManagerTodayDaily(dISO, dayPayload);
+                    if (!saveRes || !saveRes.ok) {
+                      utils.showToast((saveRes && saveRes.error) || 'Không đồng bộ được ghi chú lên máy chủ.', 'error', 6000);
+                      return;
+                    }
+                  }
+                  close();
+                  utils.showToast('Đã lưu ghi chú ngày ' + utils.formatDateVN(dISO) + '!', 'success');
+                }
+              }
+            ],
+            onMount: function (bodyEl) {
+              const ta = bodyEl.querySelector('#mgr-salon-day-note-input');
+              if (ta) setTimeout(function () { ta.focus(); }, 40);
+            }
+          });
           return;
         }
         if (action === 'open-manual-daily-entry') {
@@ -34260,6 +35409,12 @@
     renderAuthGateScreen(authState);
     if (!authState) return;
     if (nextMode === 'staff') {
+      let hasFreshStaffPending = false;
+      try {
+        hasFreshStaffPending = sessionStorage.getItem('so_luong_staff_fresh_login_pending') === '1';
+        if (hasFreshStaffPending) sessionStorage.removeItem('so_luong_staff_fresh_login_pending');
+      } catch (e) { /* ignore */ }
+      const staffFreshLogin = isFreshLogin || hasFreshStaffPending;
       const staffEmpId = (authState.staffAccess && authState.staffAccess.employee_id) || '';
       uiState.employeePortalEmpId = staffEmpId;
       const isMgr = Boolean(
@@ -34267,7 +35422,7 @@
         (authState.staffAccess.is_manager === true ||
           String(authState.staffAccess.role || '').trim().toLowerCase() === 'manager')
       );
-      if (isFreshLogin) {
+      if (staffFreshLogin) {
         uiState.empPortalTab = 'daily_log';
         saveStaffPortalTab('daily_log', authState, staffEmpId);
       } else {
@@ -34281,7 +35436,7 @@
         try {
           savedMgrTab = localStorage.getItem(mgrKey) || localStorage.getItem('so_luong_mgr_tab_' + sid) || '';
         } catch (e) { /* ignore */ }
-        if (isFreshLogin) {
+        if (staffFreshLogin) {
           uiState.activeTab = 'employee-portal';
           uiState.employeePortalMode = true;
           try { localStorage.setItem(mgrKey, 'employee-portal'); } catch (e) { /* ignore */ }
@@ -34331,7 +35486,7 @@
         }
       } else if (!isKioskModeActive()) {
         if (isOwnerWorksDirectlyEnabled() && loadSavedOwnerWorkMode(authState)) {
-          const ownerEmp = ensureOwnerWorkingEmployee();
+          const ownerEmp = ensureOwnerWorkingEmployee(true);
           uiState.ownerWorkMode = true;
           uiState.employeePortalMode = true;
           uiState.activeTab = 'employee-portal';
@@ -34427,8 +35582,76 @@
       function isLockedInspect() {
         return Boolean(getSuperAdminInspectFlags().isLockedReadOnly);
       }
+      function isAdvancedInspect() {
+        return Boolean(getSuperAdminInspectFlags().isAdvancedInspect);
+      }
       function notifyReadOnly() {
-        utils.showToast('Đang ở chế độ Chỉ xem. Nhấn "Chỉnh sửa" và nhập mã xác thực để thao tác.', 'warning');
+        utils.showToast('Đang ở chế độ Xem nhanh (Chỉ xem). Không thể chỉnh sửa, thêm, xóa hoặc lưu dữ liệu.', 'warning');
+      }
+      function openAdvInspectPasswordPrompt(onVerified, onCancel) {
+        const existing = document.getElementById('adv-pin-overlay');
+        if (existing) existing.remove();
+        const ov = document.createElement('div');
+        ov.id = 'adv-pin-overlay';
+        ov.className = 'modal-overlay';
+        ov.style.zIndex = '10050';
+        ov.innerHTML =
+          '<div class="modal-box" role="dialog" aria-modal="true" style="max-width:380px;">' +
+          '  <div class="modal-header">' +
+          '    <h3 class="modal-title">🔐 Xác nhận mật khẩu Xem nâng cao</h3>' +
+          '    <button type="button" class="modal-close" id="adv-pin-close-x" aria-label="Đóng">✕</button>' +
+          '  </div>' +
+          '  <div class="modal-body">' +
+          '    <p class="small text-muted mb-2">Vui lòng nhập mật khẩu <strong>515151555</strong> trước khi thực hiện thay đổi, sửa, xóa, thêm hoặc lưu dữ liệu.</p>' +
+          '    <div class="form-group mb-0">' +
+          '      <label class="form-label" for="adv-pin-input">Mật khẩu *</label>' +
+          '      <input id="adv-pin-input" class="input" type="password" inputmode="numeric" placeholder="Nhập mật khẩu..." autocomplete="off" />' +
+          '      <div id="adv-pin-err" class="small text-danger hidden" style="margin-top:6px;">Mật khẩu không đúng.</div>' +
+          '    </div>' +
+          '  </div>' +
+          '  <div class="modal-footer">' +
+          '    <button type="button" class="btn btn-outline" id="adv-pin-cancel">Hủy</button>' +
+          '    <button type="button" class="btn btn-primary" id="adv-pin-confirm">Xác nhận</button>' +
+          '  </div>' +
+          '</div>';
+        document.body.appendChild(ov);
+        const inp = ov.querySelector('#adv-pin-input');
+        const err = ov.querySelector('#adv-pin-err');
+        const closePrompt = function (confirmed) {
+          ov.remove();
+          if (confirmed) {
+            if (typeof onVerified === 'function') onVerified();
+          } else {
+            if (typeof onCancel === 'function') onCancel();
+          }
+        };
+        const submitPin = function () {
+          const val = String((inp && inp.value) || '').replace(/\s+/g, '').trim();
+          if (val !== '515151555') {
+            if (err) err.classList.remove('hidden');
+            if (inp) inp.focus();
+            return;
+          }
+          closePrompt(true);
+        };
+        ov.querySelector('#adv-pin-close-x').addEventListener('click', function () { closePrompt(false); });
+        ov.querySelector('#adv-pin-cancel').addEventListener('click', function () { closePrompt(false); });
+        ov.querySelector('#adv-pin-confirm').addEventListener('click', submitPin);
+        ov.addEventListener('click', function (ev) {
+          if (ev.target === ov) closePrompt(false);
+        });
+        if (inp) {
+          inp.addEventListener('keydown', function (ev) {
+            if (ev.key === 'Enter') {
+              ev.preventDefault();
+              submitPin();
+            } else if (ev.key === 'Escape') {
+              ev.preventDefault();
+              closePrompt(false);
+            }
+          });
+          setTimeout(function () { inp.focus(); }, 30);
+        }
       }
       function isReadOnlyNavElement(target) {
         if (!target || !target.closest) return false;
@@ -34452,6 +35675,9 @@
       const READ_ONLY_SAFE_ACTIONS = {
         'attendance-toggle-hours-panel': true,
         'open-salon-settings-modal': true,
+        'open-emp-period-attendance-modal': true,
+        'open-emp-bad-stars-history-modal': true,
+        'open-emp-penalty-history-modal': true,
         'toggle-payslip-expand': true,
         'payslip-pdf': true,
         'payslip-png': true,
@@ -34508,30 +35734,86 @@
         'admin-toggle-reorder': true
       };
 
-      document.addEventListener('submit', function (e) {
-        if (!isLockedInspect()) return;
+      document.addEventListener('focusin', function (e) {
+        if (!isAdvancedInspect()) return;
         const t = e.target;
-        if (t && t.closest && t.closest('#modal-root') && document.getElementById('inspect-pin-input')) return;
-        e.preventDefault();
-        e.stopPropagation();
-        notifyReadOnly();
+        if (!t || t.closest('#adv-pin-overlay')) return;
+        if (t.matches && t.matches('input, textarea, select')) {
+          t._advPrevValue = t.value;
+          if ('checked' in t) t._advPrevChecked = t.checked;
+        }
       }, true);
 
-      function handleMutatingInputEvent(e) {
-        if (!isLockedInspect()) return;
+      document.addEventListener('submit', function (e) {
         const t = e.target;
-        if (!t) return;
-        if (t.closest && t.closest('#modal-root') && document.getElementById('inspect-pin-input')) return;
-        if (isReadOnlyNavElement(t)) return;
-        if (
+        if (t && t.closest && t.closest('#adv-pin-overlay')) return;
+        if (isLockedInspect()) {
+          if (t && t.closest && t.closest('#modal-root') && document.getElementById('inspect-pin-input')) return;
+          e.preventDefault();
+          e.stopPropagation();
+          notifyReadOnly();
+          return;
+        }
+        if (isAdvancedInspect()) {
+          if (t && t._advPinBypass) {
+            t._advPinBypass = false;
+            return;
+          }
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+          openAdvInspectPasswordPrompt(function () {
+            if (t) {
+              t._advPinBypass = true;
+              if (typeof t.requestSubmit === 'function') t.requestSubmit();
+              else t.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+            }
+          });
+        }
+      }, true);
+
+      function isMutatingControlTarget(t) {
+        if (!t || !t.closest) return false;
+        if (t.closest('#adv-pin-overlay')) return false;
+        if (t.closest('#modal-root') && document.getElementById('inspect-pin-input')) return false;
+        if (isReadOnlyNavElement(t)) return false;
+        return Boolean(
           t.closest('#view-settings, #view-employees, #view-daily, #view-salon, #view-payroll, #view-attendance, #modal-root') &&
           (t.matches('input, textarea, select[data-field], #settings-theme-select, #settings-icon-pack-select, #settings-review-mode2-min, #settings-review-mode2-max, #settings-rounding-mode, #settings-ai-model, #restore-json-input') ||
             t.closest('#view-attendance select, #salon-attendance-body select') ||
             t.closest('#daily-entry-form, #manual-entry-form, #salon-expense-form'))
-        ) {
+        );
+      }
+
+      function handleMutatingInputEvent(e) {
+        const t = e.target;
+        if (!t) return;
+        if (isLockedInspect()) {
+          if (!isMutatingControlTarget(t)) return;
           e.preventDefault();
           e.stopPropagation();
           if (!t.closest('#view-attendance, #salon-attendance-body')) notifyReadOnly();
+          return;
+        }
+        if (isAdvancedInspect() && e.type === 'change') {
+          if (!isMutatingControlTarget(t)) return;
+          if (t._advPinBypass) {
+            t._advPinBypass = false;
+            return;
+          }
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+          openAdvInspectPasswordPrompt(
+            function () {
+              t._advPinBypass = true;
+              t.dispatchEvent(new Event('change', { bubbles: true }));
+            },
+            function () {
+              if ('_advPrevValue' in t) t.value = t._advPrevValue;
+              if ('_advPrevChecked' in t && 'checked' in t) t.checked = t._advPrevChecked;
+            }
+          );
         }
       }
 
@@ -34539,31 +35821,62 @@
       document.addEventListener('input', handleMutatingInputEvent, true);
 
       document.addEventListener('click', function (e) {
-        if (!isLockedInspect()) return;
         const t = e.target;
+        if (!t || (t.closest && t.closest('#adv-pin-overlay'))) return;
+        const lockedMode = isLockedInspect();
+        const advMode = !lockedMode && isAdvancedInspect();
+        if (!lockedMode && !advMode) return;
         if (isReadOnlyNavElement(t)) return;
+
         const lbl = t && t.closest ? t.closest('label') : null;
-        if (
+        const isMutatingStaticEl = Boolean(
           (lbl && lbl.querySelector('#ai-camera-input, #ai-file-input, #restore-json-input, #daily-json-file-input')) ||
           (t && t.closest && t.closest('#ai-camera-input, #ai-file-input, #restore-json-input, #daily-json-file-input, #daily-paste-json-textarea, #emp-cfg-email, #emp-access-email-input, #settings-api-key, #btn-paste-settings-api-key, #btn-edit-app-name, #btn-reset-all-data, #btn-save-review-bonus, #btn-save-ai-settings, #btn-test-save-ai-settings, #btn-add-employee, #btn-delete-employee-modal, #btn-delete-emp-access, #btn-delete-emp-cfg-access, #btn-quick-save-day, #btn-save-manual-entry, .btn-salon-open, .btn-salon-closed, .btn-cash-collect, .btn-tip-pay, .rating-star-btn, .cash-history-del-btn, .icon-pack-del-btn, .emp-cfg-zus-edit-btn, .emp-cfg-note-btn, .payroll-edit-cell-btn, #settings-review-enabled, #settings-review-mode1-enabled, #settings-review-mode2-enabled'))
-        ) {
+        );
+
+        const actEl = t && t.closest ? t.closest('[data-action]') : null;
+        let isMutatingAction = false;
+        if (actEl) {
+          const act = actEl.getAttribute('data-action') || '';
+          if (!READ_ONLY_SAFE_ACTIONS[act]) {
+            if (
+              READ_ONLY_BLOCKED_ACTIONS[act] ||
+              /(save|add|create|delete|remove|lock|unlock|pay|forgive|collect|undo|reset|restore|rename|move|swap|open-salon|close-salon|provision|edit|set-|apply-|clear-|snooze|backup|confirm|submit|grant|revoke|rotate)/i.test(act)
+            ) {
+              isMutatingAction = true;
+            }
+          }
+        }
+        const modalActionBtn = advMode && t && t.closest ? t.closest('#modal-footer button.btn-primary, #modal-footer button.btn-danger') : null;
+        if (modalActionBtn) {
+          isMutatingAction = true;
+        }
+
+        if (!isMutatingStaticEl && !isMutatingAction) return;
+
+        if (lockedMode) {
           e.preventDefault();
           e.stopPropagation();
+          if (actEl && actEl.closest('#view-attendance, #salon-attendance-body')) return;
           notifyReadOnly();
           return;
         }
-        const actEl = t && t.closest ? t.closest('[data-action]') : null;
-        if (actEl) {
-          const act = actEl.getAttribute('data-action') || '';
-          if (READ_ONLY_SAFE_ACTIONS[act]) return;
-          if (
-            READ_ONLY_BLOCKED_ACTIONS[act] ||
-            /(save|add|create|delete|remove|lock|unlock|pay|forgive|collect|undo|reset|restore|rename|move|swap|open-salon|close-salon|provision|edit|set-|apply-|clear-|snooze|backup)/i.test(act)
-          ) {
-            e.preventDefault();
-            e.stopPropagation();
-            if (!actEl.closest('#view-attendance, #salon-attendance-body')) notifyReadOnly();
+
+        if (advMode) {
+          const triggerEl = modalActionBtn || actEl || t;
+          if (triggerEl && triggerEl._advPinBypass) {
+            triggerEl._advPinBypass = false;
+            return;
           }
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+          openAdvInspectPasswordPrompt(function () {
+            if (triggerEl && typeof triggerEl.click === 'function') {
+              triggerEl._advPinBypass = true;
+              triggerEl.click();
+            }
+          });
         }
       }, true);
     })();
