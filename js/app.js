@@ -192,6 +192,7 @@
     employeePortalMonthPickerOpen: false,
     employeePortalDailyExpanded: false,
     mgrBackupHistoryOpen: false,
+    salonExpensesExpanded: false,
     kioskModeActive: false,
     kioskManualQrUnlocked: false,
     kioskRevealedEmpId: '',
@@ -12622,9 +12623,36 @@
         );
       })() +
 
-      // Section 3: Operating Expenses (Customizable & Locked unless Editing)
+      // Prominent Final Monthly Net Profit / Loss Card (moved above Operating Expenses)
+      '<div id="salon-net-hero" class="salon-net-hero mb-3 ' + (isProfit ? 'is-profit' : 'is-loss') + '">' +
+      '  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">' +
+      '    <h3 class="card-title" style="font-size:16px">Tổng kết (Tháng ' + monthLabel + ')</h3>' +
+      '    <span id="salon-net-status-badge" class="badge ' + (isProfit ? 'badge-paid' : 'badge-danger') + '">' + (isProfit ? '📈 Dương / Lãi' : '📉 Âm / Lỗ') + '</span>' +
+      '  </div>' +
+      '  <div class="salon-net-breakdown">' +
+      '    <div class="summary-line"><span>Tổng thu nhập làm được</span><strong class="money text-primary">+' + utils.formatPLN(s.totalSalonRevenue, true) + '</strong></div>' +
+      (function () {
+        const coldPenTotal = Math.max(0, Math.trunc(Number(s.totalEmployeeColdPenalty) || 0));
+        if (coldPenTotal <= 0) return '';
+        return '    <div class="summary-line"><span>Phạt nguội nhân viên</span><strong class="money text-success">+' + utils.formatPLN(coldPenTotal, true) + '</strong></div>';
+      })() +
+      '    <div class="summary-line"><span>Tổng lương</span><strong class="money text-danger">-' + utils.formatPLN(s.totalEmployeeRevenueSalary, true) + '</strong></div>' +
+      '    <div class="summary-line"><span>Thưởng &amp; đánh giá</span><strong class="money ' + bonusImpactCls + '">' + bonusImpactText + '</strong></div>' +
+      '    <div class="summary-line"><span>Tổng chi phí vận hành</span><strong id="salon-bd-expenses" class="money text-danger">-' + utils.formatPLN(s.totalOperatingExpenses, true) + '</strong></div>' +
+      '  </div>' +
+      '  <div class="salon-net-final">' +
+      '    <div>' +
+      '      <div class="salon-net-title">THU NHẬP THÁNG ' + monthLabel + '</div>' +
+      '      <div class="small text-muted">Doanh thu - Lương - Thưởng - Chi phí</div>' +
+      '    </div>' +
+      '    <div id="salon-net-amount" class="salon-net-amount">' + utils.formatSignedPLN(s.salonNetIncome, true) + '</div>' +
+      '  </div>' +
+      '</div>' +
+
+      // Operating Expenses (Collapsed by default; Customizable & Locked unless Editing)
       (function () {
         const isExpEdit = Boolean(uiState.salonExpenseEditMode);
+        const isExpOpen = Boolean(uiState.salonExpensesExpanded) || isExpEdit;
         const lockAttrs = isExpEdit ? '' : ' disabled readonly tabindex="-1"';
         const supportLabel =
           s && typeof s.supportLabel === 'string' && s.supportLabel.trim()
@@ -12683,65 +12711,48 @@
         }
         return (
           '<div class="card mb-3">' +
-          '  <div class="card-header">' +
+          '  <div class="card-header"' + (isExpOpen ? '' : ' style="margin-bottom:0;"') + '>' +
           '    <div>' +
-          '      <h3 class="card-title">2. Chi phí vận hành của salon (Tháng ' + monthLabel + ')</h3>' +
-          '      <div class="small text-muted">' +
-          (isExpEdit
-            ? 'Đang mở khóa chỉnh sửa · Nhập xong bấm Lưu để khóa lại'
-            : 'Đã khóa bảo vệ số liệu · Bấm "Chỉnh sửa" để thay đổi') +
-          '</div>' +
+          '      <h3 class="card-title">Chi phí vận hành của salon (Tháng ' + monthLabel + ')</h3>' +
+          (isExpOpen
+            ? '      <div class="small text-muted">' +
+              (isExpEdit
+                ? 'Đang mở khóa chỉnh sửa · Nhập xong bấm Lưu để khóa lại'
+                : 'Đã khóa bảo vệ số liệu · Bấm "Chỉnh sửa" để thay đổi') +
+              '</div>'
+            : '') +
           '    </div>' +
           '    <div class="btn-group">' +
           '      <span id="salon-exp-total-badge" class="badge badge-open money">Tổng chi phí: ' + utils.formatPLN(s.totalOperatingExpenses, true) + '</span>' +
-          (isExpEdit
-            ? '<button type="button" class="btn btn-outline btn-sm" data-action="add-salon-expense">+ Thêm khoản chi</button>' +
-              '<button type="button" class="btn btn-primary btn-sm" data-action="save-salon-expenses">Lưu</button>'
-            : '<button type="button" class="btn btn-outline btn-sm" data-action="add-salon-expense">+ Thêm khoản chi</button>' +
-              '<button type="button" class="btn btn-outline btn-sm" data-action="edit-salon-expenses">Chỉnh sửa</button>') +
+          (isExpOpen
+            ? (isExpEdit
+                ? '<button type="button" class="btn btn-outline btn-sm" data-action="add-salon-expense">+ Thêm khoản chi</button>' +
+                  '<button type="button" class="btn btn-primary btn-sm" data-action="save-salon-expenses">Lưu</button>'
+                : '<button type="button" class="btn btn-outline btn-sm" data-action="add-salon-expense">+ Thêm khoản chi</button>' +
+                  '<button type="button" class="btn btn-outline btn-sm" data-action="edit-salon-expenses">Chỉnh sửa</button>')
+            : '') +
+          '      <button type="button" class="btn btn-outline btn-sm" data-action="toggle-salon-expenses-expanded" aria-expanded="' + (isExpOpen ? 'true' : 'false') + '">' +
+          (isExpOpen ? '▲ Thu gọn' : '▼ Mở rộng') +
+          '      </button>' +
           '    </div>' +
           '  </div>' +
-          '<div class="salon-expense-list' +
-          (isExpEdit ? '' : ' is-locked') +
-          '">' +
-          expenseRowHTMLs.join('') +
-          '</div>' +
-          (s.expenses.length === 0
-            ? '<p class="small text-muted mt-1 mb-0">Chưa có khoản chi phí nhập tay nào cho tháng ' +
-              monthLabel +
-              '.' +
-              (isExpEdit ? ' Bấm <strong>+ Thêm khoản chi</strong> để thêm mới.' : ' Bấm <strong>Chỉnh sửa</strong> để thêm khoản chi.') +
-              '</p>'
+          (isExpOpen
+            ? '<div class="salon-expense-list' +
+              (isExpEdit ? '' : ' is-locked') +
+              '">' +
+              expenseRowHTMLs.join('') +
+              '</div>' +
+              (s.expenses.length === 0
+                ? '<p class="small text-muted mt-1 mb-0">Chưa có khoản chi phí nhập tay nào cho tháng ' +
+                  monthLabel +
+                  '.' +
+                  (isExpEdit ? ' Bấm <strong>+ Thêm khoản chi</strong> để thêm mới.' : ' Bấm <strong>Chỉnh sửa</strong> để thêm khoản chi.') +
+                  '</p>'
+                : '')
             : '') +
           '</div>'
         );
       })() +
-
-      // Section 4: Prominent Final Monthly Net Profit / Loss Card
-      '<div id="salon-net-hero" class="salon-net-hero mb-3 ' + (isProfit ? 'is-profit' : 'is-loss') + '">' +
-      '  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">' +
-      '    <h3 class="card-title" style="font-size:16px">4. Tổng kết (Tháng ' + monthLabel + ')</h3>' +
-      '    <span id="salon-net-status-badge" class="badge ' + (isProfit ? 'badge-paid' : 'badge-danger') + '">' + (isProfit ? '📈 Dương / Lãi' : '📉 Âm / Lỗ') + '</span>' +
-      '  </div>' +
-      '  <div class="salon-net-breakdown">' +
-      '    <div class="summary-line"><span>Tổng thu nhập làm được</span><strong class="money text-primary">+' + utils.formatPLN(s.totalSalonRevenue, true) + '</strong></div>' +
-      (function () {
-        const coldPenTotal = Math.max(0, Math.trunc(Number(s.totalEmployeeColdPenalty) || 0));
-        if (coldPenTotal <= 0) return '';
-        return '    <div class="summary-line"><span>Phạt nguội nhân viên</span><strong class="money text-success">+' + utils.formatPLN(coldPenTotal, true) + '</strong></div>';
-      })() +
-      '    <div class="summary-line"><span>Tổng lương</span><strong class="money text-danger">-' + utils.formatPLN(s.totalEmployeeRevenueSalary, true) + '</strong></div>' +
-      '    <div class="summary-line"><span>Thưởng &amp; đánh giá</span><strong class="money ' + bonusImpactCls + '">' + bonusImpactText + '</strong></div>' +
-      '    <div class="summary-line"><span>Tổng chi phí vận hành</span><strong id="salon-bd-expenses" class="money text-danger">-' + utils.formatPLN(s.totalOperatingExpenses, true) + '</strong></div>' +
-      '  </div>' +
-      '  <div class="salon-net-final">' +
-      '    <div>' +
-      '      <div class="salon-net-title">THU NHẬP THÁNG ' + monthLabel + '</div>' +
-      '      <div class="small text-muted">Doanh thu - Lương - Thưởng - Chi phí</div>' +
-      '    </div>' +
-      '    <div id="salon-net-amount" class="salon-net-amount">' + utils.formatSignedPLN(s.salonNetIncome, true) + '</div>' +
-      '  </div>' +
-      '</div>' +
 
       // Bottom Section 5: Synced Monthly Comparison Chart (same structure as Overview tab)
       '<div id="salon-monthly-chart-section" class="card mb-3 cal-swipeable salon-monthly-chart-card" data-cal-type="salon-monthly-chart" data-page-size="' + (window.innerWidth < 480 ? 6 : 12) + '">' +
@@ -25951,7 +25962,7 @@
         { key: '0', label: 'Chủ nhật' }
       ];
       const dateOvrKeys = Object.keys(dateOvrMap).sort().reverse();
-      const allAttWarnMap = getAttendanceDayWarningsMap(allLogs, '');
+      const allAttWarnMap = getAttendanceDayWarningsMap(ownerRawLogs, '');
       const renderAttLogRowHTML = function (log, showDate) {
         const ev = evaluateAttendanceLog(log, stSettings);
         const wKey = String(log.employeeId || '') + '|' + String(log.dateISO || '');
@@ -26375,7 +26386,12 @@
         }, 1000);
       }
     } catch (e) {
-      rootEl.innerHTML = '<div class="card"><p class="text-muted mb-0">Không thể hiển thị màn hình chấm công.</p></div>';
+      rootEl.innerHTML =
+        '<div class="card"><p class="text-muted mb-0">Không thể hiển thị màn hình chấm công.</p>' +
+        (isKioskModeActive()
+          ? '<div class="mt-3"><button type="button" class="btn btn-outline btn-sm" data-action="kiosk-exit-mode">🔓 Thoát chế độ máy chấm công</button></div>'
+          : '') +
+        '</div>';
     }
   }
 
@@ -33848,7 +33864,13 @@
           }
           return;
         }
+        if (action === 'toggle-salon-expenses-expanded') {
+          uiState.salonExpensesExpanded = !Boolean(uiState.salonExpensesExpanded);
+          renderSalon();
+          return;
+        }
         if (action === 'edit-salon-expenses') {
+          uiState.salonExpensesExpanded = true;
           uiState.salonExpenseEditMode = true;
           renderSalon();
           return;
