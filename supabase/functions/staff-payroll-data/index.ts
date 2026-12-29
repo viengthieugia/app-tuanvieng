@@ -280,6 +280,30 @@ Deno.serve(async (req: Request) => {
     }
     const reqAction = String(reqBody?.action ?? '').trim().toLowerCase();
 
+    if (reqAction === 'mark_milestone_seen') {
+      const periodKey = String(reqBody?.periodKey ?? todayWarsaw.slice(0, 7)).trim();
+      const targetEmpId = String(reqBody?.employeeId ?? '').trim();
+      if (!/^\d{4}-\d{2}$/.test(periodKey) || !targetEmpId) {
+        return reply(400, { error: 'Thiếu periodKey hoặc employeeId.' });
+      }
+      const viewerId = 'staff_' + empId;
+      const upsertSeen = await adminClient
+        .from('salary_milestone_seen')
+        .upsert(
+          {
+            owner_id: ownerId,
+            salon_id: salonId,
+            period_key: periodKey,
+            employee_id: targetEmpId,
+            viewer_id: viewerId,
+            seen_at: new Date().toISOString()
+          },
+          { onConflict: 'owner_id,salon_id,period_key,employee_id,viewer_id', ignoreDuplicates: true }
+        );
+      if (upsertSeen.error) throw upsertSeen.error;
+      return reply(200, { ok: true, periodKey, employeeId: targetEmpId, viewerId });
+    }
+
     if (reqAction === 'save_staff_mascot') {
       const VALID_MASCOTS = new Set(['', 'ty', 'suu', 'dan', 'mao', 'thin', 'ti', 'ngo', 'mui', 'than', 'dau', 'tuat', 'hoi']);
       const mascot = String(reqBody?.mascot ?? '').trim().toLowerCase();
@@ -1070,19 +1094,70 @@ Deno.serve(async (req: Request) => {
     }
 
     const rawAllEmployees = Array.isArray(sRaw?.employees) ? (sRaw?.employees as Json[]) : [];
-    const raceFinishers: Array<{ employeeId: string; employeeName: string }> = [];
+    const existingMsRes = await adminClient
+      .from('salary_milestone_events')
+      .select('employee_id, employee_name, reached_order, reached_at')
+      .eq('owner_id', ownerId)
+      .eq('salon_id', salonId)
+      .eq('period_key', activeYm)
+      .order('reached_order', { ascending: true });
+    const existingEvents = Array.isArray(existingMsRes.data) ? (existingMsRes.data as Json[]) : [];
+    const knownEventIds = new Set(existingEvents.map((ev) => String(ev.employee_id ?? '')));
+    let nextOrder = existingEvents.reduce((mx, ev) => Math.max(mx, Number(ev.reached_order) || 0), 0) + 1;
+
     for (const e of rawAllEmployees) {
       if (!e || e.isHidden === true) continue;
       const eId = String(e.id ?? '').trim();
       const bSal = Math.max(0, Math.trunc(Number(e.baseSalary) || 0));
       if (!eId || bSal <= 0) continue;
-      if ((monthRevByEmpAll[eId] || 0) >= bSal * 2) {
-        raceFinishers.push({
-          employeeId: eId,
-          employeeName: String(e.name ?? 'Nhân viên').trim() || 'Nhân viên'
-        });
+      if ((monthRevByEmpAll[eId] || 0) >= bSal * 2 && !knownEventIds.has(eId)) {
+        const eName = String(e.name ?? 'Nhân viên').trim() || 'Nhân viên';
+        const insEv = await adminClient
+          .from('salary_milestone_events')
+          .upsert(
+            {
+              owner_id: ownerId,
+              salon_id: salonId,
+              period_key: activeYm,
+              employee_id: eId,
+              employee_name: eName,
+              reached_order: nextOrder,
+              reached_at: new Date().toISOString()
+            },
+            { onConflict: 'owner_id,salon_id,period_key,employee_id', ignoreDuplicates: true }
+          );
+        if (!insEv.error) {
+          knownEventIds.add(eId);
+          existingEvents.push({
+            employee_id: eId,
+            employee_name: eName,
+            reached_order: nextOrder,
+            reached_at: new Date().toISOString()
+          });
+          nextOrder++;
+        }
       }
     }
+
+    const raceFinishers = existingEvents
+      .slice()
+      .sort((a, b) => (Number(a.reached_order) || 0) - (Number(b.reached_order) || 0))
+      .map((ev) => ({
+        employeeId: String(ev.employee_id ?? ''),
+        employeeName: String(ev.employee_name ?? 'Nhân viên'),
+        reachedOrder: Number(ev.reached_order) || 1
+      }));
+
+    const seenRes = await adminClient
+      .from('salary_milestone_seen')
+      .select('employee_id')
+      .eq('owner_id', ownerId)
+      .eq('salon_id', salonId)
+      .eq('period_key', activeYm)
+      .eq('viewer_id', 'staff_' + empId);
+    const seenEmployeeIds = Array.isArray(seenRes.data)
+      ? (seenRes.data as Json[]).map((r) => String(r.employee_id ?? '')).filter(Boolean)
+      : [];
 
     return reply(200, {
       ok: true,
@@ -1090,7 +1165,7 @@ Deno.serve(async (req: Request) => {
       salonName: resolvedSalonName,
       settings,
       days,
-      raceMilestones: { periodKey: activeYm, finishers: raceFinishers },
+      raceMilestones: { periodKey: activeYm, finishers: raceFinishers, seenEmployeeIds },
       ...(isManager ? { managerRaceRevenueByEmp } : {}),
       access: {
         email,

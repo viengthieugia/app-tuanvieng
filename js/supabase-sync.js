@@ -7337,6 +7337,114 @@
     return data;
   }
 
+  async function loadOwnerMilestoneState(periodKey) {
+    const client = getClient();
+    const ownerId = getEffectiveOwnerId();
+    const salonId = String(authState.activeSalonId || DEFAULT_SALON_ID).trim() || DEFAULT_SALON_ID;
+    const pk = String(periodKey || '').trim();
+    if (!client || !ownerId || authState.mode !== 'owner' || !/^\d{4}-\d{2}$/.test(pk)) return null;
+    try {
+      const viewerId = 'owner_' + String(ownerId);
+      const [evRes, seenRes] = await Promise.all([
+        client
+          .from('salary_milestone_events')
+          .select('employee_id, employee_name, reached_order')
+          .eq('owner_id', ownerId)
+          .eq('salon_id', salonId)
+          .eq('period_key', pk)
+          .order('reached_order', { ascending: true }),
+        client
+          .from('salary_milestone_seen')
+          .select('employee_id')
+          .eq('owner_id', ownerId)
+          .eq('salon_id', salonId)
+          .eq('period_key', pk)
+          .eq('viewer_id', viewerId)
+      ]);
+      const finishers = Array.isArray(evRes && evRes.data)
+        ? evRes.data.map(function (r) {
+            return {
+              employeeId: String(r.employee_id || ''),
+              employeeName: String(r.employee_name || 'Nhân viên'),
+              reachedOrder: Number(r.reached_order) || 1
+            };
+          })
+        : [];
+      const seenEmployeeIds = Array.isArray(seenRes && seenRes.data)
+        ? seenRes.data.map(function (r) { return String(r.employee_id || ''); }).filter(Boolean)
+        : [];
+      authState.ownerRaceMilestones = { periodKey: pk, finishers: finishers, seenEmployeeIds: seenEmployeeIds };
+      return authState.ownerRaceMilestones;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function recordMilestoneEvent(periodKey, employeeId, employeeName, reachedOrder) {
+    const client = getClient();
+    const ownerId = getEffectiveOwnerId();
+    const salonId = String(authState.activeSalonId || DEFAULT_SALON_ID).trim() || DEFAULT_SALON_ID;
+    if (!client || !ownerId || authState.mode !== 'owner' || !periodKey || !employeeId) return { ok: false };
+    try {
+      await client
+        .from('salary_milestone_events')
+        .upsert(
+          {
+            owner_id: ownerId,
+            salon_id: salonId,
+            period_key: String(periodKey),
+            employee_id: String(employeeId),
+            employee_name: String(employeeName || 'Nhân viên'),
+            reached_order: Math.max(1, Math.trunc(Number(reachedOrder) || 1)),
+            reached_at: new Date().toISOString()
+          },
+          { onConflict: 'owner_id,salon_id,period_key,employee_id', ignoreDuplicates: true }
+        );
+      return { ok: true };
+    } catch (e) {
+      return { ok: false };
+    }
+  }
+
+  async function markMilestoneSeen(periodKey, employeeId) {
+    const client = getClient();
+    if (!client || !periodKey || !employeeId) return { ok: false };
+    if (authState.mode === 'staff') {
+      try {
+        await client.functions.invoke('staff-payroll-data', {
+          body: { action: 'mark_milestone_seen', periodKey: String(periodKey), employeeId: String(employeeId) }
+        });
+        return { ok: true };
+      } catch (e) {
+        return { ok: false };
+      }
+    }
+    if (authState.mode === 'owner') {
+      const ownerId = getEffectiveOwnerId();
+      const salonId = String(authState.activeSalonId || DEFAULT_SALON_ID).trim() || DEFAULT_SALON_ID;
+      if (!ownerId) return { ok: false };
+      try {
+        await client
+          .from('salary_milestone_seen')
+          .upsert(
+            {
+              owner_id: ownerId,
+              salon_id: salonId,
+              period_key: String(periodKey),
+              employee_id: String(employeeId),
+              viewer_id: 'owner_' + String(ownerId),
+              seen_at: new Date().toISOString()
+            },
+            { onConflict: 'owner_id,salon_id,period_key,employee_id,viewer_id', ignoreDuplicates: true }
+          );
+        return { ok: true };
+      } catch (e) {
+        return { ok: false };
+      }
+    }
+    return { ok: false };
+  }
+
   App.supabaseSync = {
     authState: authState,
     init: init,
@@ -7430,6 +7538,9 @@
     generateUniqueStaffCode10: generateUniqueStaffCode10,
     createBackupTransferCode: createBackupTransferCode,
     createBackupTransferCodeByEmail: createBackupTransferCodeByEmail,
-    verifyBackupTransferCode: verifyBackupTransferCode
+    verifyBackupTransferCode: verifyBackupTransferCode,
+    loadOwnerMilestoneState: loadOwnerMilestoneState,
+    recordMilestoneEvent: recordMilestoneEvent,
+    markMilestoneSeen: markMilestoneSeen
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -25336,12 +25336,12 @@
   const MILESTONE_QUOTES = {
     ownerFirst: [
       'Sếp ơi dậy đếm tiền! [Tên NV] vừa xé rào lương cứng đầu tiên, mở bát khét lẹt luôn.',
-      'Báo cáo: [Tên NV] đã cầm chắc lương cứng. Sếp cứ chuẩn bị ví, hôm nay có điềm cháy túi.',
-      'Lụm lúa mở hàng rồi sếp! [Tên NV] cán mốc đầu tiên, mấy đứa kia chắc đang hơi rén.'
+      'Báo cáo: [Tên NV] đã cầm chắc lương cứng. Sếp cứ chuẩn bị tiền đi nhé',
+      'Sếp ơi! [Tên NV] đã cán mốc lương cứng đầu tiên, mấy đứa kia chắc đang hơi rén.'
     ],
     ownerNext: [
-      'Lại thêm một ca thoát kiếp! [Tên NV] vừa qua vạch, lương cứng tháng này sắp bay màu khỏi két của sếp rồi.',
-      'Cập nhật: [Tên NV] đã gia nhập hội ăn lương cứng. Sếp trụ vững nha, còn người nữa kìa.',
+      'Lại thêm một ca về đích! [Tên NV] vừa qua vạch lương cứng, tháng này sếp hên vãi.',
+      'Cập nhật: [Tên NV] đã gia nhập hội ăn lương cứng. tháng này sắp giàu rồi sếp ơi.',
       'Chúc mừng sếp có thêm một chiến thần vượt mốc: [Tên NV]. Tháng này hơi tốn kém nhưng đáng.'
     ],
     selfFirst: [
@@ -25372,14 +25372,32 @@
     alreadyReachedNext: [
       'Hết cô đơn rồi nha, [Tên NV] vừa chui vào hội vượt đích. Giữ ghế top 1 đi kẻo bị cà khịa.',
       'Đồng đội mới điểm danh: [Tên NV]. Coi chừng bị giành spotlight cuối tháng đó.',
-      'Thêm một đứa thoát kiếp lương cứng là [Tên NV]. Giờ hai đứa quay sang trêu mấy người chưa đạt được rồi.'
+      'Thêm một đứa đạt lương cứng là [Tên NV]. Giờ mấy đứa quay sang trêu mấy người chưa đạt được rồi.'
     ]
   };
 
-  function pickMilestoneQuote(pool, empName) {
+  function pickMilestoneQuote(pool, empName, poolKey) {
     const arr = Array.isArray(pool) && pool.length ? pool : [];
     if (!arr.length) return '';
-    const raw = arr[Math.floor(Math.random() * arr.length)] || arr[0];
+    let lastIdx = -1;
+    const lastKey = poolKey ? 'so_luong_milestone_last_idx_' + poolKey : '';
+    if (lastKey) {
+      try {
+        const v = parseInt(localStorage.getItem(lastKey) || '-1', 10);
+        if (Number.isInteger(v) && v >= 0 && v < arr.length) lastIdx = v;
+      } catch (e) { /* ignore */ }
+    }
+    const candidates = [];
+    for (let i = 0; i < arr.length; i++) {
+      if (arr.length <= 1 || i !== lastIdx) candidates.push(i);
+    }
+    const chosenIdx = candidates[Math.floor(Math.random() * candidates.length)] || 0;
+    if (lastKey) {
+      try {
+        localStorage.setItem(lastKey, String(chosenIdx));
+      } catch (e) { /* ignore */ }
+    }
+    const raw = arr[chosenIdx] || arr[0];
     return String(raw).replace(/\[Tên NV\]/g, String(empName || 'Nhân viên'));
   }
 
@@ -25431,20 +25449,48 @@
       });
 
       const serverMs = supaAuth && supaAuth.serverRaceMilestones;
-      if (serverMs && serverMs.periodKey === periodKey && Array.isArray(serverMs.finishers)) {
-        serverMs.finishers.forEach(function (f) {
-          if (f && f.employeeId && !finisherMap[String(f.employeeId)]) {
-            finisherMap[String(f.employeeId)] = {
-              employeeId: String(f.employeeId),
-              employeeName: String(f.employeeName || 'Nhân viên')
-            };
-          }
+      const ownerMs = supaAuth && supaAuth.ownerRaceMilestones;
+      if (isOwnerViewer && (!ownerMs || ownerMs.periodKey !== periodKey) && App.supabaseSync && typeof App.supabaseSync.loadOwnerMilestoneState === 'function' && !uiState._ownerMsLoading) {
+        uiState._ownerMsLoading = true;
+        Promise.resolve(App.supabaseSync.loadOwnerMilestoneState(periodKey)).then(function () {
+          uiState._ownerMsLoading = false;
+          checkAndNotifyBaseSalaryMilestones();
+        }).catch(function () {
+          uiState._ownerMsLoading = false;
         });
+        return;
       }
 
-      const orderedIds = savedOrder.filter(function (id) { return Boolean(finisherMap[id]); });
+      const dbMs = isOwnerViewer ? ownerMs : serverMs;
+      const dbFinishers = dbMs && dbMs.periodKey === periodKey && Array.isArray(dbMs.finishers) ? dbMs.finishers : [];
+      const dbSeenSet = new Set(
+        dbMs && dbMs.periodKey === periodKey && Array.isArray(dbMs.seenEmployeeIds)
+          ? dbMs.seenEmployeeIds.map(String)
+          : []
+      );
+
+      dbFinishers.forEach(function (f) {
+        if (f && f.employeeId && !finisherMap[String(f.employeeId)]) {
+          finisherMap[String(f.employeeId)] = {
+            employeeId: String(f.employeeId),
+            employeeName: String(f.employeeName || 'Nhân viên')
+          };
+        }
+      });
+
+      const orderedIds = dbFinishers.length
+        ? dbFinishers.map(function (f) { return String(f.employeeId); }).filter(function (id) { return Boolean(finisherMap[id]); })
+        : savedOrder.filter(function (id) { return Boolean(finisherMap[id]); });
+      savedOrder.forEach(function (id) {
+        if (finisherMap[id] && orderedIds.indexOf(id) === -1) orderedIds.push(id);
+      });
       Object.keys(finisherMap).forEach(function (id) {
-        if (orderedIds.indexOf(id) === -1) orderedIds.push(id);
+        if (orderedIds.indexOf(id) === -1) {
+          orderedIds.push(id);
+          if (isOwnerViewer && App.supabaseSync && typeof App.supabaseSync.recordMilestoneEvent === 'function') {
+            App.supabaseSync.recordMilestoneEvent(periodKey, id, finisherMap[id].employeeName, orderedIds.length);
+          }
+        }
       });
       if (!orderedIds.length) return;
       try {
@@ -25460,44 +25506,58 @@
         ownIsOver = ownBaseSal > 0 && Boolean(finisherMap[String(viewerEmp.id)]);
       }
 
-      // Find first unseen finisher
+      // Find first unseen finisher (checked against DB seenEmployeeIds + localStorage)
       for (let idx = 0; idx < orderedIds.length; idx++) {
         const fid = orderedIds[idx];
         const fin = finisherMap[fid];
         if (!fin) continue;
         const isFirst = idx === 0;
         const seenKey = 'so_luong_milestone_seen_v1_' + salonId + '_' + periodKey + '_' + viewerId + '_' + fid;
-        let alreadySeen = false;
-        try {
-          alreadySeen = localStorage.getItem(seenKey) === '1';
-        } catch (e) { /* ignore */ }
+        let alreadySeen = dbSeenSet.has(fid);
+        if (!alreadySeen) {
+          try {
+            alreadySeen = localStorage.getItem(seenKey) === '1';
+          } catch (e) { /* ignore */ }
+        }
         if (alreadySeen) continue;
 
         let msgPool = null;
+        let msgPoolKey = '';
         let modalTitle = '🏆 Đạt mốc lương cứng!';
         if (isOwnerViewer) {
-          msgPool = isFirst ? MILESTONE_QUOTES.ownerFirst : MILESTONE_QUOTES.ownerNext;
+          msgPoolKey = isFirst ? 'ownerFirst' : 'ownerNext';
+          msgPool = MILESTONE_QUOTES[msgPoolKey];
           modalTitle = isFirst ? '🎉 Mở bát lương cứng!' : '🎉 Thêm nhân viên vượt mốc!';
         } else if (viewerEmp && String(viewerEmp.id) === fid) {
-          msgPool = isFirst ? MILESTONE_QUOTES.selfFirst : MILESTONE_QUOTES.selfNext;
+          msgPoolKey = isFirst ? 'selfFirst' : 'selfNext';
+          msgPool = MILESTONE_QUOTES[msgPoolKey];
           modalTitle = '🏆 Chúc mừng bạn đã đạt mốc lương cứng!';
         } else if (ownBaseSal > 0 && !ownIsOver) {
-          msgPool = isFirst ? MILESTONE_QUOTES.unreachedFirst : MILESTONE_QUOTES.unreachedNext;
+          msgPoolKey = isFirst ? 'unreachedFirst' : 'unreachedNext';
+          msgPool = MILESTONE_QUOTES[msgPoolKey];
           modalTitle = '🔥 Đồng đội vừa vượt mốc lương cứng!';
         } else if (ownBaseSal <= 0) {
-          msgPool = MILESTONE_QUOTES.noBaseAny;
+          msgPoolKey = 'noBaseAny';
+          msgPool = MILESTONE_QUOTES[msgPoolKey];
           modalTitle = '👏 Tin vui từ đội lương cứng!';
         } else if (ownBaseSal > 0 && ownIsOver && !isFirst) {
-          msgPool = MILESTONE_QUOTES.alreadyReachedNext;
+          msgPoolKey = 'alreadyReachedNext';
+          msgPool = MILESTONE_QUOTES[msgPoolKey];
           modalTitle = '🤝 Hội vượt đích có thêm đồng đội!';
         }
 
         try {
           localStorage.setItem(seenKey, '1');
         } catch (e) { /* ignore */ }
+        if (dbMs && Array.isArray(dbMs.seenEmployeeIds) && dbMs.seenEmployeeIds.indexOf(fid) === -1) {
+          dbMs.seenEmployeeIds.push(fid);
+        }
+        if (App.supabaseSync && typeof App.supabaseSync.markMilestoneSeen === 'function') {
+          App.supabaseSync.markMilestoneSeen(periodKey, fid);
+        }
 
         if (!msgPool) continue;
-        const bodyText = pickMilestoneQuote(msgPool, fin.employeeName);
+        const bodyText = pickMilestoneQuote(msgPool, fin.employeeName, msgPoolKey);
         openModal({
           title: modalTitle,
           bodyHTML: '<p class="mb-0" style="font-size:15px;line-height:1.55;">' + utils.escapeHTML(bodyText) + '</p>',
