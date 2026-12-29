@@ -1086,7 +1086,7 @@
 
   function openEmployeeServiceOrderModal(emp, opts) {
     const o = opts || {};
-    const cols = o.columns === 3 ? 3 : 2;
+    const cols = o.columns === 2 ? 2 : 3;
     const gridClass = cols === 3 ? 'svc-catalog-3col' : 'svc-catalog-2col';
     const ordered = getOrderedServiceCatalogForEmployee(emp || null);
     if (!ordered.length) {
@@ -30656,7 +30656,7 @@
         }
         if (action === 'open-emp-service-order-modal') {
           const emp = getEmployee(uiState.employeePortalEmpId);
-          if (emp) openEmployeeServiceOrderModal(emp);
+          if (emp) openEmployeeServiceOrderModal(emp, { columns: 3 });
           return;
         }
         if (action === 'edit-portal-real-name') {

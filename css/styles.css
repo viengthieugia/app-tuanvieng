@@ -8701,8 +8701,9 @@ body.is-staff-manager [data-action="kiosk-open-setup"] {
   line-height: 1.2;
 }
 
-.svc-catalog-3col .svc-order-price {
-  grid-column: 3;
+.svc-catalog-3col .svc-order-price,
+.svc-catalog-3col .svc-order-row > .text-muted {
+  grid-column: 2 / -1;
   font-size: 11px;
 }
 
@@ -8724,7 +8725,13 @@ body.is-staff-manager [data-action="kiosk-open-setup"] {
     gap: 5px;
   }
   .svc-catalog-3col .svc-order-row {
+    grid-template-columns: 12px 16px minmax(0, 1fr);
+    gap: 2px 3px;
     padding: 6px 5px;
+  }
+  .svc-catalog-3col .svc-drag-handle,
+  .svc-catalog-3col .svc-order-num {
+    font-size: 11px;
   }
   .svc-catalog-3col .svc-order-name {
     font-size: 11px;
