@@ -351,23 +351,24 @@
     const plotH = Math.max(80, height - padT - padB);
     const zeroY = padT + (maxVal / span) * plotH;
 
-    // Compact 2-item legend
-    ctx.font = (isNarrow ? '600 10px' : '600 11px') + ' -apple-system, BlinkMacSystemFont, sans-serif';
+    // Compact 3-item legend (Doanh thu, Lãi ròng lãi = xanh dương, Lãi ròng lỗ = đỏ)
+    ctx.font = (isNarrow ? '600 9.5px' : '600 11px') + ' -apple-system, BlinkMacSystemFont, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     let lx = padL;
     const legendItems = [
       { color: '#0f766e', label: 'Doanh thu' },
-      { color: '#dc2626', label: 'Lãi ròng' }
+      { color: '#2563eb', label: 'Lãi ròng (Lãi)' },
+      { color: '#dc2626', label: 'Lãi ròng (Lỗ)' }
     ];
     legendItems.forEach(function (item) {
       const textW = ctx.measureText(item.label).width;
-      if (lx + 12 + textW <= width - padR + 2) {
+      if (lx + 11 + textW <= width - padR + 2) {
         ctx.fillStyle = item.color;
         ctx.fillRect(lx, 9, 9, 9);
         ctx.fillStyle = '#334155';
-        ctx.fillText(item.label, lx + 12, 13.5);
-        lx += 12 + textW + (isNarrow ? 8 : 14);
+        ctx.fillText(item.label, lx + 11, 13.5);
+        lx += 11 + textW + (isNarrow ? 6 : 12);
       }
     });
 
@@ -446,7 +447,7 @@
       const netVal = Number.isFinite(rawNet) ? Math.trunc(rawNet) : 0;
 
       drawBar(startX, revVal, '#0f766e', false);
-      drawBar(startX + barW + barGap, netVal, '#dc2626', true);
+      drawBar(startX + barW + barGap, netVal, netVal < 0 ? '#dc2626' : '#2563eb', true);
 
       const shortLbl =
         labelStr.length >= 7 && (data.length > 8 || isNarrow)

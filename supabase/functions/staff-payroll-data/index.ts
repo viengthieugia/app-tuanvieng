@@ -1041,11 +1041,23 @@ Deno.serve(async (req: Request) => {
     ).trim();
 
     const days: Array<{ work_date: string; payload: Json }> = [];
+    const managerRaceRevenueByEmp: Record<string, number> = {};
+    const activeYm = todayWarsaw.slice(0, 7);
     for (const row of (dailyRes.data ?? []) as Json[]) {
       const workDate = String(row.work_date ?? '');
       if (!workDate) continue;
       const raw = rowJson(row, ['data', 'record_data', 'payload']);
       if (raw) {
+        if (isManager && workDate.startsWith(activeYm + '-')) {
+          const deList = Array.isArray(raw.dailyEntries) ? (raw.dailyEntries as Json[]) : [];
+          for (const de of deList) {
+            if (!de || de.isOffDay === true) continue;
+            const dEmpId = String(de.employeeId ?? '').trim();
+            if (!dEmpId) continue;
+            const rev = Math.max(0, Math.trunc(Number(de.revenue) || 0));
+            managerRaceRevenueByEmp[dEmpId] = (managerRaceRevenueByEmp[dEmpId] || 0) + rev;
+          }
+        }
         days.push({
           work_date: workDate,
           payload: isManager && workDate === todayWarsaw ? filterManagerTodayPayload(raw) : filterDayPayload(raw, empId)
@@ -1059,6 +1071,7 @@ Deno.serve(async (req: Request) => {
       salonName: resolvedSalonName,
       settings,
       days,
+      ...(isManager ? { managerRaceRevenueByEmp } : {}),
       access: {
         email,
         salon_owner_id: ownerId,

@@ -1598,8 +1598,27 @@
               p_payload: item.payload || {},
               p_affected_employee_ids: Array.isArray(item.affectedEmpIds) && item.affectedEmpIds.length ? item.affectedEmpIds : null
             });
-            if (rpcRes && !rpcRes.error && rpcRes.data && rpcRes.data.ok === true) {
+            if (rpcRes && !rpcRes.error && (!rpcRes.data || rpcRes.data.ok !== false)) {
               itemOk = true;
+            } else if (rpcRes && rpcRes.error && /save_manager_today_daily|PGRST202|42883/i.test(rpcRes.error.message || rpcRes.error.code || '')) {
+              let fnRes = await client.functions.invoke('staff-payroll-data', {
+                body: { action: 'manager_save_today_daily', workDate: item.workDate, payload: item.payload || {} }
+              });
+              if (fnRes && fnRes.error && fnRes.error.context && fnRes.error.context.status === 401) {
+                try {
+                  await client.auth.refreshSession();
+                  fnRes = await client.functions.invoke('staff-payroll-data', {
+                    body: { action: 'manager_save_today_daily', workDate: item.workDate, payload: item.payload || {} }
+                  });
+                } catch (refErr) { /* ignore */ }
+              }
+              if (fnRes && !fnRes.error && fnRes.data && fnRes.data.ok === true) {
+                itemOk = true;
+              } else if (fnRes && fnRes.error) {
+                itemErr = await formatEdgeFunctionError('staff-payroll-data', fnRes.error);
+              } else {
+                itemErr = (fnRes && fnRes.data && fnRes.data.error) || 'Lỗi đồng bộ dữ liệu Quản lý.';
+              }
             } else {
               itemErr = (rpcRes && rpcRes.error && rpcRes.error.message) || (rpcRes && rpcRes.data && rpcRes.data.error) || 'Lỗi đồng bộ dữ liệu Quản lý.';
             }
@@ -1608,11 +1627,24 @@
             if (res && !res.error && res.data && res.data.ok === true) itemOk = true;
             else itemErr = (res && res.error && res.error.message) || 'Lỗi đồng bộ Trả tip.';
           } else if (item.type === 'staff_day' && authState.mode === 'staff') {
-            const res = await client.functions.invoke('staff-payroll-data', {
+            let res = await client.functions.invoke('staff-payroll-data', {
               body: { action: 'save_staff_day', workDate: item.workDate, staffDayEntry: item.payload }
             });
-            if (res && !res.error && res.data && res.data.ok === true) itemOk = true;
-            else itemErr = (res && res.data && res.data.error) || (res && res.error && res.error.message) || 'Lỗi đồng bộ sổ ngày.';
+            if (res && res.error && res.error.context && res.error.context.status === 401) {
+              try {
+                await client.auth.refreshSession();
+                res = await client.functions.invoke('staff-payroll-data', {
+                  body: { action: 'save_staff_day', workDate: item.workDate, staffDayEntry: item.payload }
+                });
+              } catch (refErr) { /* ignore */ }
+            }
+            if (res && !res.error && res.data && res.data.ok === true) {
+              itemOk = true;
+            } else if (res && res.error) {
+              itemErr = await formatEdgeFunctionError('staff-payroll-data', res.error);
+            } else {
+              itemErr = (res && res.data && res.data.error) || 'Lỗi đồng bộ sổ ngày.';
+            }
           } else {
             itemErr = 'Không khớp quyền tài khoản hiện tại.';
           }
@@ -3169,6 +3201,10 @@
       if (!data || data.error || data.ok !== true) {
         throw new Error((data && data.error) || 'Phản hồi không hợp lệ từ máy chủ.');
       }
+      authState.managerRaceRevenueByEmp =
+        data.managerRaceRevenueByEmp && typeof data.managerRaceRevenueByEmp === 'object'
+          ? data.managerRaceRevenueByEmp
+          : null;
 
       const base =
         typeof storage.createDefaultState === 'function'
