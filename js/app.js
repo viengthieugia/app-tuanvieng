@@ -427,7 +427,7 @@
     const sel = String(selectedId || '').trim();
     const list = getSalonDiscountCodes();
     return (
-      '<option value=""' + (!sel ? ' selected' : '') + '>Không giảm giá</option>' +
+      '<option value=""' + (!sel ? ' selected' : '') + '>0% (không giảm giá)</option>' +
       list
         .map(function (d) {
           const isSel = sel && d.id === sel;
@@ -4413,20 +4413,8 @@
     rootEl.innerHTML =
       '<div class="page-header overview-section-header">' +
       '  <h2 class="page-title">Tổng quan ngày hôm nay</h2>' +
-      '  <div class="btn-group overview-section-actions">' +
-      '    <button type="button" id="overview-today-kpi-reset-btn" class="btn btn-xs btn-outline' +
-      (hasCustomTodayKPIOrder ? '' : ' hidden') +
-      '" data-action="reset-overview-today-kpi-order">↺ Đặt lại</button>' +
-      (isOverviewTodayKpiEdit
-        ? '<button type="button" class="btn btn-xs btn-outline" data-action="cancel-overview-today-kpi-edit">Hủy</button>' +
-          '<button type="button" class="btn btn-xs btn-primary is-kpi-edit-btn-active" data-action="toggle-overview-today-kpi-edit">✓ Lưu vị trí</button>'
-        : '<button type="button" class="btn btn-xs btn-outline" data-action="toggle-overview-today-kpi-edit">↕️ Sửa vị trí</button>') +
-      '  </div>' +
       '</div>' +
-      (isOverviewTodayKpiEdit
-        ? '<div class="overview-kpi-edit-hint small text-primary fw-600">Đang bật sửa vị trí · Giữ 1 giây trên ô rồi kéo-thả</div>'
-        : '') +
-      '<div id="overview-today-kpi-grid" class="grid kpi-grid mb-3' + (isOverviewTodayKpiEdit ? ' is-kpi-edit-mode' : '') + '">' +
+      '<div id="overview-today-kpi-grid" class="grid kpi-grid mb-3">' +
       orderedTodayKPICardsHTML +
       '</div>' +
 
@@ -4490,20 +4478,8 @@
 
       '<div class="page-header overview-section-header">' +
       '  <h2 class="page-title">Tổng quan tháng hiện tại</h2>' +
-      '  <div class="btn-group overview-section-actions">' +
-      '    <button type="button" id="overview-kpi-reset-btn" class="btn btn-xs btn-outline' +
-      (hasCustomKPIOrder ? '' : ' hidden') +
-      '" data-action="reset-overview-kpi-order">↺ Đặt lại</button>' +
-      (isOverviewKpiEdit
-        ? '<button type="button" class="btn btn-xs btn-outline" data-action="cancel-overview-kpi-edit">Hủy</button>' +
-          '<button type="button" class="btn btn-xs btn-primary is-kpi-edit-btn-active" data-action="toggle-overview-kpi-edit">✓ Lưu vị trí</button>'
-        : '<button type="button" class="btn btn-xs btn-outline" data-action="toggle-overview-kpi-edit">↕️ Sửa vị trí</button>') +
-      '  </div>' +
       '</div>' +
-      (isOverviewKpiEdit
-        ? '<div class="overview-kpi-edit-hint small text-primary fw-600">Đang bật sửa vị trí · Giữ 1 giây trên ô rồi kéo-thả</div>'
-        : '') +
-      '<div id="overview-kpi-grid" class="grid kpi-grid mb-3' + (isOverviewKpiEdit ? ' is-kpi-edit-mode' : '') + '">' +
+      '<div id="overview-kpi-grid" class="grid kpi-grid mb-3">' +
       orderedKPICardsHTML +
       '</div>' +
 
@@ -9518,27 +9494,11 @@
       buildDailyCloseHistorySectionHTML(isMgrDaily) +
       (isMgrDaily ? buildManagerBackupTodayHistoryCardHTML(activeEmps, d) : '') +
       (!isMgrDaily
-        ? '<div class="ai-scan-box ai-scan-box-bottom mt-3 mb-3">' +
-          '  <div class="ai-scan-actions ai-scan-actions-3">' +
-          (isAIScanUnlocked()
-            ? '    <label class="btn btn-primary btn-sm" style="cursor:pointer">' +
-              '      ' + renderAppIcon('camera') + ' Chụp ảnh sổ' +
-              '      <input id="ai-camera-input" type="file" accept="image/*" capture="environment" class="hidden" />' +
-              '    </label>' +
-              '    <label class="btn btn-indigo btn-sm" style="cursor:pointer">' +
-              '      ' + renderAppIcon('photo') + ' Tải ảnh sổ' +
-              '      <input id="ai-file-input" type="file" accept="image/*" class="hidden" />' +
-              '    </label>'
-            : '    <button type="button" class="btn btn-primary btn-sm is-ai-scan-locked" data-action="unlock-ai-scan" data-ai-target="camera">' +
-              '      🔒 ' + renderAppIcon('camera') + ' Chụp ảnh sổ' +
-              '    </button>' +
-              '    <button type="button" class="btn btn-indigo btn-sm is-ai-scan-locked" data-action="unlock-ai-scan" data-ai-target="file">' +
-              '      🔒 ' + renderAppIcon('photo') + ' Tải ảnh sổ' +
-              '    </button>') +
-          '    <button type="button" class="btn btn-sm ' +
+        ? '<div class="ai-scan-box ai-scan-box-bottom mt-3 mb-3" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
+          '  <span class="small text-muted">Lịch sử admin hoặc quản lý chốt/sửa chữa phiếu chốt sổ</span>' +
+          '  <button type="button" class="btn btn-sm ' +
           (uiState.historyInspectMode ? 'btn-primary' : 'btn-outline') +
-          '" data-action="toggle-daily-history-mode">📜 Lịch sử chốt sổ</button>' +
-          '  </div>' +
+          '" data-action="toggle-daily-history-mode">📜 Lịch sử admin</button>' +
           '</div>'
         : '');
 
@@ -12420,8 +12380,18 @@
       state.salonExpenses && typeof state.salonExpenses === 'object' && !Array.isArray(state.salonExpenses)
         ? state.salonExpenses
         : {};
-    if (!Array.isArray(state.salonExpenses[monthKey])) {
-      state.salonExpenses[monthKey] = calc.getDefaultSalonExpenses(monthKey);
+    const computed = calc.getSalonExpensesForMonth(state, monthKey);
+    const existing = state.salonExpenses[monthKey];
+    const hasExisting = Array.isArray(existing);
+    if (!hasExisting) {
+      state.salonExpenses[monthKey] = computed;
+      const hasRecurringCarry = computed.some(function (it) { return Boolean(it && it.recurring); });
+      if (hasRecurringCarry) {
+        storage.saveStateRaw(state);
+      }
+    } else if (computed.length !== existing.length || JSON.stringify(computed.map(function (x) { return [x.id, x.originId, x.name, x.amount, Boolean(x.recurring)]; })) !== JSON.stringify(existing.map(function (x) { return [x.id, x.originId || x.id, x.name || '', Math.max(0, Math.trunc(Number(x.amount) || 0)), Boolean(x && (x.recurring === true || x.saveForNextMonth === true))]; }))) {
+      state.salonExpenses[monthKey] = computed;
+      storage.saveStateRaw(state);
     }
     return state.salonExpenses[monthKey];
   }
@@ -12439,9 +12409,19 @@
       const parsed = cleaned === '' ? 0 : utils.parsePLN(cleaned, false);
       if (isNaN(parsed)) return;
       target.amount = Math.max(0, parsed);
+    } else if (field === 'recurring') {
+      target.recurring = Boolean(rawValue);
+      target.originId = target.originId || target.id;
+      if (target.recurring && state.salonExpensesDismissed && Array.isArray(state.salonExpensesDismissed[ym])) {
+        state.salonExpensesDismissed[ym] = state.salonExpensesDismissed[ym].filter(function (oid) {
+          return oid !== target.originId;
+        });
+      }
     }
     storage.saveStateRaw(state);
-    updateSalonSummaryDOM();
+    if (field !== 'recurring') {
+      updateSalonSummaryDOM();
+    }
   }
 
   function getSalonExpenseSnapshot(ym) {
@@ -12452,7 +12432,8 @@
           return {
             id: String((it && it.id) || ''),
             name: String((it && it.name) || ''),
-            amount: Math.trunc(Number(it && it.amount) || 0)
+            amount: Math.trunc(Number(it && it.amount) || 0),
+            recurring: Boolean(it && it.recurring)
           };
         })
       );
@@ -12486,7 +12467,7 @@
       employeeName: 'Salon',
       date: ym,
       oldValue: null,
-      newValue: { id: newId, name: '', amount: 0 },
+      newValue: { id: newId, originId: newId, name: '', amount: 0, note: '', recurring: false },
       reason: 'Thêm khoản chi phí vận hành salon',
       description: 'Thêm khoản chi phí salon tháng ' + ym,
       mutate: function (st) {
@@ -12495,12 +12476,15 @@
             ? st.salonExpenses
             : {};
         if (!Array.isArray(st.salonExpenses[ym])) {
-          st.salonExpenses[ym] = calc.getDefaultSalonExpenses(ym);
+          st.salonExpenses[ym] = calc.getSalonExpensesForMonth(st, ym);
         }
         st.salonExpenses[ym].push({
           id: newId,
+          originId: newId,
           name: '',
-          amount: 0
+          amount: 0,
+          note: '',
+          recurring: false
         });
       }
     });
@@ -12541,7 +12525,18 @@
             ? st.salonExpenses
             : {};
         if (!Array.isArray(st.salonExpenses[ym])) {
-          st.salonExpenses[ym] = calc.getDefaultSalonExpenses(ym);
+          st.salonExpenses[ym] = calc.getSalonExpensesForMonth(st, ym);
+        }
+        const oid = target.originId || target.id;
+        if (oid) {
+          st.salonExpensesDismissed =
+            st.salonExpensesDismissed && typeof st.salonExpensesDismissed === 'object' && !Array.isArray(st.salonExpensesDismissed)
+              ? st.salonExpensesDismissed
+              : {};
+          const prevDiss = Array.isArray(st.salonExpensesDismissed[ym]) ? st.salonExpensesDismissed[ym] : [];
+          if (prevDiss.indexOf(oid) === -1) {
+            st.salonExpensesDismissed[ym] = prevDiss.concat([oid]);
+          }
         }
         st.salonExpenses[ym] = st.salonExpenses[ym].filter(function (it) {
           return it.id !== expId;
@@ -12768,7 +12763,7 @@
     if (kpiNetSub) kpiNetSub.textContent = isProfit ? 'Lợi nhuận ròng (Lãi)' : 'Lợi nhuận ròng (Lỗ)';
 
     const expTotalBadge = document.getElementById('salon-exp-total-badge');
-    if (expTotalBadge) expTotalBadge.textContent = 'Tổng chi phí: ' + utils.formatPLN(s.totalOperatingExpenses, true);
+    if (expTotalBadge) expTotalBadge.textContent = utils.formatPLN(s.totalOperatingExpenses, true);
 
     const bdExpEl = document.getElementById('salon-bd-expenses');
     if (bdExpEl) bdExpEl.textContent = '-' + utils.formatPLN(s.totalOperatingExpenses, true);
@@ -12851,11 +12846,6 @@
     const rootEl = document.getElementById('view-salon');
     if (!rootEl) return;
 
-    const s = calc.calculateSalonMonthlySummary(uiState.salonYear, uiState.salonMonth, state);
-    const fin = calc.calculateSalonMonthlyFinanceStats(s.year, s.month, state);
-    const allMonthlyData = calc.calculateMonthlyAggregates(state);
-    const isProfit = s.salonNetIncome >= 0;
-    const monthLabel = s.month + '/' + s.year;
     const supaAuthTab = App.supabaseSync ? App.supabaseSync.authState : null;
     if (supaAuthTab && supaAuthTab.mode === 'staff' && !isStaffManagerMode()) {
       uiState.employeePortalMode = true;
@@ -12869,6 +12859,15 @@
       renderActiveTab();
       return;
     }
+    if (!isStaffManagerMode()) {
+      ensureSalonMonthExpenses(getSalonMonthKey());
+    }
+
+    const s = calc.calculateSalonMonthlySummary(uiState.salonYear, uiState.salonMonth, state);
+    const fin = calc.calculateSalonMonthlyFinanceStats(s.year, s.month, state);
+    const allMonthlyData = calc.calculateMonthlyAggregates(state);
+    const isProfit = s.salonNetIncome >= 0;
+    const monthLabel = s.month + '/' + s.year;
     if (isStaffManagerMode()) {
       const ymPrefixMgr = s.monthKey || (s.year + '-' + (s.month < 10 ? '0' + s.month : String(s.month)));
       const prefixMgr = ymPrefixMgr + '-';
@@ -13187,22 +13186,9 @@
 
             return (
               '<div class="overview-kpi-toolbar">' +
-              '  <span class="small ' + (isSalonKpiEdit ? 'text-primary fw-600' : 'text-light') + '">' +
-              (isSalonKpiEdit
-                ? 'Đang bật sửa vị trí · Giữ 1 giây trên ô rồi kéo-thả'
-                : 'Tổng hợp tài chính tháng ' + monthLabel) +
-              '</span>' +
-              '  <div class="btn-group">' +
-              '    <button type="button" id="salon-kpi-reset-btn" class="btn btn-xs btn-outline' +
-              (hasCustomSalonOrder ? '' : ' hidden') +
-              '" data-action="reset-salon-kpi-order">↺ Đặt lại</button>' +
-              (isSalonKpiEdit
-                ? '<button type="button" class="btn btn-xs btn-outline" data-action="cancel-salon-kpi-edit">Hủy</button>' +
-                  '<button type="button" class="btn btn-xs btn-primary is-kpi-edit-btn-active" data-action="toggle-salon-kpi-edit">✓ Lưu vị trí</button>'
-                : '<button type="button" class="btn btn-xs btn-outline" data-action="toggle-salon-kpi-edit">↕️ Sửa vị trí</button>') +
-              '  </div>' +
+              '  <span class="small text-light">Tổng hợp tài chính tháng ' + monthLabel + '</span>' +
               '</div>' +
-              '<div id="salon-kpi-grid" class="salon-finance-kpis mb-3' + (isSalonKpiEdit ? ' is-kpi-edit-mode' : '') + '">' +
+              '<div id="salon-kpi-grid" class="salon-finance-kpis mb-3">' +
               orderedSalonKPIHTML +
               '</div>'
             );
@@ -13287,6 +13273,7 @@
           '  </div>' +
           '</div>';
         const expenseRowHTMLs = s.expenses.map(function (item) {
+          const isRecurring = Boolean(item.recurring);
           return (
             '<div class="salon-expense-row" data-salon-exp-row="' + utils.escapeHTML(item.id) + '">' +
             '  <input class="input" type="text" data-salon-exp-name="' + utils.escapeHTML(item.id) + '" placeholder="Tên khoản chi (VD: Tiền điện nước, thuế...)" value="' + utils.escapeHTML(item.name) + '"' + lockAttrs + ' />' +
@@ -13297,6 +13284,10 @@
             (isExpEdit
               ? '  <button type="button" class="btn btn-xs btn-danger" data-action="delete-salon-expense" data-exp-id="' + utils.escapeHTML(item.id) + '" title="Xóa khoản chi này">✕</button>'
               : '') +
+            '  <label class="salon-expense-recurring-label' + (isRecurring ? ' is-checked' : '') + '">' +
+            '    <input type="checkbox" class="salon-expense-recurring-chk" data-salon-exp-recurring="' + utils.escapeHTML(item.id) + '"' + (isRecurring ? ' checked' : '') + ' />' +
+            '    <span>Lưu cho tháng sau</span>' +
+            '  </label>' +
             '</div>'
           );
         });
@@ -13754,29 +13745,6 @@
         );
       })() +
 
-      '<details class="card payroll-accordion mb-3" id="settings-gemini-accordion">' +
-      '  <summary class="payroll-accordion-summary">' +
-      '    <h3 class="card-title">' + renderAppIcon('sparkles') + ' Cài đặt Gemini API (Quét ảnh sổ)</h3>' +
-      '    <span class="payroll-accordion-meta">' +
-      '      <span class="small ' + (aiCfg.apiKey ? 'text-success fw-600' : 'text-muted') + '">' +
-      (aiCfg.apiKey ? '✅ Đã cấu hình' : '⚠️ Chưa có API Key') +
-      '</span>' +
-      '      <span class="payroll-accordion-arrow" aria-hidden="true">▼</span>' +
-      '    </span>' +
-      '  </summary>' +
-      '  <div class="payroll-accordion-body">' +
-      renderApiKeySectionHTML({
-        inputId: 'settings-api-key',
-        pasteBtnId: 'btn-paste-settings-api-key',
-        modelSelectId: 'settings-ai-model',
-        statusId: 'settings-api-status',
-        apiKey: aiCfg.apiKey,
-        model: aiCfg.model,
-        showFormButtons: true
-      }) +
-      '  </div>' +
-      '</details>' +
-
       buildSettingsSalonStaffHTML() +
 
       '<div class="card mb-3">' +
@@ -14188,7 +14156,7 @@
     );
 
     return (
-      '<details class="card mt-3 supabase-accordion" id="settings-supabase-accordion">' +
+      '<details class="card mt-3 supabase-accordion hidden" id="settings-supabase-accordion" aria-hidden="true">' +
       '  <summary class="supabase-accordion-summary">' +
       '    <span class="supabase-accordion-title">' +
       '      <span>☁️ Đồng bộ đám mây &amp; Quản trị tài khoản (Supabase)</span>' +
@@ -26452,7 +26420,12 @@
       if (!canvas || typeof canvas.getContext !== 'function') return;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
-      const size = canvas.width;
+      const size = Math.max(160, Math.trunc(Number(canvas.width) || 210));
+      if (canvas.width !== size) canvas.width = size;
+      if (canvas.height !== size) canvas.height = size;
+      ctx.clearRect(0, 0, size, size);
+      const colorLight = '#ffffff';
+      const colorDark = '#000000';
       if (typeof window !== 'undefined' && typeof window.qrcode === 'function') {
         const qr = window.qrcode(0, 'M');
         qr.addData(String(text || 'SLQR'));
@@ -26461,9 +26434,9 @@
         const margin = 2;
         const cell = Math.floor(size / (count + margin * 2));
         const offset = Math.floor((size - cell * count) / 2);
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = colorLight;
         ctx.fillRect(0, 0, size, size);
-        ctx.fillStyle = '#0f172a';
+        ctx.fillStyle = colorDark;
         for (let r = 0; r < count; r++) {
           for (let c = 0; c < count; c++) {
             if (qr.isDark(r, c)) {
@@ -26477,9 +26450,9 @@
       const n = 21;
       const cell = Math.floor(size / (n + 2));
       const offset = Math.floor((size - cell * n) / 2);
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = colorLight;
       ctx.fillRect(0, 0, size, size);
-      ctx.fillStyle = '#0f172a';
+      ctx.fillStyle = colorDark;
       for (let r = 0; r < 7; r++) {
         for (let c = 0; c < 7; c++) {
           if (r === 0 || r === 6 || c === 0 || c === 6 || (r >= 2 && r <= 4 && c >= 2 && c <= 4)) {
@@ -27171,6 +27144,13 @@
         ? (document.getElementById('salon-attendance-body') || document.getElementById('view-attendance'))
         : document.getElementById('view-attendance');
     if (!rootEl) return;
+    if (rootEl.id === 'view-attendance') {
+      const staleSalonBody = document.getElementById('salon-attendance-body');
+      if (staleSalonBody) staleSalonBody.innerHTML = '';
+    } else if (rootEl.id === 'salon-attendance-body') {
+      const staleAttView = document.getElementById('view-attendance');
+      if (staleAttView) staleAttView.innerHTML = '';
+    }
     try {
       stopAttendanceQrTimer();
       const supaAuth = App.supabaseSync ? App.supabaseSync.authState : null;
@@ -27627,9 +27607,13 @@
         })() +
         '</div>';
 
-      const canvas = document.getElementById('attendance-qr-canvas');
+      const canvas = rootEl.querySelector('#attendance-qr-canvas');
       if (qrUnlockedNow && canvas) {
         drawLocalQrMatrix(canvas, token);
+        requestAnimationFrame(function () {
+          const liveCanvas = rootEl.querySelector('#attendance-qr-canvas');
+          if (liveCanvas) drawLocalQrMatrix(liveCanvas, token);
+        });
       }
 
       if (!paused && isOperatingHours) {
@@ -27650,16 +27634,16 @@
             const curSec = Math.floor(Date.now() / 1000);
             const curSlot = Math.floor(curSec / 60);
             const curRemain = 60 - (curSec % 60);
-            const txtEl = document.getElementById('qr-countdown-text');
-            const fillEl = document.getElementById('qr-countdown-fill');
+            const txtEl = rootEl.querySelector('#qr-countdown-text');
+            const fillEl = rootEl.querySelector('#qr-countdown-fill');
             if (txtEl) txtEl.textContent = '⏳ Tự đổi mã sau: ' + curRemain + 's';
             if (fillEl) fillEl.style.width = Math.round((curRemain / 60) * 100) + '%';
             if (curSlot !== lastSlot) {
               lastSlot = curSlot;
               const nextToken = computeLocalQrToken(sid, curSlot, uiState.attendanceQrSalt || 0);
-              const lblEl = document.getElementById('attendance-qr-salon-label');
+              const lblEl = rootEl.querySelector('#attendance-qr-salon-label');
               if (lblEl) lblEl.textContent = qrSalonName + ' / ' + formatQrTimestamp(new Date());
-              drawLocalQrMatrix(document.getElementById('attendance-qr-canvas'), nextToken);
+              drawLocalQrMatrix(rootEl.querySelector('#attendance-qr-canvas'), nextToken);
             }
           } catch (e) { /* ignore */ }
         }, 1000);
@@ -36512,6 +36496,7 @@
                           close2();
                           const resetSid = getActiveSalonIdForLogo();
                           state = storage.createDefaultState();
+                          state.attendanceLogs = [];
                           state.settings = state.settings || {};
                           state.settings.appName = 'Salon của tôi';
                           state.settings.salonLogo = '';
@@ -36521,6 +36506,7 @@
                           if (App.supabaseSync && App.supabaseSync.authState) {
                             App.supabaseSync.authState.salonLogosById = App.supabaseSync.authState.salonLogosById || {};
                             App.supabaseSync.authState.salonLogosById[resetSid] = '';
+                            App.supabaseSync.authState.attendanceLogs = [];
                           }
                           storage.saveStateRaw(state);
                           storage.clearUndoStack();
@@ -36530,6 +36516,10 @@
                           try { localStorage.removeItem('so_luong_staff_mascots_cache_v1'); } catch (errClr) { /* ignore */ }
                           uiState.empCfgDraft = null;
                           uiState.employeesConfigSelectedId = '';
+                          uiState.ownerAttLoadedKey = '';
+                          uiState.empAttLoadedKey = '';
+                          uiState.ownerAttError = '';
+                          uiState.empAttError = '';
                           if (uiState) {
         uiState.employeePortalMode = false;
         uiState.overviewTodayKpiEditMode = false;
@@ -36541,6 +36531,9 @@
                           utils.showToast('Đã đặt lại dữ liệu mặc định sạch.', 'info');
                           renderSystemChrome();
                           renderAll();
+                          if (uiState.activeTab === 'attendance' || (uiState.activeTab === 'salon' && uiState.salonAttendanceOpen)) {
+                            renderAttendance();
+                          }
                         }
                       }
                     ]
@@ -36903,6 +36896,13 @@
 
     document.addEventListener('change', function (e) {
       const t = e.target;
+      if (t && t.hasAttribute && t.hasAttribute('data-salon-exp-recurring')) {
+        const expId = t.getAttribute('data-salon-exp-recurring');
+        const checked = Boolean(t.checked);
+        const lbl = t.closest ? t.closest('.salon-expense-recurring-label') : null;
+        if (lbl) lbl.classList.toggle('is-checked', checked);
+        handleSalonExpenseInput(expId, 'recurring', checked);
+      }
       if (t && t.id && /^att-(default|wd|ovr)-/.test(t.id)) {
         validateAttendanceHoursUI();
       }

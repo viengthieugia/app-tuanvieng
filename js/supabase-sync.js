@@ -665,6 +665,7 @@
       empTipPayments: st.empTipPayments || {},
       periodSupports: st.periodSupports || {},
       salonExpenses: st.salonExpenses || {},
+      salonExpensesDismissed: st.salonExpensesDismissed || {},
       salonCashCollections: st.salonCashCollections || {},
       closedPeriods: Array.isArray(st.closedPeriods) ? st.closedPeriods : [],
       cleanResetVersion:
@@ -746,6 +747,9 @@
     }
     if (payload.salonExpenses && typeof payload.salonExpenses === 'object') {
       st.salonExpenses = payload.salonExpenses;
+    }
+    if (payload.salonExpensesDismissed && typeof payload.salonExpensesDismissed === 'object' && !Array.isArray(payload.salonExpensesDismissed)) {
+      st.salonExpensesDismissed = payload.salonExpensesDismissed;
     }
     if (payload.salonCashCollections && typeof payload.salonCashCollections === 'object') {
       st.salonCashCollections = payload.salonCashCollections;
@@ -1816,6 +1820,16 @@
       if (delRes && delRes.error) {
         console.error('resetCurrentSalonData delete daily_records error:', delRes.error);
       }
+
+      const delAttRes = await client
+        .from('attendance_logs')
+        .delete()
+        .eq('salon_owner_id', userId)
+        .eq('salon_id', salonId);
+      if (delAttRes && delAttRes.error) {
+        console.error('resetCurrentSalonData delete attendance_logs error:', delAttRes.error);
+      }
+      authState.attendanceLogs = [];
 
       // Revoke/delete all staff & manager accounts belonging to this salon (never touch Owner or Super Admin)
       const ownerEmail = normalizeEmail(authState.session && authState.session.user ? authState.session.user.email : '');

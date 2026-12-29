@@ -80,6 +80,7 @@
       salonCashCollections: {},
       empTipPayments: {},
       salonExpenses: {},
+      salonExpensesDismissed: {},
       closedPeriods: [],
       auditLogs: [],
       meta: {
@@ -116,6 +117,7 @@
         salonDayNotes: state.salonDayNotes || {},
         empTipPayments: state.empTipPayments || {},
         salonExpenses: state.salonExpenses || {},
+        salonExpensesDismissed: state.salonExpensesDismissed || {},
         closedPeriods: state.closedPeriods
       })
     );
@@ -355,6 +357,12 @@
         typeof parsed.salonExpenses === 'object' &&
         !Array.isArray(parsed.salonExpenses)
           ? parsed.salonExpenses
+          : {};
+      parsed.salonExpensesDismissed =
+        parsed.salonExpensesDismissed &&
+        typeof parsed.salonExpensesDismissed === 'object' &&
+        !Array.isArray(parsed.salonExpensesDismissed)
+          ? parsed.salonExpensesDismissed
           : {};
       parsed.closedPeriods = Array.isArray(parsed.closedPeriods) ? parsed.closedPeriods : [];
       parsed.auditLogs = Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [];
@@ -747,6 +755,7 @@
     state.salonDayNotes = before.salonDayNotes || {};
     state.empTipPayments = before.empTipPayments || {};
     state.salonExpenses = before.salonExpenses || {};
+    state.salonExpensesDismissed = before.salonExpensesDismissed || {};
     state.closedPeriods = before.closedPeriods;
 
     state.auditLogs.unshift({

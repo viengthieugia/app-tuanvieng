@@ -4986,6 +4986,36 @@ button.emp-stat-box.is-clickable:active {
   border: 1px solid var(--border);
 }
 
+.salon-expense-recurring-label {
+  grid-column: 1 / -1;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-light);
+  cursor: pointer;
+  user-select: none;
+  min-height: 26px;
+  padding: 2px 4px;
+  border-radius: 6px;
+  width: fit-content;
+}
+
+.salon-expense-recurring-label.is-checked {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.salon-expense-recurring-chk {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
+  cursor: pointer;
+  margin: 0;
+  flex-shrink: 0;
+}
+
 .salon-expense-amount-wrap {
   position: relative;
   display: flex;

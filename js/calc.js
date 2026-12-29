@@ -1627,23 +1627,109 @@
 
   function getDefaultSalonExpenses(monthKey) {
     return [
-      { id: 'exp_rent_' + monthKey, name: 'Tiền thuê lokal', amount: 0 },
-      { id: 'exp_supply_' + monthKey, name: 'Tiền mua đồ', amount: 0 }
+      { id: 'exp_rent_' + monthKey, originId: 'exp_rent', name: 'Tiền thuê lokal', amount: 0, note: '', recurring: false },
+      { id: 'exp_supply_' + monthKey, originId: 'exp_supply', name: 'Tiền mua đồ', amount: 0, note: '', recurring: false }
     ];
   }
 
-  function getSalonExpensesForMonth(state, monthKey) {
-    const map = state && state.salonExpenses;
-    if (map && Array.isArray(map[monthKey])) {
-      return map[monthKey].map(function (item) {
-        return {
-          id: item.id,
-          name: typeof item.name === 'string' ? item.name : '',
-          amount: Math.max(0, Math.trunc(Number(item.amount) || 0))
-        };
-      });
+  function shiftMonthKey(monthKey, delta) {
+    const m = /^(\d{4})-(\d{2})$/.exec(String(monthKey || ''));
+    if (!m) return '';
+    const d = new Date(Number(m[1]), Number(m[2]) - 1 + delta, 1);
+    const y = d.getFullYear();
+    const mo = d.getMonth() + 1;
+    return y + '-' + (mo < 10 ? '0' + mo : String(mo));
+  }
+
+  function normalizeSalonExpenseItem(item) {
+    const id = item && item.id ? String(item.id) : '';
+    let originId = item && item.originId ? String(item.originId) : '';
+    if (!originId) {
+      if (id.indexOf('exp_rent_') === 0) originId = 'exp_rent';
+      else if (id.indexOf('exp_supply_') === 0) originId = 'exp_supply';
+      else originId = id;
     }
-    return getDefaultSalonExpenses(monthKey);
+    return {
+      id: id,
+      originId: originId,
+      name: item && typeof item.name === 'string' ? item.name : '',
+      amount: Math.max(0, Math.trunc(Number(item && item.amount) || 0)),
+      note: item && typeof item.note === 'string' ? item.note : '',
+      recurring: Boolean(item && (item.recurring === true || item.saveForNextMonth === true))
+    };
+  }
+
+  function getSalonExpensesForMonth(state, monthKey, _depth) {
+    const depth = Number(_depth) || 0;
+    const map = state && state.salonExpenses && typeof state.salonExpenses === 'object' && !Array.isArray(state.salonExpenses)
+      ? state.salonExpenses
+      : {};
+    const hasOwnMonth = Array.isArray(map[monthKey]);
+    const baseList = hasOwnMonth
+      ? map[monthKey].map(normalizeSalonExpenseItem)
+      : getDefaultSalonExpenses(monthKey);
+
+    if (depth >= 24) return baseList;
+
+    const existingMonths = Object.keys(map).filter(function (k) {
+      return /^\d{4}-\d{2}$/.test(k) && Array.isArray(map[k]);
+    }).sort();
+    if (!existingMonths.length) return baseList;
+
+    const minMonth = existingMonths[0];
+    const prevKey = shiftMonthKey(monthKey, -1);
+    if (!prevKey || prevKey < minMonth) return baseList;
+
+    const prevList = getSalonExpensesForMonth(state, prevKey, depth + 1);
+    const recurringCandidates = prevList.filter(function (it) {
+      return it.recurring === true && (String(it.name || '').trim() !== '' || it.amount > 0);
+    });
+    if (!recurringCandidates.length) return baseList;
+
+    const dismissedMap = state && state.salonExpensesDismissed && typeof state.salonExpensesDismissed === 'object'
+      ? state.salonExpensesDismissed
+      : {};
+    const dismissedSet = new Set(Array.isArray(dismissedMap[monthKey]) ? dismissedMap[monthKey] : []);
+
+    const result = baseList.slice();
+    recurringCandidates.forEach(function (cand) {
+      const oid = cand.originId || cand.id;
+      if (!oid || dismissedSet.has(oid)) return;
+      const existingIdx = result.findIndex(function (it) {
+        return (it.originId || it.id) === oid;
+      });
+      if (existingIdx !== -1) {
+        const cur = result[existingIdx];
+        const isUntouchedDefault =
+          (oid === 'exp_rent' || oid === 'exp_supply') &&
+          cur.amount === 0 &&
+          !cur.recurring &&
+          (cur.name === 'Tiền thuê lokal' || cur.name === 'Tiền mua đồ');
+        if (isUntouchedDefault) {
+          result[existingIdx] = {
+            id: cur.id,
+            originId: oid,
+            name: cand.name,
+            amount: cand.amount,
+            note: cand.note || '',
+            recurring: true
+          };
+        }
+        return;
+      }
+      result.push({
+        id: (oid === 'exp_rent' || oid === 'exp_supply')
+          ? (oid + '_' + monthKey)
+          : ('exp_rec_' + monthKey + '_' + oid),
+        originId: oid,
+        name: cand.name,
+        amount: cand.amount,
+        note: cand.note || '',
+        recurring: true
+      });
+    });
+
+    return result;
   }
 
   /**
