@@ -340,9 +340,9 @@
       ? state.settings.serviceCatalog
       : null;
     const cachedCatalog = readServiceCatalogCache();
-    const raw = (stateCatalog && stateCatalog.length > 0)
+    const raw = stateCatalog !== null
       ? stateCatalog
-      : (cachedCatalog !== null ? cachedCatalog : (stateCatalog || []));
+      : (cachedCatalog !== null ? cachedCatalog : []);
     const seen = new Set();
     const out = [];
     raw.forEach(function (item, idx) {
@@ -390,9 +390,9 @@
       ? state.settings.discountCodes
       : null;
     const cachedCodes = readDiscountCodesCache();
-    const raw = (stateCodes && stateCodes.length > 0)
+    const raw = stateCodes !== null
       ? stateCodes
-      : (cachedCodes !== null ? cachedCodes : (stateCodes || []));
+      : (cachedCodes !== null ? cachedCodes : []);
     const seen = new Set();
     const out = [];
     raw.forEach(function (item, idx) {
@@ -468,6 +468,88 @@
 
   function updateEmpLogDiscountPreview() {
     updateDiscountPreviewByIds('emp-log-discount-preview', 'emp-log-amount', 'emp-log-discount');
+  }
+
+  function buildEditLogDiscountSectionHTML(item) {
+    const curDiscId = String((item && item.discountId) || '').trim();
+    const curDiscPct = Math.min(100, Math.max(0, Math.round(Number(item && item.discountPercent) || 0)));
+    const curDiscName = String((item && item.discountName) || '').trim();
+    const activeMatch = curDiscId ? findSalonDiscountById(curDiscId) : null;
+    let optionsHTML = buildDiscountOptionsHTML(activeMatch ? activeMatch.id : '');
+    if (!activeMatch && curDiscPct > 0) {
+      const legacyLabel = (curDiscName || 'Mã giảm giá cũ') + ' (-' + curDiscPct + '%)';
+      optionsHTML +=
+        '<option value="__legacy__" selected>' + utils.escapeHTML(legacyLabel) + '</option>';
+    }
+    return (
+      '<div class="form-group mb-2">' +
+      '  <label class="form-label" for="edit-log-discount">Mã giảm giá (%)</label>' +
+      '  <select id="edit-log-discount" class="input">' + optionsHTML + '</select>' +
+      '  <div id="edit-log-discount-preview" class="small text-muted mt-1 hidden"></div>' +
+      '</div>'
+    );
+  }
+
+  function resolveEditLogDiscountResult(item, baseAmt, discSelectEl) {
+    const base = Math.max(0, Math.trunc(Number(baseAmt) || 0));
+    const selVal = discSelectEl ? String(discSelectEl.value || '').trim() : '';
+    if (selVal === '__legacy__') {
+      const pct = Math.min(100, Math.max(0, Math.round(Number(item && item.discountPercent) || 0)));
+      const calcDisc = computeDiscountedAmount(base, pct);
+      return {
+        amount: calcDisc.finalAmount,
+        originalAmount: calcDisc.baseAmount,
+        discountId: String((item && item.discountId) || '').trim(),
+        discountName: String((item && item.discountName) || '').trim(),
+        discountPercent: calcDisc.percent,
+        discountAmount: calcDisc.discountAmount
+      };
+    }
+    const discObj = selVal ? findSalonDiscountById(selVal) : null;
+    if (discObj && discObj.percent > 0) {
+      const calcDisc = computeDiscountedAmount(base, discObj.percent);
+      return {
+        amount: calcDisc.finalAmount,
+        originalAmount: calcDisc.baseAmount,
+        discountId: discObj.id,
+        discountName: discObj.name,
+        discountPercent: calcDisc.percent,
+        discountAmount: calcDisc.discountAmount
+      };
+    }
+    return {
+      amount: base,
+      originalAmount: base,
+      discountId: '',
+      discountName: '',
+      discountPercent: 0,
+      discountAmount: 0
+    };
+  }
+
+  function bindEditLogDiscountPreview(item) {
+    const amtEl = document.getElementById('edit-log-amount');
+    const discEl = document.getElementById('edit-log-discount');
+    const previewEl = document.getElementById('edit-log-discount-preview');
+    const refresh = function () {
+      if (!previewEl) return;
+      const rawDigits = amtEl ? String(amtEl.value || '').replace(/\D/g, '').slice(0, 6) : '';
+      const baseAmt = rawDigits ? parseInt(rawDigits, 10) : 0;
+      const res = resolveEditLogDiscountResult(item, baseAmt, discEl);
+      if (res.discountPercent <= 0 || baseAmt <= 0) {
+        previewEl.textContent = '';
+        previewEl.classList.add('hidden');
+        return;
+      }
+      previewEl.innerHTML =
+        'Gốc: <strong>' + utils.formatPLN(res.originalAmount, true) + '</strong> · ' +
+        'Giảm ' + res.discountPercent + '% (<strong>-' + utils.formatPLN(res.discountAmount, true) + '</strong>) → ' +
+        'Thành tiền: <strong>' + utils.formatPLN(res.amount, true) + '</strong>';
+      previewEl.classList.remove('hidden');
+    };
+    if (amtEl) amtEl.addEventListener('input', refresh);
+    if (discEl) discEl.addEventListener('change', refresh);
+    refresh();
   }
 
   function getOrderedServiceCatalogForEmployee(emp) {
@@ -3335,6 +3417,19 @@
   }
 
   function shiftOverviewChartMonth(delta) {
+    const supaAuthTab = App.supabaseSync ? App.supabaseSync.authState : null;
+    if (supaAuthTab && supaAuthTab.mode === 'staff' && !isStaffManagerMode()) {
+      uiState.employeePortalMode = true;
+      uiState.activeTab = 'employee-portal';
+      document.querySelectorAll('.nav-btn').forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-tab') === 'employee-portal');
+      });
+      document.querySelectorAll('.tab-view').forEach(function (v) {
+        v.classList.toggle('active', v.id === 'view-employee-portal');
+      });
+      renderActiveTab();
+      return;
+    }
     if (isStaffManagerMode()) {
       const nowDt = new Date();
       uiState.overviewChartYear = nowDt.getFullYear();
@@ -4068,6 +4163,19 @@
   function renderOverview() {
     const rootEl = document.getElementById('view-overview');
     if (!rootEl) return;
+    const supaAuthTab = App.supabaseSync ? App.supabaseSync.authState : null;
+    if (supaAuthTab && supaAuthTab.mode === 'staff' && !isStaffManagerMode()) {
+      uiState.employeePortalMode = true;
+      uiState.activeTab = 'employee-portal';
+      document.querySelectorAll('.nav-btn').forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-tab') === 'employee-portal');
+      });
+      document.querySelectorAll('.tab-view').forEach(function (v) {
+        v.classList.toggle('active', v.id === 'view-employee-portal');
+      });
+      renderActiveTab();
+      return;
+    }
     if (isStaffManagerMode()) {
       rootEl.innerHTML = '';
       return;
@@ -4176,7 +4284,8 @@
     const revSalExpense = Math.max(0, Math.trunc(Number(salonMonthSum && salonMonthSum.totalEmployeeRevenueSalary) || 0));
     const bonusExpense = Math.max(0, Math.trunc(Number(salonMonthSum && salonMonthSum.totalEmployeeOtherBonus) || 0));
     const reviewExpense = Math.trunc(Number(salonMonthSum && salonMonthSum.totalEmployeeReviewNet) || 0);
-    const totalExpenseVal = revSalExpense + bonusExpense + opExpVal + reviewExpense;
+    const offDedExpense = Math.max(0, Math.trunc(Number(salonMonthSum && salonMonthSum.totalEmployeeOffDeduction) || 0));
+    const totalExpenseVal = revSalExpense + bonusExpense + opExpVal + reviewExpense - coldPenaltyVal - offDedExpense;
 
     const todaySummary = getOverviewTodayFinanceSummary();
 
@@ -4193,7 +4302,7 @@
         todaySummary.totalCashRemaining < 0
           ? utils.formatSignedPLN(todaySummary.totalCashRemaining)
           : utils.formatPLN(todaySummary.totalCashRemaining),
-        'TM chưa thu + TM hiện có ngày',
+        'Tổng tiền mặt chưa thu',
         todaySummary.totalCashRemaining < 0 ? 'loss-card kpi-value-red' : 'owner-card kpi-value-green',
         'totalCashRemaining'
       )
@@ -4565,11 +4674,13 @@
       const showRevRow = calc.isReviewFeatureEnabled(state) || rNet !== 0;
       const revSal = Math.trunc(Number(safeSum.revenueSalary) || 0);
       const penVal = Math.max(0, Math.trunc(Number(safeSum.totalPenalty) || 0));
+      const offDedVal = Math.max(0, Math.trunc(Number(safeSum.totalOffDeduction) || 0));
       const advVal = Math.max(0, Math.trunc(Number(safeSum.totalAdvance) || 0));
+      const prevDebtVal = Math.max(0, Math.trunc(Number(safeSum.prevPeriodDebt) || 0));
       const supportVal = Math.max(0, Math.trunc(Number(safeSum.supportAmount) || 0));
       const zusVal = safeSum && safeSum.isSnapshot ? Math.max(0, Math.trunc(Number(safeSum.totalZus) || 0)) : 0;
       const displayNetPay = excludeZus
-        ? revSal + unpaidTip + bVal + rNet + supportVal - penVal - advVal
+        ? revSal + unpaidTip + bVal + rNet + supportVal - penVal - offDedVal - advVal - prevDebtVal
         : Math.trunc(Number(safeSum.netPay) || 0);
 
       const supportLabel =
@@ -4590,6 +4701,9 @@
           : '') +
         '<div class="summary-line"><span>Tip chưa trả / Tổng tip</span><strong class="money text-success">' + utils.formatPLN(unpaidTip, false) + ' / ' + utils.formatPLN(totTip, false) + '</strong></div>' +
         '<div class="summary-line"><span>' + utils.escapeHTML(supportLabel) + '</span><strong class="money ' + (supportVal > 0 ? 'text-success' : 'text-muted') + '">' + (supportVal > 0 ? '+' + utils.formatPLN(supportVal, true) : '0') + '</strong></div>' +
+        (prevDebtVal > 0
+          ? '<div class="summary-line"><span>Nợ lương kỳ trước (-)</span><strong class="money text-danger">-' + utils.formatPLN(prevDebtVal, true) + '</strong></div>'
+          : '') +
         (function () {
           const offVal = Math.max(0, Math.trunc(Number(safeSum.totalOffDeduction) || 0));
           return offVal > 0
@@ -5784,6 +5898,19 @@
     if (!rootEl) return;
 
     const workingEmps = getActiveEmployees();
+    const supaAuthTab = App.supabaseSync ? App.supabaseSync.authState : null;
+    if (supaAuthTab && supaAuthTab.mode === 'staff' && !isStaffManagerMode()) {
+      uiState.employeePortalMode = true;
+      uiState.activeTab = 'employee-portal';
+      document.querySelectorAll('.nav-btn').forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-tab') === 'employee-portal');
+      });
+      document.querySelectorAll('.tab-view').forEach(function (v) {
+        v.classList.toggle('active', v.id === 'view-employee-portal');
+      });
+      renderActiveTab();
+      return;
+    }
     if (isStaffManagerMode()) {
       rootEl.innerHTML =
         '<div class="page-header">' +
@@ -5920,8 +6047,8 @@
               '      <div class="summary-line"><span>' + utils.escapeHTML(getBonusLabel(state)) + '</span><span class="money">' + bonusCellHTML + '</span></div>' +
               '      <div class="summary-line"><span>Tạm ứng</span><span class="money text-warning">-' + utils.formatPLN(s.totalAdvance || 0) + '</span></div>' +
               '      <div class="summary-line"><span>Tip chưa trả</span><span class="money text-success">+' + utils.formatPLN(unpaidTipVal, true) + '</span></div>' +
-              '      <div class="summary-line"><span>Chủ còn lại</span><span class="money fw-bold" style="color:var(--indigo)">' + utils.formatPLN(s.ownerRemaining, true) + '</span></div>' +
               '      <div class="summary-line"><span>Đánh giá</span><span>' + ratingHTML + '</span></div>' +
+              '      <div class="summary-line"><span>Chủ còn lại</span><span class="money fw-bold" style="color:var(--indigo)">' + utils.formatPLN(s.ownerRemaining, true) + '</span></div>' +
               '      <div class="payroll-row-detail-actions">' +
               (!s.isSnapshot
                 ? '        <button type="button" class="btn btn-xs btn-outline" data-action="edit-payslip-off-deduct" data-emp-id="' + utils.escapeHTML(s.employeeId) + '" data-start="' + utils.escapeHTML(s.startDate) + '" data-end="' + utils.escapeHTML(s.endDate) + '">✏️ Trừ ngày nghỉ</button>'
@@ -6609,15 +6736,11 @@
         finStats = calc.calculateSalonMonthlyFinanceStats(tYear, tMonth, state) || finStats;
       }
     } catch (err) { /* safe fallback */ }
-    const todayUncollectedInStats =
-      finToday && finToday.cash !== null && !finToday.cashCollected
-        ? Math.max(0, Math.trunc(Number(finToday.cash) || 0))
-        : 0;
     const uncollectedCash = Math.max(
       0,
-      Math.trunc(Number(finStats && finStats.uncollectedSalonCash) || 0) - todayUncollectedInStats
+      Math.trunc(Number(finStats && finStats.uncollectedSalonCash) || 0)
     );
-    const totalCashRemaining = uncollectedCash + todayAvailableCash;
+    const totalCashRemaining = uncollectedCash;
 
     return {
       todayISO: todayISO,
@@ -6753,8 +6876,7 @@
         title: '💵 Chi tiết Tổng tiền mặt còn lại',
         bodyHTML:
           '<div class="payslip-summary-box">' +
-          '  <div class="summary-line"><span>Tiền mặt chưa thu <span class="small text-muted">(trên lịch)</span></span><strong class="money text-warning">' + utils.formatPLN(td.uncollectedCash, true) + '</strong></div>' +
-          '  <div class="summary-line"><span>Tiền mặt hiện có trong ngày <span class="small text-muted">(' + utils.formatDateVN(td.todayISO).slice(0, 5) + ')</span></span><strong class="money ' + (td.todayAvailableCash < 0 ? 'text-danger' : 'text-success') + '">' + utils.formatSignedPLN(td.todayAvailableCash, true) + '</strong></div>' +
+          '  <div class="summary-line"><span>Tổng tiền mặt chưa thu <span class="small text-muted">(trên lịch)</span></span><strong class="money text-warning">' + utils.formatPLN(td.uncollectedCash, true) + '</strong></div>' +
           '  <div class="summary-line total"><span>Tổng tiền mặt còn lại</span><strong class="money ' + (td.totalCashRemaining < 0 ? 'text-danger' : 'text-success') + '" style="font-size:15px">' + utils.formatSignedPLN(td.totalCashRemaining, true) + '</strong></div>' +
           '</div>',
         buttons: [{ label: 'Đóng', className: 'btn-primary' }]
@@ -8568,11 +8690,7 @@
         '</div>'
       : '';
 
-    const monthlyDailyExp =
-      calc && typeof calc.getSalonDailyExpensesForMonth === 'function'
-        ? (calc.getSalonDailyExpensesForMonth(state, ymPrefix).total || 0)
-        : 0;
-    const monthlyCashRemaining = monthlySalonCash - monthlySalonCashCollected - monthlyDailyExp;
+    const monthlyCashRemaining = Math.max(0, monthlySalonCash - monthlySalonCashCollected);
     const remColorStyle =
       monthlyCashRemaining < 0 ? 'color:#dc2626;' : monthlyCashRemaining > 0 ? 'color:#15803d;' : '';
     const remDisplayText =
@@ -9526,7 +9644,17 @@
     const dayRevVal = hasRev ? Math.max(0, Math.trunc(Number(entry.revenue) || 0)) : 0;
     const dayTipVal = hasTip ? Math.max(0, Math.trunc(Number(entry.tip) || 0)) : 0;
     const dailyEarned = calc.applySplitRounding(dayRevVal, roundingMode) + dayTipVal;
-    const periodSummary = calc.getActivePeriodSummary(emp, state);
+    const dailyMonthRange =
+      typeof utils.getCalendarMonthRange === 'function'
+        ? utils.getCalendarMonthRange(dateISO)
+        : { startDate: emp.periodStart, endDate: emp.periodEnd };
+    const dailySnap =
+      typeof calc.findClosedPeriodExact === 'function'
+        ? calc.findClosedPeriodExact(emp.id, dailyMonthRange.startDate, dailyMonthRange.endDate, state.closedPeriods)
+        : null;
+    const periodSummary = dailySnap
+      ? calc.calculateEmployeePayroll(emp, dailyMonthRange.startDate, dailyMonthRange.endDate, state)
+      : calc.calculateEmployeePayroll(emp, dailyMonthRange.startDate, dailyMonthRange.endDate, state);
     const periodTotalRevenue = Math.max(0, Math.trunc(Number(periodSummary && periodSummary.totalRevenue) || 0));
     const periodHalfRevenue = calc.applySplitRounding(periodTotalRevenue, roundingMode);
     const periodTip = Math.max(0, Math.trunc(Number(periodSummary && periodSummary.totalTip) || 0));
@@ -9550,8 +9678,8 @@
       }
       return (startISO || '') + '–' + (endISO || '');
     };
-    const periodShortRange = formatShortPeriod(emp.periodStart, emp.periodEnd);
-    const periodFullRange = utils.formatDateVN(emp.periodStart) + ' – ' + utils.formatDateVN(emp.periodEnd);
+    const periodShortRange = formatShortPeriod(dailyMonthRange.startDate, dailyMonthRange.endDate);
+    const periodFullRange = utils.formatDateVN(dailyMonthRange.startDate) + ' – ' + utils.formatDateVN(dailyMonthRange.endDate);
 
     const hasExplicitCollapse =
       uiState.collapsedCards &&
@@ -10859,6 +10987,19 @@
   function renderPayroll() {
     const rootEl = document.getElementById('daily-payroll-body') || document.getElementById('view-payroll');
     if (!rootEl) return;
+    const supaAuthTab = App.supabaseSync ? App.supabaseSync.authState : null;
+    if (supaAuthTab && supaAuthTab.mode === 'staff' && !isStaffManagerMode()) {
+      uiState.employeePortalMode = true;
+      uiState.activeTab = 'employee-portal';
+      document.querySelectorAll('.nav-btn').forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-tab') === 'employee-portal');
+      });
+      document.querySelectorAll('.tab-view').forEach(function (v) {
+        v.classList.toggle('active', v.id === 'view-employee-portal');
+      });
+      renderActiveTab();
+      return;
+    }
     if (isStaffManagerMode()) {
       rootEl.innerHTML = '';
       return;
@@ -11164,8 +11305,8 @@
             '      <div class="summary-line"><span>' + utils.escapeHTML(getBonusLabel(state)) + '</span><span class="money">' + bonusCellHTML + '</span></div>' +
             '      <div class="summary-line"><span>Tạm ứng</span><span class="' + cellMap.advance.cls + '">' + cellMap.advance.html + '</span></div>' +
             '      <div class="summary-line"><span>Tip chưa trả</span><span class="' + cellMap.unpaidTip.cls + '">' + cellMap.unpaidTip.html + '</span></div>' +
-            '      <div class="summary-line"><span>Chủ còn lại</span><span class="money fw-bold" style="color:var(--indigo)">' + utils.formatPLN(s.ownerRemaining, true) + '</span></div>' +
             '      <div class="summary-line"><span>Đánh giá</span><span>' + buildEmployeeStarSummaryHTML(s.employeeId, s.startDate, s.endDate) + '</span></div>' +
+            '      <div class="summary-line"><span>Chủ còn lại</span><span class="money fw-bold" style="color:var(--indigo)">' + utils.formatPLN(s.ownerRemaining, true) + '</span></div>' +
             '      <div class="payroll-row-detail-actions">' +
             (!s.isSnapshot
               ? '        <button type="button" class="btn btn-xs btn-outline" data-action="edit-payslip-off-deduct" data-emp-id="' + utils.escapeHTML(s.employeeId) + '" data-start="' + utils.escapeHTML(s.startDate) + '" data-end="' + utils.escapeHTML(s.endDate) + '">✏️ Trừ ngày nghỉ</button>'
@@ -11366,6 +11507,19 @@
   function renderPayslips() {
     const rootEl = document.getElementById('payroll-payslips-section') || document.getElementById('view-payslips');
     if (!rootEl) return;
+    const supaAuthTab = App.supabaseSync ? App.supabaseSync.authState : null;
+    if (supaAuthTab && supaAuthTab.mode === 'staff' && !isStaffManagerMode()) {
+      uiState.employeePortalMode = true;
+      uiState.activeTab = 'employee-portal';
+      document.querySelectorAll('.nav-btn').forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-tab') === 'employee-portal');
+      });
+      document.querySelectorAll('.tab-view').forEach(function (v) {
+        v.classList.toggle('active', v.id === 'view-employee-portal');
+      });
+      renderActiveTab();
+      return;
+    }
     if (isStaffManagerMode()) {
       rootEl.innerHTML = '';
       return;
@@ -12338,12 +12492,20 @@
     if (newInp) setTimeout(function () { newInp.focus(); }, 20);
   }
 
-  function handleDeleteSalonExpense(expId) {
+  async function handleDeleteSalonExpense(expId) {
     if (!uiState.salonExpenseEditMode) return;
     const ym = getSalonMonthKey();
     const currentList = calc.getSalonExpensesForMonth(state, ym);
     const target = currentList.find(function (it) { return it.id === expId; });
     if (!target) return;
+
+    const conf = await askConfirm({
+      title: '🗑️ Xóa khoản chi phí',
+      message: 'Bạn có chắc muốn xóa khoản chi "' + (target.name || 'Chưa đặt tên') + '" tháng ' + ym + '?',
+      confirmLabel: 'Xóa',
+      confirmClass: 'btn-danger'
+    });
+    if (!conf || !conf.confirmed) return;
 
     storage.commitMutation(state, {
       action: 'DELETE',
@@ -12677,6 +12839,19 @@
     const allMonthlyData = calc.calculateMonthlyAggregates(state);
     const isProfit = s.salonNetIncome >= 0;
     const monthLabel = s.month + '/' + s.year;
+    const supaAuthTab = App.supabaseSync ? App.supabaseSync.authState : null;
+    if (supaAuthTab && supaAuthTab.mode === 'staff' && !isStaffManagerMode()) {
+      uiState.employeePortalMode = true;
+      uiState.activeTab = 'employee-portal';
+      document.querySelectorAll('.nav-btn').forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-tab') === 'employee-portal');
+      });
+      document.querySelectorAll('.tab-view').forEach(function (v) {
+        v.classList.toggle('active', v.id === 'view-employee-portal');
+      });
+      renderActiveTab();
+      return;
+    }
     if (isStaffManagerMode()) {
       const ymPrefixMgr = s.monthKey || (s.year + '-' + (s.month < 10 ? '0' + s.month : String(s.month)));
       const prefixMgr = ymPrefixMgr + '-';
@@ -12705,12 +12880,12 @@
         totalCashToTodayMgr += Math.max(0, Math.trunc(Number(dayCash) || 0));
       });
       const collectedCashMgr = Math.max(0, Math.trunc(Number(fin && fin.totalCashCollected) || 0));
+      const totalSalonCashMgr = Math.max(0, Math.trunc(Number(fin && fin.totalSalonCash) || 0));
       const salonDailyExpMgr =
         calc && typeof calc.getSalonDailyExpensesForMonth === 'function'
           ? Math.max(0, Math.trunc(Number((calc.getSalonDailyExpensesForMonth(state, ymPrefixMgr) || {}).total) || 0))
           : 0;
-      const advanceMgr = Math.max(0, Math.trunc(Number(s && s.totalAdvance) || 0));
-      const cashRemainingMgr = totalCashToTodayMgr - collectedCashMgr - salonDailyExpMgr - advanceMgr;
+      const cashRemainingMgr = Math.max(0, Math.trunc(Number(fin && fin.uncollectedSalonCash) || 0));
       const todayExpListMgr =
         state &&
         state.salonDailyExpenses &&
@@ -12770,7 +12945,7 @@
         '<div class="kpi-card mt-3 ' + (cashRemainingMgr < 0 ? 'kpi-value-red' : 'kpi-value-green') + '" data-salon-kpi-key="cashRemaining">' +
         '  <div class="kpi-label">💰 Tiền mặt còn lại (T' + monthLabel + ')</div>' +
         '  <div class="kpi-value">' + utils.formatSignedPLN(cashRemainingMgr, true) + '</div>' +
-        '  <div class="kpi-sub">TM đến hôm nay (' + utils.formatPLN(totalCashToTodayMgr, false) + ') − Đã thu (' + utils.formatPLN(collectedCashMgr, false) + ') − Chi tiêu (' + utils.formatPLN(salonDailyExpMgr, false) + ') − Ứng (' + utils.formatPLN(advanceMgr, false) + ')</div>' +
+        '  <div class="kpi-sub">TM trên lịch (' + utils.formatPLN(totalSalonCashMgr, false) + ') − Đã thu (' + utils.formatPLN(collectedCashMgr, false) + ')</div>' +
         '</div>' +
         '<div class="kpi-card mt-3 kpi-value-red" style="cursor:pointer;" data-action="open-mgr-today-expenses-view" data-salon-kpi-key="todayExpenses">' +
         '  <div class="kpi-label">💸 Chi phí trong ngày (' + utils.formatDateVN(todayISOMgr) + ')</div>' +
@@ -13211,6 +13386,19 @@
   function renderSettings() {
     const rootEl = document.getElementById('view-settings');
     if (!rootEl) return;
+    const supaAuthTab = App.supabaseSync ? App.supabaseSync.authState : null;
+    if (supaAuthTab && supaAuthTab.mode === 'staff' && !isStaffManagerMode()) {
+      uiState.employeePortalMode = true;
+      uiState.activeTab = 'employee-portal';
+      document.querySelectorAll('.nav-btn').forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-tab') === 'employee-portal');
+      });
+      document.querySelectorAll('.tab-view').forEach(function (v) {
+        v.classList.toggle('active', v.id === 'view-employee-portal');
+      });
+      renderActiveTab();
+      return;
+    }
     if (isStaffManagerMode()) {
       rootEl.innerHTML = '';
       return;
@@ -14089,7 +14277,7 @@
     });
   }
 
-  function reconcileCashCollectionOnCashChange(st, dateISO, prevRec, nextCashVal) {
+  function reconcileCashCollectionOnCashChange(st, dateISO, prevRec, nextCashVal, keepCollected) {
     if (!st || !dateISO) return false;
     const prevCash =
       prevRec && prevRec.cash !== null && prevRec.cash !== undefined
@@ -14100,8 +14288,9 @@
         ? Math.max(0, Math.trunc(Number(nextCashVal) || 0))
         : 0;
     const wasCollected = Boolean(prevRec && prevRec.cashCollected);
+    const wantKeep = keepCollected === undefined ? true : Boolean(keepCollected);
     if (!wasCollected) return false;
-    if (nextCash === prevCash && nextCash > 0) return true;
+    if (wantKeep && nextCash === prevCash && nextCash > 0) return true;
 
     const ym = dateISO.slice(0, 7);
     if (st.salonCashCollections && Array.isArray(st.salonCashCollections[ym])) {
@@ -17243,7 +17432,7 @@
                     ? st.salonDailyFinance
                     : {};
                 const prevRec = st.salonDailyFinance[dateISO] || {};
-                const reconciledKeepCollected = reconcileCashCollectionOnCashChange(st, dateISO, prevRec, nextCash);
+                const reconciledKeepCollected = reconcileCashCollectionOnCashChange(st, dateISO, prevRec, nextCash, keepCollected);
                 if (nextCash === null && nextCard === null) {
                   delete st.salonDailyFinance[dateISO];
                 } else {
@@ -22474,6 +22663,19 @@
     if (App.supabaseSync && typeof App.supabaseSync.checkOwnerLockStatus === 'function') {
       App.supabaseSync.checkOwnerLockStatus();
     }
+    const supaAuthTab = App.supabaseSync ? App.supabaseSync.authState : null;
+    if (supaAuthTab && supaAuthTab.mode === 'staff' && !isStaffManagerMode()) {
+      uiState.employeePortalMode = true;
+      uiState.activeTab = 'employee-portal';
+      document.querySelectorAll('.nav-btn').forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-tab') === 'employee-portal');
+      });
+      document.querySelectorAll('.tab-view').forEach(function (v) {
+        v.classList.toggle('active', v.id === 'view-employee-portal');
+      });
+      renderActiveTab();
+      return;
+    }
     if (isStaffManagerMode()) {
       const mgrAllowed = ['employee-portal', 'daily', 'salon', 'employees', 'attendance'];
       const mgrTarget = mgrAllowed.indexOf(tabName) !== -1 ? tabName : 'employee-portal';
@@ -23786,6 +23988,19 @@
     if (supaAuth && supaAuth.mode === 'owner') {
       return { savedByRole: 'owner', savedByName: '', addedByManager: false };
     }
+    const supaAuthTab = App.supabaseSync ? App.supabaseSync.authState : null;
+    if (supaAuthTab && supaAuthTab.mode === 'staff' && !isStaffManagerMode()) {
+      uiState.employeePortalMode = true;
+      uiState.activeTab = 'employee-portal';
+      document.querySelectorAll('.nav-btn').forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-tab') === 'employee-portal');
+      });
+      document.querySelectorAll('.tab-view').forEach(function (v) {
+        v.classList.toggle('active', v.id === 'view-employee-portal');
+      });
+      renderActiveTab();
+      return;
+    }
     if (isStaffManagerMode()) {
       const sa = supaAuth && supaAuth.staffAccess ? supaAuth.staffAccess : {};
       const empId = String(sa.employee_id || sa.staff_id || uiState.employeePortalEmpId || '').trim();
@@ -23820,6 +24035,113 @@
     } else if (uiState.employeePortalMode && typeof renderEmployeePortal === 'function') {
       renderEmployeePortal();
     }
+  }
+
+  function reconcileDailyEntriesFromStaffDay(st, targetDateISO) {
+    if (!st || typeof st !== 'object') return false;
+    let changed = false;
+    const rawDaily = Array.isArray(st.dailyEntries) ? st.dailyEntries : [];
+    const dedupedMap = {};
+    const orderKeys = [];
+    rawDaily.forEach(function (de) {
+      if (!de || typeof de !== 'object') return;
+      const eid = String(de.employeeId || '');
+      const dt = String(de.date || '');
+      const k = (eid && dt) ? (eid + '|' + dt) : String(de.id || Math.random());
+      if (Object.prototype.hasOwnProperty.call(dedupedMap, k)) {
+        changed = true;
+      } else {
+        orderKeys.push(k);
+      }
+      dedupedMap[k] = de;
+    });
+    if (changed) {
+      st.dailyEntries = orderKeys.map(function (k) { return dedupedMap[k]; });
+    }
+
+    const staffRecs = Array.isArray(st.staffDayEntries) ? st.staffDayEntries : [];
+    const touchedDates = new Set();
+    staffRecs.forEach(function (rec) {
+      if (!rec || !rec.employeeId || !rec.date) return;
+      if (targetDateISO && rec.date !== targetDateISO) return;
+      if (!Array.isArray(rec.items) || rec.items.length === 0) return;
+      const totals = computeStaffDayTotals(rec);
+      const empId = String(rec.employeeId);
+      const dateISO = String(rec.date);
+      const existingDe = (st.dailyEntries || []).find(function (de) {
+        return de && String(de.employeeId || '') === empId && String(de.date || '') === dateISO;
+      });
+      const exCash = existingDe && !existingDe.isOffDay ? Math.max(0, Math.trunc(Number(existingDe.cash) || 0)) : -1;
+      const exCard = existingDe && !existingDe.isOffDay ? Math.max(0, Math.trunc(Number(existingDe.card) || 0)) : -1;
+      const exRev = existingDe && !existingDe.isOffDay ? Math.max(0, Math.trunc(Number(existingDe.revenue) || 0)) : -1;
+      if (
+        !existingDe ||
+        existingDe.isOffDay ||
+        exCash !== totals.totalCash ||
+        exCard !== totals.totalCard ||
+        exRev !== totals.totalRevenue
+      ) {
+        const updatedDe = Object.assign({}, existingDe || {}, {
+          id: existingDe ? existingDe.id : ('de_' + empId + '_' + dateISO),
+          employeeId: empId,
+          date: dateISO,
+          cash: totals.totalCash,
+          card: totals.totalCard,
+          revenue: totals.totalRevenue,
+          tip: totals.totalTip,
+          tipCash: totals.totalTipCash,
+          tipCard: totals.totalTipCard,
+          isOffDay: false,
+          updatedAt: new Date().toISOString()
+        });
+        st.dailyEntries = (st.dailyEntries || [])
+          .filter(function (de) {
+            return !(de && String(de.employeeId || '') === empId && String(de.date || '') === dateISO);
+          })
+          .concat([updatedDe]);
+        touchedDates.add(dateISO);
+        changed = true;
+      }
+    });
+
+    if (typeof syncSalonFinanceFromDailyEntries === 'function' && !isStaffManagerMode()) {
+      touchedDates.forEach(function (dt) {
+        syncSalonFinanceFromDailyEntries(st, dt);
+      });
+    }
+    return changed;
+  }
+
+  function recalcDailyEntryFromStaffDayRecord(empId, dateISO) {
+    if (!empId || !dateISO) return;
+    const rec = getStaffDayRecord(empId, dateISO);
+    if (!rec) return;
+    const totals = computeStaffDayTotals(rec);
+    state.dailyEntries = Array.isArray(state.dailyEntries) ? state.dailyEntries : [];
+    const existingDe = state.dailyEntries.find(function (de) {
+      return de && String(de.employeeId || '') === String(empId) && String(de.date || '') === String(dateISO);
+    });
+    if (existingDe && existingDe.isOffDay && totals.totalRevenue <= 0 && totals.totalTip <= 0) {
+      return;
+    }
+    const updatedDe = Object.assign({}, existingDe || {}, {
+      id: existingDe ? existingDe.id : ('de_' + empId + '_' + dateISO),
+      employeeId: empId,
+      date: dateISO,
+      cash: totals.totalCash,
+      card: totals.totalCard,
+      revenue: totals.totalRevenue,
+      tip: totals.totalTip,
+      tipCash: totals.totalTipCash,
+      tipCard: totals.totalTipCard,
+      isOffDay: false,
+      updatedAt: new Date().toISOString()
+    });
+    state.dailyEntries = state.dailyEntries
+      .filter(function (de) {
+        return !(de && String(de.employeeId || '') === String(empId) && String(de.date || '') === String(dateISO));
+      })
+      .concat([updatedDe]);
   }
 
   function applyLogItemDeltaToDailyEntry(empId, dateISO, delta) {
@@ -25667,7 +25989,7 @@
       return;
     }
     if (isMgrActive) {
-      const mgrAllowedTabs = ['employee-portal', 'daily', 'salon', 'employees'];
+      const mgrAllowedTabs = ['employee-portal', 'daily', 'salon', 'employees', 'attendance'];
       if (mgrAllowedTabs.indexOf(uiState.activeTab) === -1) {
         uiState.employeePortalMode = true;
         uiState.activeTab = 'employee-portal';
@@ -26485,9 +26807,7 @@
           if (k) usedTodaySet[k] = true;
         });
 
-        const cutoffDate = new Date(dateISO + 'T12:00:00');
-        cutoffDate.setDate(cutoffDate.getDate() - 7);
-        const cutoffISO = cutoffDate.toISOString().slice(0, 10);
+        const cutoffISO = utils.addDaysISO(dateISO, -7);
         const used7DaysEmpSet = {};
         empLogs.forEach(function (l) {
           if (!l) return;
@@ -26687,9 +27007,10 @@
   }
 
   function renderAttendance() {
-    const rootEl = isKioskModeActive()
-      ? document.getElementById('view-attendance')
-      : (document.getElementById('salon-attendance-body') || document.getElementById('view-attendance'));
+    const rootEl =
+      uiState.activeTab === 'salon' && !isKioskModeActive()
+        ? (document.getElementById('salon-attendance-body') || document.getElementById('view-attendance'))
+        : document.getElementById('view-attendance');
     if (!rootEl) return;
     try {
       stopAttendanceQrTimer();
@@ -27368,6 +27689,11 @@
   }
 
   function renderAll() {
+    if (typeof reconcileDailyEntriesFromStaffDay === 'function' && state) {
+      if (reconcileDailyEntriesFromStaffDay(state) && typeof storage !== 'undefined' && typeof storage.saveStateRaw === 'function') {
+        storage.saveStateRaw(state);
+      }
+    }
     const supaAuthAll = App.supabaseSync ? App.supabaseSync.authState : null;
     if (supaAuthAll && supaAuthAll.mode === 'owner' && !isAdminDashboardActive()) {
       ensureOwnerWorkingEmployee();
@@ -28366,6 +28692,34 @@
       const actEl = e.target.closest('[data-action]');
       if (actEl) {
         const action = actEl.getAttribute('data-action');
+        const supaAuthAct = App.supabaseSync ? App.supabaseSync.authState : null;
+        if (supaAuthAct && supaAuthAct.mode === 'staff') {
+          const OWNER_ONLY_ACTIONS = new Set([
+            'edit-gemini-key',
+            'cancel-edit-gemini-key',
+            'delete-gemini-key',
+            'open-salon-settings-modal',
+            'delete-record',
+            'delete-archive-payslip',
+            'lock-period',
+            'mark-paid',
+            'unlock-snapshot',
+            'permanent-delete-emp',
+            'delete-emp-cfg-access',
+            'delete-emp-access',
+            'delete-salon-expense',
+            'delete-salon-cash-collection',
+            'confirm-cash-collect'
+          ]);
+          if (OWNER_ONLY_ACTIONS.has(action)) {
+            utils.showToast('Bạn không có quyền thực hiện thao tác này (chỉ Chủ salon).', 'warning');
+            return;
+          }
+          if (!isStaffManagerMode() && action.indexOf('mgr-') === 0) {
+            utils.showToast('Bạn không có quyền Quản lý cho thao tác này.', 'warning');
+            return;
+          }
+        }
 
         if (action === 'edit-gemini-key') {
           uiState.geminiKeyEditing = true;
@@ -29287,7 +29641,20 @@
             utils.showToast('Không được phép vào chế độ Máy chấm công khi đang xem salon khác.', 'warning');
             return;
           }
-          if (isStaffManagerMode()) {
+          const supaAuthTab = App.supabaseSync ? App.supabaseSync.authState : null;
+    if (supaAuthTab && supaAuthTab.mode === 'staff' && !isStaffManagerMode()) {
+      uiState.employeePortalMode = true;
+      uiState.activeTab = 'employee-portal';
+      document.querySelectorAll('.nav-btn').forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-tab') === 'employee-portal');
+      });
+      document.querySelectorAll('.tab-view').forEach(function (v) {
+        v.classList.toggle('active', v.id === 'view-employee-portal');
+      });
+      renderActiveTab();
+      return;
+    }
+    if (isStaffManagerMode()) {
             if (!App.supabaseSync || typeof App.supabaseSync.getManagerKioskStatus !== 'function') {
               utils.showToast('Chức năng Kiosk chưa sẵn sàng.', 'error');
               return;
@@ -29568,7 +29935,20 @@
                   uiState.kioskModeActive = false;
                   uiState.kioskManualQrUnlocked = false;
                   uiState.kioskRevealedEmpId = '';
-                  if (isStaffManagerMode()) {
+                  const supaAuthTab = App.supabaseSync ? App.supabaseSync.authState : null;
+    if (supaAuthTab && supaAuthTab.mode === 'staff' && !isStaffManagerMode()) {
+      uiState.employeePortalMode = true;
+      uiState.activeTab = 'employee-portal';
+      document.querySelectorAll('.nav-btn').forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-tab') === 'employee-portal');
+      });
+      document.querySelectorAll('.tab-view').forEach(function (v) {
+        v.classList.toggle('active', v.id === 'view-employee-portal');
+      });
+      renderActiveTab();
+      return;
+    }
+    if (isStaffManagerMode()) {
                     uiState.employeePortalMode = true;
                     uiState.activeTab = 'employee-portal';
                   } else {
@@ -29650,7 +30030,20 @@
                   uiState.kioskModeActive = false;
                   uiState.kioskManualQrUnlocked = false;
                   uiState.kioskRevealedEmpId = '';
-                  if (isStaffManagerMode()) {
+                  const supaAuthTab = App.supabaseSync ? App.supabaseSync.authState : null;
+    if (supaAuthTab && supaAuthTab.mode === 'staff' && !isStaffManagerMode()) {
+      uiState.employeePortalMode = true;
+      uiState.activeTab = 'employee-portal';
+      document.querySelectorAll('.nav-btn').forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-tab') === 'employee-portal');
+      });
+      document.querySelectorAll('.tab-view').forEach(function (v) {
+        v.classList.toggle('active', v.id === 'view-employee-portal');
+      });
+      renderActiveTab();
+      return;
+    }
+    if (isStaffManagerMode()) {
                     uiState.employeePortalMode = true;
                     uiState.activeTab = 'employee-portal';
                   } else {
@@ -29937,6 +30330,13 @@
             try {
               const dKey = String(actEl.getAttribute('data-date') || '').trim();
               if (dKey && state.settings && state.settings.attendanceDateOverrides) {
+                const conf = await askConfirm({
+                  title: '🗑️ Xóa ngày ghi đè',
+                  message: 'Bạn có chắc muốn xóa giờ ghi đè ngày ' + utils.formatDateVN(dKey) + '?',
+                  confirmLabel: 'Xóa',
+                  confirmClass: 'btn-danger'
+                });
+                if (!conf || !conf.confirmed) return;
                 delete state.settings.attendanceDateOverrides[dKey];
                 storage.saveStateRaw(state);
                 if (App.supabaseSync && typeof App.supabaseSync.saveUserSettingsNow === 'function') {
@@ -29953,6 +30353,7 @@
               }
             } catch (e) {
               console.error('attendance-remove-date-override error:', e);
+              utils.showToast('Lỗi khi xóa ngày ghi đè: ' + ((e && e.message) || 'Không xác định'), 'error');
             }
           })();
           return;
@@ -30898,6 +31299,10 @@
           const curTipPm = item.tipPaymentMethod === 'card' ? 'card' : 'cash';
           const curCust = String(item.customerType || '').trim();
           const curCustNote = String(item.customerNote || '').trim();
+          const curBaseAmtEmp =
+            Number(item.discountPercent) > 0 && Number(item.originalAmount) > 0
+              ? Math.max(0, Math.trunc(Number(item.originalAmount) || 0))
+              : Math.max(0, Math.trunc(Number(item.amount) || 0));
           openModal({
             title: '✏️ Chỉnh sửa phiếu (Còn ' + (maxEdits - editCount) + ' lần sửa)',
             bodyHTML:
@@ -30909,7 +31314,7 @@
               '<div class="grid grid-2 mb-2" style="gap:8px">' +
               '  <div class="form-group mb-0">' +
               '    <label class="form-label" for="edit-log-amount">Tiền dịch vụ (PLN) *</label>' +
-              '    <input id="edit-log-amount" class="input staff-int-money-4" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" value="' + utils.escapeHTML(String(Math.max(0, Math.trunc(Number(item.amount) || 0))).slice(0, 4)) + '" />' +
+              '    <input id="edit-log-amount" class="input staff-int-money-4" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" value="' + utils.escapeHTML(String(curBaseAmtEmp).slice(0, 4)) + '" />' +
               '  </div>' +
               '  <div class="form-group mb-0">' +
               '    <label class="form-label" for="edit-log-pm">Thanh toán DV</label>' +
@@ -30919,6 +31324,7 @@
               '    </select>' +
               '  </div>' +
               '</div>' +
+              buildEditLogDiscountSectionHTML(item) +
               '<div class="form-group mb-2">' +
               '  <label class="form-label" for="edit-log-customer-type">Khách hàng *</label>' +
               '  <select id="edit-log-customer-type" class="input">' +
@@ -30984,6 +31390,8 @@
                     }
                     return;
                   }
+                  const discEl = bodyEl.querySelector('#edit-log-discount');
+                  const discRes = resolveEditLogDiscountResult(item, nextAmt, discEl);
                   const nextHist = (Array.isArray(item.editHistory) ? item.editHistory : []).concat([
                     {
                       service: item.service || '',
@@ -30999,7 +31407,12 @@
                     if (!x || x.id !== item.id) return x;
                     return Object.assign({}, x, {
                       service: nextService,
-                      amount: Math.trunc(nextAmt),
+                      amount: discRes.amount,
+                      originalAmount: discRes.originalAmount,
+                      discountId: discRes.discountId,
+                      discountName: discRes.discountName,
+                      discountPercent: discRes.discountPercent,
+                      discountAmount: discRes.discountAmount,
                       paymentMethod: nextPm,
                       customerType: nextCust,
                       customerNote: nextCustNote,
@@ -31022,6 +31435,7 @@
               }
             ]
           });
+          bindEditLogDiscountPreview(item);
           attachStaffInt4Behavior(document.getElementById('edit-log-amount'));
           attachStaffInt4Behavior(document.getElementById('edit-log-tip'));
           return;
@@ -31642,16 +32056,7 @@
                     })
                     .concat([nextRec]);
 
-                  applyLogItemDeltaToDailyEntry(emp.id, todayISO, {
-                    oldAmt: 0,
-                    oldPm: pm,
-                    oldTip: 0,
-                    oldTipPm: tipPm,
-                    newAmt: finalAmt,
-                    newPm: pm,
-                    newTip: tipVal,
-                    newTipPm: tipPm
-                  });
+                  recalcDailyEntryFromStaffDayRecord(emp.id, todayISO);
 
                   syncSalonFinanceFromDailyEntries(state, todayISO);
                   if (App.supabaseSync && typeof App.supabaseSync.markPendingAffectedEmployee === 'function') {
@@ -31769,7 +32174,7 @@
               '<div class="grid grid-2 mb-2" style="gap:8px">' +
               '  <div class="form-group mb-0">' +
               '    <label class="form-label" for="edit-log-amount">Tiền dịch vụ (PLN) *</label>' +
-              '    <input id="edit-log-amount" class="input staff-int-money-4" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" value="' + utils.escapeHTML(String(Math.max(0, Math.trunc(Number(item.amount) || 0))).slice(0, 6)) + '" />' +
+              '    <input id="edit-log-amount" class="input staff-int-money-4" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" value="' + utils.escapeHTML(String(Number(item.discountPercent) > 0 && Number(item.originalAmount) > 0 ? Math.max(0, Math.trunc(Number(item.originalAmount) || 0)) : Math.max(0, Math.trunc(Number(item.amount) || 0))).slice(0, 6)) + '" />' +
               '  </div>' +
               '  <div class="form-group mb-0">' +
               '    <label class="form-label" for="edit-log-pm">Thanh toán DV</label>' +
@@ -31779,6 +32184,7 @@
               '    </select>' +
               '  </div>' +
               '</div>' +
+              buildEditLogDiscountSectionHTML(item) +
               '<div class="form-group mb-2">' +
               '  <label class="form-label" for="edit-log-customer-type">Khách hàng *</label>' +
               '  <select id="edit-log-customer-type" class="input">' +
@@ -31843,16 +32249,7 @@
                     })
                     .concat([nextRecDel]);
 
-                  applyLogItemDeltaToDailyEntry(emp.id, todayISO, {
-                    oldAmt: oldAmtDel,
-                    oldPm: curPm,
-                    oldTip: oldTipDel,
-                    oldTipPm: curTipPm,
-                    newAmt: 0,
-                    newPm: curPm,
-                    newTip: 0,
-                    newTipPm: curTipPm
-                  });
+                  recalcDailyEntryFromStaffDayRecord(emp.id, todayISO);
                   syncSalonFinanceFromDailyEntries(state, todayISO);
                   if (App.supabaseSync && typeof App.supabaseSync.markPendingAffectedEmployee === 'function') {
                     App.supabaseSync.markPendingAffectedEmployee(todayISO, emp.id);
@@ -31948,6 +32345,8 @@
                       return;
                     }
                   }
+                  const discEl = bodyEl.querySelector('#edit-log-discount');
+                  const discRes = resolveEditLogDiscountResult(item, nextAmt, discEl);
                   const oldAmt = Math.max(0, Math.trunc(Number(item.amount) || 0));
                   const oldTip = Math.max(0, Math.trunc(Number(item.tip) || 0));
                   const nextHist = (Array.isArray(item.editHistory) ? item.editHistory : []).concat([
@@ -31963,7 +32362,12 @@
                   ]);
                   const updatedItem = Object.assign({}, item, {
                     service: nextService,
-                    amount: Math.trunc(nextAmt),
+                    amount: discRes.amount,
+                    originalAmount: discRes.originalAmount,
+                    discountId: discRes.discountId,
+                    discountName: discRes.discountName,
+                    discountPercent: discRes.discountPercent,
+                    discountAmount: discRes.discountAmount,
                     paymentMethod: nextPm,
                     customerType: nextCust,
                     customerNote: nextCustNote,
@@ -32006,26 +32410,8 @@
                       })
                       .concat([nextOldRec, nextTargetRec]);
 
-                    applyLogItemDeltaToDailyEntry(emp.id, todayISO, {
-                      oldAmt: oldAmt,
-                      oldPm: curPm,
-                      oldTip: oldTip,
-                      oldTipPm: curTipPm,
-                      newAmt: 0,
-                      newPm: curPm,
-                      newTip: 0,
-                      newTipPm: curTipPm
-                    });
-                    applyLogItemDeltaToDailyEntry(targetEmp.id, todayISO, {
-                      oldAmt: 0,
-                      oldPm: nextPm,
-                      oldTip: 0,
-                      oldTipPm: nextTipPm,
-                      newAmt: Math.trunc(nextAmt),
-                      newPm: nextPm,
-                      newTip: Math.trunc(nextTip),
-                      newTipPm: nextTipPm
-                    });
+                    recalcDailyEntryFromStaffDayRecord(emp.id, todayISO);
+                    recalcDailyEntryFromStaffDayRecord(targetEmp.id, todayISO);
                   } else {
                     const nextItems = (rec.items || []).map(function (x) {
                       return x && x.id === item.id ? updatedItem : x;
@@ -32037,16 +32423,7 @@
                       })
                       .concat([nextRec]);
 
-                    applyLogItemDeltaToDailyEntry(emp.id, todayISO, {
-                      oldAmt: oldAmt,
-                      oldPm: curPm,
-                      oldTip: oldTip,
-                      oldTipPm: curTipPm,
-                      newAmt: Math.trunc(nextAmt),
-                      newPm: nextPm,
-                      newTip: Math.trunc(nextTip),
-                      newTipPm: nextTipPm
-                    });
+                    recalcDailyEntryFromStaffDayRecord(emp.id, todayISO);
                   }
 
                   syncSalonFinanceFromDailyEntries(state, todayISO);
@@ -32087,6 +32464,7 @@
               }
             ]
           });
+          bindEditLogDiscountPreview(item);
           return;
         }
         if (action === 'owner-undo-staff-close-day') {
@@ -36409,6 +36787,8 @@
       }
     }, true);
 
+    let searchInputTimer = null;
+    let lastRenderedSearchKey = '';
     document.addEventListener('input', function (e) {
       const t = e.target;
       if (t.hasAttribute('data-salon-exp-name')) {
@@ -36418,11 +36798,20 @@
       } else if (t.id === 'search-query' || t.id === 'search-year') {
         if (t.id === 'search-query') uiState.searchQuery = t.value;
         else uiState.searchYear = t.value;
-        const filtered = filterUnifiedRecords(buildUnifiedRecordList());
-        const cntEl = document.getElementById('overview-search-count');
-        const resEl = document.getElementById('overview-search-results');
-        if (cntEl) cntEl.textContent = 'Tìm thấy ' + filtered.length + ' bản ghi';
-        if (resEl) resEl.innerHTML = renderSearchTableHTML(filtered);
+        const nextSearchKey = String(uiState.searchQuery || '').trim() + '|' + String(uiState.searchYear || '').trim();
+        if (nextSearchKey === lastRenderedSearchKey) return;
+        if (searchInputTimer) clearTimeout(searchInputTimer);
+        searchInputTimer = setTimeout(function () {
+          searchInputTimer = null;
+          const currentKey = String(uiState.searchQuery || '').trim() + '|' + String(uiState.searchYear || '').trim();
+          if (currentKey === lastRenderedSearchKey) return;
+          lastRenderedSearchKey = currentKey;
+          const filtered = filterUnifiedRecords(buildUnifiedRecordList());
+          const cntEl = document.getElementById('overview-search-count');
+          const resEl = document.getElementById('overview-search-results');
+          if (cntEl) cntEl.textContent = 'Tìm thấy ' + filtered.length + ' bản ghi';
+          if (resEl) resEl.innerHTML = renderSearchTableHTML(filtered);
+        }, 200);
       } else if (t.id === 'emp-access-email-input') {
         const delBtn = document.getElementById('btn-delete-emp-access');
         if (delBtn) {
@@ -36528,11 +36917,11 @@
   function renderAuthGateScreen(authState) {
     const gateEl = document.getElementById('auth-gate-screen');
     if (!gateEl) return;
-    if (authState && authState.initialized === false && document.body.classList.contains('is-auth-checking')) {
+    const mode = authState ? authState.mode : 'offline';
+    if (authState && authState.initialized === false && mode === 'anonymous' && document.body.classList.contains('is-auth-checking')) {
       return;
     }
     document.body.classList.remove('is-auth-checking');
-    const mode = authState ? authState.mode : 'offline';
 
     if (mode !== 'anonymous' && mode !== 'pending' && mode !== 'locked' && mode !== 'offline') {
       document.body.classList.remove('is-auth-gated');
@@ -37240,6 +37629,12 @@
           };
           const keepCfgOpen = hasEmp(prevCfgId) && uiState.activeTab === 'employees';
           state = newState;
+          if (typeof reconcileDailyEntriesFromStaffDay === 'function') {
+            const didReconcile = reconcileDailyEntriesFromStaffDay(state);
+            if (didReconcile && typeof storage !== 'undefined' && typeof storage.saveStateRaw === 'function') {
+              storage.saveStateRaw(state);
+            }
+          }
           if (typeof syncSalonFinanceFromDailyEntries === 'function' && !isStaffManagerMode()) {
             const todayIsoSync = utils.todayISO();
             const hasTodaySplit = (Array.isArray(state && state.dailyEntries) ? state.dailyEntries : []).some(function (e) {
@@ -37308,6 +37703,18 @@
       window._soLuongCatalogStorageListenerBound = true;
       window.addEventListener('storage', function (ev) {
         const k = ev && ev.key ? String(ev.key) : '';
+        if (k === storage.STORAGE_KEY) {
+          try {
+            state = storage.loadState();
+            renderAll();
+            utils.showToast('Dữ liệu vừa được cập nhật từ tab khác — đã tự đồng bộ.', 'info');
+          } catch (err) { /* ignore */ }
+          return;
+        }
+        if (k === storage.UNDO_KEY) {
+          renderSystemChrome();
+          return;
+        }
         if (
           k.indexOf('so_luong_service_catalog_cache_v1_') === 0 ||
           k.indexOf('so_luong_discount_codes_cache_v1_') === 0

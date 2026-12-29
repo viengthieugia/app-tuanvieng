@@ -4,6 +4,20 @@
   const App = (root.App = root.App || {});
   const utils = App.utils;
 
+  function resolveSupportLabel(summary, stateObj) {
+    if (summary && summary.isSnapshot && typeof summary.supportLabel === 'string' && summary.supportLabel.trim()) {
+      return summary.supportLabel.trim();
+    }
+    const calcMod = App.calc;
+    if (calcMod && typeof calcMod.getSupportLabel === 'function') {
+      const st =
+        stateObj ||
+        (App.storage && typeof App.storage.loadState === 'function' ? App.storage.loadState() : null);
+      return calcMod.getSupportLabel(st);
+    }
+    return 'Hỗ trợ ăn nhậu';
+  }
+
   function statusLabelVN(status) {
     if (status === 'paid') return 'Đã thanh toán';
     if (status === 'locked') return 'Đã chốt';
@@ -287,11 +301,13 @@
         );
       });
     }
-    const supportLbl = (s && s.isSnapshot && typeof s.supportLabel === 'string' && s.supportLabel.trim())
-      ? s.supportLabel.trim()
-      : ((calc && typeof calc.getSupportLabel === 'function') ? calc.getSupportLabel(state) : 'Hỗ trợ ăn nhậu');
+    const supportLbl = resolveSupportLabel(s);
     const supportAmtTxt = Math.max(0, Math.trunc(Number(s.supportAmount) || 0));
     lines.push('• ' + supportLbl + ' (+): ' + (supportAmtTxt > 0 ? '+' + utils.formatPLN(supportAmtTxt, true) : '0'));
+    const prevDebtTxt = Math.max(0, Math.trunc(Number(s && s.prevPeriodDebt) || 0));
+    if (prevDebtTxt > 0) {
+      lines.push('• Nợ lương kỳ trước (-): -' + utils.formatPLN(prevDebtTxt, true));
+    }
     if (s && s.isSnapshot && Number(s.totalZus) > 0) {
       const zusLbl = (typeof s.zusLabel === 'string' && s.zusLabel.trim()) ? s.zusLabel.trim() : 'ZUS';
       lines.push('• ' + zusLbl + ' (chi hộ - lịch sử) (-): -' + utils.formatPLN(s.totalZus || 0, true));
@@ -329,7 +345,7 @@
       'Số lần bị phạt sao',
       'Tổng phạt',
       'Tổng tạm ứng',
-      ((calc && typeof calc.getSupportLabel === 'function') ? calc.getSupportLabel(state) : 'Hỗ trợ ăn nhậu') + '',
+      resolveSupportLabel(Array.isArray(summaries) && summaries.length ? summaries[0] : null) + '',
       'Thực lãnh',
       'Doanh thu còn lại của chủ',
       'Từ ngày',
@@ -717,11 +733,13 @@
       drawLineRow('Trừ lương ngày nghỉ (-)', '-' + utils.formatPLN(offDeductPng, true), false, '#b91c1c');
     }
     drawLineRow('Đã tạm ứng (-)', '-' + utils.formatPLN(toNonNegInt(safeS.totalAdvance), true), false, '#b45309');
-    const supportLblPdf = (safeS.isSnapshot && typeof safeS.supportLabel === 'string' && safeS.supportLabel.trim())
-      ? safeS.supportLabel.trim()
-      : ((typeof calc !== 'undefined' && calc && typeof calc.getSupportLabel === 'function') ? calc.getSupportLabel(state) : 'Hỗ trợ ăn nhậu');
+    const supportLblPdf = resolveSupportLabel(safeS);
     const supportAmtPdf = toNonNegInt(safeS.supportAmount);
     drawLineRow(supportLblPdf + ' (+)', (supportAmtPdf > 0 ? '+' + utils.formatPLN(supportAmtPdf, true) : '0'), false, supportAmtPdf > 0 ? '#15803d' : '#64748b');
+    const prevDebtPdf = toNonNegInt(safeS.prevPeriodDebt);
+    if (prevDebtPdf > 0) {
+      drawLineRow('Nợ lương kỳ trước (-)', '-' + utils.formatPLN(prevDebtPdf, true), false, '#b91c1c');
+    }
     if (safeS.isSnapshot && toNonNegInt(safeS.totalZus) > 0) {
       const zusLblPdf = (typeof safeS.zusLabel === 'string' && safeS.zusLabel.trim()) ? safeS.zusLabel.trim() : 'ZUS';
       drawLineRow(zusLblPdf + ' (chi hộ - lịch sử) (-)', '-' + utils.formatPLN(toNonNegInt(safeS.totalZus), true), false, '#b45309');
@@ -1366,12 +1384,26 @@
 
   function exportSalonPeriodSummaryCSV(stateObj, year, month) {
     try {
+      const calcMod = App.calc;
+      if (!calcMod) {
+        utils.showToast('Chưa sẵn sàng module tính toán để xuất báo cáo.', 'error');
+        return { ok: false };
+      }
       const st = stateObj || {};
       const y = Math.trunc(Number(year) || new Date().getFullYear());
       const m = Math.max(1, Math.min(12, Math.trunc(Number(month) || (new Date().getMonth() + 1))));
-      const emps = (Array.isArray(st.employees) ? st.employees : []).filter(function (e) { return e && !e.isHidden; });
-      const salonSum = calc.calculateSalonMonthlySummary(y, m, st);
-      const fin = calc.calculateSalonMonthlyFinanceStats(y, m, st);
+      const salonSum = calcMod.calculateSalonMonthlySummary(y, m, st);
+      const fin = calcMod.calculateSalonMonthlyFinanceStats(y, m, st);
+      const monthData =
+        typeof calcMod.getMonthlySummariesForMonth === 'function'
+          ? calcMod.getMonthlySummariesForMonth(y, m, st)
+          : null;
+      const empSummaries =
+        monthData && Array.isArray(monthData.summaries)
+          ? monthData.summaries
+          : (Array.isArray(st.employees) ? st.employees : [])
+              .filter(function (e) { return e && !e.isHidden; })
+              .map(function (emp) { return calcMod.getActivePeriodSummary(emp, st); });
 
       const rows = [];
       rows.push([
@@ -1389,10 +1421,10 @@
         'Thực lãnh',
         'Còn lại của chủ'
       ]);
-      emps.forEach(function (emp) {
-        const s = calc.getActivePeriodSummary(emp, st);
+      empSummaries.forEach(function (s) {
+        if (!s) return;
         rows.push([
-          emp.name || 'Nhân viên',
+          s.employeeName || 'Nhân viên',
           utils.formatDateVN(s.startDate),
           utils.formatDateVN(s.endDate),
           s.workingDays || 0,
@@ -1425,7 +1457,10 @@
       utils.showToast('Đã xuất file Excel/CSV kỳ lương: ' + fileName, 'success');
       return { ok: true, fileName: fileName };
     } catch (err) {
-      utils.showToast('Không thể xuất file CSV kỳ lương.', 'error');
+      if (typeof console !== 'undefined' && console.error) {
+        console.error('[exportSalonPeriodSummaryCSV]', err);
+      }
+      utils.showToast('Không thể xuất file CSV kỳ lương: ' + ((err && err.message) || 'Lỗi không xác định'), 'error');
       return { ok: false };
     }
   }

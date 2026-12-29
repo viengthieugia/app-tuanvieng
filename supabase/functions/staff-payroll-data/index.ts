@@ -215,28 +215,36 @@ Deno.serve(async (req: Request) => {
     });
 
     // Server-controlled authorization record (case-insensitive email/staff_email, plus user_id fallback)
+    const pickActiveAccessRow = (rows: unknown[] | null | undefined): Json | null => {
+      if (!Array.isArray(rows) || !rows.length) return null;
+      const active = rows.find((r) => r && typeof r === 'object' && (r as Json).is_active !== false && !(r as Json).deleted_at);
+      return ((active ?? rows[0]) as Json) || null;
+    };
     let access: Json | null = null;
     const byEmail = await adminClient
       .from('staff_access')
       .select('*')
       .ilike('email', email)
-      .limit(1);
-    if (byEmail.data && byEmail.data[0]) access = byEmail.data[0] as Json;
+      .order('updated_at', { ascending: false })
+      .limit(10);
+    access = pickActiveAccessRow(byEmail.data);
     if (!access) {
       const byStaff = await adminClient
         .from('staff_access')
         .select('*')
         .ilike('staff_email', email)
-        .limit(1);
-      if (byStaff.data && byStaff.data[0]) access = byStaff.data[0] as Json;
+        .order('updated_at', { ascending: false })
+        .limit(10);
+      access = pickActiveAccessRow(byStaff.data);
     }
     if (!access && userId) {
       const byUid = await adminClient
         .from('staff_access')
         .select('*')
         .eq('user_id', userId)
-        .limit(1);
-      if (!byUid.error && byUid.data && byUid.data[0]) access = byUid.data[0] as Json;
+        .order('updated_at', { ascending: false })
+        .limit(10);
+      if (!byUid.error) access = pickActiveAccessRow(byUid.data);
     }
     if (!access) {
       console.warn('[staff-payroll-data] 403 staff_access_not_found', { userId, email });
@@ -526,7 +534,15 @@ Deno.serve(async (req: Request) => {
         return reply(403, { error: 'Bạn không có quyền Quản lý.' });
       }
       const workDate = String(reqBody?.workDate ?? '').trim();
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(workDate) || workDate !== todayWarsaw) {
+      const isValidWorkDate = /^\d{4}-\d{2}-\d{2}$/.test(workDate);
+      const diffMs = isValidWorkDate
+        ? Math.abs(Date.parse(workDate + 'T00:00:00Z') - Date.parse(todayWarsaw + 'T00:00:00Z'))
+        : Infinity;
+      const clientToday = String(reqBody?.clientTodayISO ?? '').trim();
+      const isAllowedToday =
+        isValidWorkDate &&
+        (workDate === todayWarsaw || (diffMs <= 86400000 && (!clientToday || clientToday === workDate)));
+      if (!isAllowedToday) {
         return reply(403, { error: 'Quản lý chỉ được chỉnh sửa dữ liệu trong ngày hiện tại.' });
       }
       const incoming = (reqBody?.payload && typeof reqBody.payload === 'object' ? reqBody.payload : {}) as Json;
@@ -540,29 +556,16 @@ Deno.serve(async (req: Request) => {
       const settingsCheckRow = (settingsCheckRes.data && settingsCheckRes.data[0]) || null;
       const settingsRaw = rowJson(settingsCheckRow as Json | null, ['data', 'settings_data', 'settings', 'payload']);
       const closedPeriods = Array.isArray(settingsRaw?.closedPeriods) ? (settingsRaw?.closedPeriods as Json[]) : [];
-      const affectedIds = new Set<string>();
-      for (const k of ['dailyEntries', 'staffDayEntries', 'bonuses', 'penalties', 'advances', 'zus', 'ratings']) {
-        const arr = incoming[k];
-        if (Array.isArray(arr)) {
-          for (const item of arr) {
-            if (item && typeof item === 'object' && (item as Json).employeeId) {
-              affectedIds.add(String((item as Json).employeeId));
-            }
-          }
-        }
-      }
-      const isPeriodLocked = closedPeriods.some((p) => {
-        if (!p || !affectedIds.has(String(p.employeeId ?? ''))) return false;
+      const lockedEmpIds = new Set<string>();
+      for (const p of closedPeriods) {
+        if (!p || typeof p !== 'object') continue;
         const st = String(p.status ?? '');
-        if (st !== 'locked' && st !== 'paid') return false;
+        if (st !== 'locked' && st !== 'paid') continue;
         const sDate = String(p.startDate ?? '');
         const eDate = String(p.endDate ?? '');
-        return Boolean(sDate && eDate && workDate >= sDate && workDate <= eDate);
-      });
-      if (isPeriodLocked) {
-        return reply(403, {
-          error: 'Ngày này nằm trong kỳ lương đã chốt của nhân viên, không thể lưu hoặc ghi đè.'
-        });
+        if (sDate && eDate && workDate >= sDate && workDate <= eDate && p.employeeId) {
+          lockedEmpIds.add(String(p.employeeId));
+        }
       }
       const dayRes = await adminClient
         .from('daily_records')
@@ -573,20 +576,48 @@ Deno.serve(async (req: Request) => {
         .maybeSingle();
       if (dayRes.error) throw dayRes.error;
       const existingRow = (dayRes.data ?? null) as Json | null;
+      const expectedUpdatedAt = String(reqBody?.expectedUpdatedAt ?? '').trim();
+      if (expectedUpdatedAt && existingRow?.updated_at && String(existingRow.updated_at) > expectedUpdatedAt) {
+        return reply(409, {
+          error: 'Dữ liệu ngày này vừa được người khác cập nhật. Vui lòng tải lại trước khi lưu.'
+        });
+      }
       const existingPayload = rowJson(existingRow, ['data', 'record_data', 'payload']) ?? {};
+      const empKeys = ['dailyEntries', 'staffDayEntries', 'bonuses', 'penalties', 'advances', 'zus', 'ratings'] as const;
+      for (const k of empKeys) {
+        const exArr = Array.isArray(existingPayload[k]) ? (existingPayload[k] as Json[]) : [];
+        const inArr = Array.isArray(incoming[k]) ? (incoming[k] as Json[]) : [];
+        for (const eid of lockedEmpIds) {
+          const exLocked = exArr.filter((it) => it && typeof it === 'object' && String(it.employeeId ?? '') === eid);
+          const inLocked = inArr.filter((it) => it && typeof it === 'object' && String(it.employeeId ?? '') === eid);
+          if (JSON.stringify(exLocked) !== JSON.stringify(inLocked)) {
+            return reply(403, {
+              error: 'Ngày này nằm trong kỳ lương đã chốt của nhân viên, không thể lưu hoặc ghi đè.'
+            });
+          }
+        }
+      }
+      const mergeByEmp = (k: typeof empKeys[number]): Json[] => {
+        const exArr = Array.isArray(existingPayload[k]) ? (existingPayload[k] as Json[]) : [];
+        if (!Array.isArray(incoming[k])) return exArr;
+        const inArr = incoming[k] as Json[];
+        const preservedLocked = exArr.filter((it) => it && typeof it === 'object' && lockedEmpIds.has(String(it.employeeId ?? '')));
+        const unlockedIncoming = inArr.filter((it) => !it || typeof it !== 'object' || !lockedEmpIds.has(String(it.employeeId ?? '')));
+        return [...preservedLocked, ...unlockedIncoming];
+      };
       const nextPayload: Json = {
         ...existingPayload,
-        dailyEntries: Array.isArray(incoming.dailyEntries) ? incoming.dailyEntries : (existingPayload.dailyEntries ?? []),
-        staffDayEntries: Array.isArray(incoming.staffDayEntries) ? incoming.staffDayEntries : (existingPayload.staffDayEntries ?? []),
-        bonuses: Array.isArray(incoming.bonuses) ? incoming.bonuses : (existingPayload.bonuses ?? []),
-        penalties: Array.isArray(incoming.penalties) ? incoming.penalties : (existingPayload.penalties ?? []),
-        advances: Array.isArray(incoming.advances) ? incoming.advances : (existingPayload.advances ?? []),
-        zus: Array.isArray(incoming.zus) ? incoming.zus : (existingPayload.zus ?? []),
-        ratings: Array.isArray(incoming.ratings) ? incoming.ratings : (existingPayload.ratings ?? []),
+        dailyEntries: mergeByEmp('dailyEntries'),
+        staffDayEntries: mergeByEmp('staffDayEntries'),
+        bonuses: mergeByEmp('bonuses'),
+        penalties: mergeByEmp('penalties'),
+        advances: mergeByEmp('advances'),
+        zus: mergeByEmp('zus'),
+        ratings: mergeByEmp('ratings'),
         isSalonClosed: typeof incoming.isSalonClosed === 'boolean' ? incoming.isSalonClosed : Boolean(existingPayload.isSalonClosed),
         salonClosedOverrides: incoming.salonClosedOverrides !== undefined ? incoming.salonClosedOverrides : (existingPayload.salonClosedOverrides ?? null),
-        salonDailyFinance: incoming.salonDailyFinance !== undefined ? incoming.salonDailyFinance : (existingPayload.salonDailyFinance ?? null),
-        salonDailyExpenses: Array.isArray(incoming.salonDailyExpenses) ? incoming.salonDailyExpenses : (existingPayload.salonDailyExpenses ?? null)
+        salonDailyFinance: existingPayload.salonDailyFinance ?? null,
+        salonDailyExpenses: existingPayload.salonDailyExpenses ?? null
       };
       const upsertRes = await adminClient
         .from('daily_records')
@@ -829,6 +860,15 @@ Deno.serve(async (req: Request) => {
       const rawItems = Array.isArray(rawEntry.items) ? (rawEntry.items as Json[]) : [];
       const sanitizedItems = rawItems.map((it) => {
         const amt = Math.max(0, Math.trunc(Number(it?.amount) || 0));
+        const origAmt = it?.originalAmount !== undefined && it?.originalAmount !== null
+          ? Math.max(0, Math.trunc(Number(it.originalAmount) || 0))
+          : amt;
+        const discPct = Math.min(100, Math.max(0, Math.round(Number(it?.discountPercent) || 0)));
+        const discAmt = it?.discountAmount !== undefined && it?.discountAmount !== null
+          ? Math.max(0, Math.trunc(Number(it.discountAmount) || 0))
+          : (discPct > 0 ? Math.max(0, origAmt - amt) : 0);
+        const discId = String(it?.discountId ?? '').trim();
+        const discName = String(it?.discountName ?? '').trim();
         const tipVal = Math.max(0, Math.trunc(Number(it?.tip) || 0));
         const pm = String(it?.paymentMethod ?? 'cash') === 'card' ? 'card' : 'cash';
         const tipPm = String(it?.tipPaymentMethod ?? 'cash') === 'card' ? 'card' : 'cash';
@@ -839,6 +879,13 @@ Deno.serve(async (req: Request) => {
           id: String(it?.id ?? ''),
           service: String(it?.service ?? '').trim(),
           amount: amt,
+          ...(origAmt !== amt || discPct > 0 || discAmt > 0 || discId ? {
+            originalAmount: origAmt,
+            discountId: discId,
+            discountName: discName,
+            discountPercent: discPct,
+            discountAmount: discAmt
+          } : {}),
           paymentMethod: pm,
           customerType,
           customerNote,
@@ -848,6 +895,8 @@ Deno.serve(async (req: Request) => {
           editCount: Math.min(10, Math.max(0, Math.trunc(Number(it?.editCount) || hist.length))),
           maxEdits: 10,
           editHistory: hist,
+          ...(it?.createdByRole ? { createdByRole: String(it.createdByRole) } : {}),
+          ...(it?.sourceTab ? { sourceTab: String(it.sourceTab) } : {}),
           ...(it?.savedByRole ? { savedByRole: String(it.savedByRole) } : {}),
           ...(it?.savedByName ? { savedByName: String(it.savedByName) } : {}),
           ...(it?.addedByManager === true ? { addedByManager: true } : {})

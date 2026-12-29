@@ -750,9 +750,10 @@
     }
 
     const unpaidTip = Math.max(0, totalTip - paidTip);
+    const prevPeriodDebt = getPreviousPeriodDebt(employee.id, startDate, state);
 
     // Tip belongs 100% to employee, never split, never included in owner revenue share.
-    // Only unpaidTip is added to netPay; shop salary cost counts Revenue Salary + Custom/Other Bonuses + net Review adjustment.
+    // Only unpaidTip is added to netPay; shop salary cost counts Revenue Salary + Custom/Other Bonuses + net Review adjustment - unpaid off deduction.
     // supportAmount is added to employee netPay and counted once in Salon operating expenses (not in shopSalaryCost).
     const netPay =
       revenueSalary +
@@ -762,8 +763,9 @@
       supportAmount -
       totalPenalty -
       totalOffDeduction -
-      totalAdvance;
-    const shopSalaryCost = revenueSalary + totalBonus + reviewNet;
+      totalAdvance -
+      prevPeriodDebt;
+    const shopSalaryCost = revenueSalary + totalBonus + reviewNet - totalOffDeduction;
     const ownerRemaining = totalRevenue - shopSalaryCost;
 
     // Cashflow distinction (Tạm ứng không trừ 2 lần; tách biệt Tip với doanh thu của chủ)
@@ -813,6 +815,7 @@
       holidayOffDays: holidayOffDays,
       nonHolidayOffDays: Math.max(0, offDays - holidayOffDays),
       totalAdvance: totalAdvance,
+      prevPeriodDebt: prevPeriodDebt,
       supportAmount: supportAmount,
       supportLabel: supportLabel,
       isResigned: Boolean(employee.isHidden),
@@ -914,6 +917,22 @@
    * Safely hydrate a frozen snapshot with safe defaults for legacy records
    * so missing fields never produce undefined/null/NaN crashes.
    */
+  function getPreviousPeriodDebt(employeeId, startDate, state) {
+    if (!employeeId || !startDate || !state) return 0;
+    const closed = Array.isArray(state.closedPeriods) ? state.closedPeriods : [];
+    let latestPrev = null;
+    closed.forEach(function (p) {
+      if (!isLockedSnapshot(p) || p.employeeId !== employeeId) return;
+      if (!p.endDate || String(p.endDate) >= String(startDate)) return;
+      if (!latestPrev || String(p.endDate) > String(latestPrev.endDate)) {
+        latestPrev = p;
+      }
+    });
+    if (!latestPrev) return 0;
+    const prevNet = Math.trunc(Number(latestPrev.netPay) || 0);
+    return prevNet < 0 ? Math.abs(prevNet) : 0;
+  }
+
   function normalizeLockedSnapshot(snap, state) {
     if (!snap || typeof snap !== 'object') return null;
     const baseSal = Math.max(0, Math.trunc(Number(snap.baseSalary) || 0));
@@ -959,10 +978,12 @@
         ? snap.zusLabel.trim()
         : 'ZUS';
     const netPay = Math.trunc(Number(snap.netPay) || 0);
+    const totalOffDeduction = Math.max(0, Math.trunc(Number(snap.totalOffDeduction) || 0));
+    const prevPeriodDebt = Math.max(0, Math.trunc(Number(snap.prevPeriodDebt) || 0));
     const shopSalaryCost =
       snap.shopSalaryCost !== undefined && snap.shopSalaryCost !== null
         ? Math.trunc(Number(snap.shopSalaryCost) || 0)
-        : revSal + totalBonus + rNetSnap;
+        : revSal + totalBonus + rNetSnap - totalOffDeduction;
     const ownerRemaining =
       snap.ownerRemaining !== undefined && snap.ownerRemaining !== null
         ? Math.trunc(Number(snap.ownerRemaining) || 0)
@@ -1657,6 +1678,7 @@
     let totalEmployeeColdPenalty = 0;
     let totalEmployeeColdPenaltyAmount = 0;
     let totalEmployeeColdPenaltyWaived = 0;
+    let totalEmployeeOffDeduction = 0;
     let totalEmployeeSupport = 0;
     let legacyZusSalonSupport = 0;
     const legacyZusByEmp = {};
@@ -1682,7 +1704,8 @@
         Math.max(0, Math.trunc(Number(summary.totalPenaltyWaived) || 0)),
         coldPenaltyAmount
       );
-      const totalPayout = revenueSalary + totalBonus - coldPenalty;
+      const offDeduction = Math.max(0, Math.trunc(Number(summary.totalOffDeduction) || 0));
+      const totalPayout = revenueSalary + totalBonus - coldPenalty - offDeduction;
       const supportAmount = Math.max(0, Math.trunc(Number(summary.supportAmount) || 0));
 
       totalSalonRevenue += revenue;
@@ -1694,6 +1717,7 @@
       totalEmployeeColdPenalty += coldPenalty;
       totalEmployeeColdPenaltyAmount += coldPenaltyAmount;
       totalEmployeeColdPenaltyWaived += coldPenaltyWaived;
+      totalEmployeeOffDeduction += offDeduction;
       totalEmployeeSupport += supportAmount;
       if (summary.isSnapshot) {
         const legZus = Math.max(0, Math.trunc(Number(summary.zusSalon) || 0));
@@ -1736,7 +1760,11 @@
     });
 
     const totalEmployeeBonus = totalEmployeeOtherBonus + totalEmployeeReviewNet;
-    const totalEmployeeCost = totalEmployeeRevenueSalary + totalEmployeeBonus - totalEmployeeColdPenalty;
+    const totalEmployeeCost =
+      totalEmployeeRevenueSalary +
+      totalEmployeeBonus -
+      totalEmployeeColdPenalty -
+      totalEmployeeOffDeduction;
 
     const expenses = getSalonExpensesForMonth(state, ym);
     const manualExpensesTotal = expenses.reduce(function (s, item) {
@@ -1770,6 +1798,7 @@
       totalEmployeeColdPenalty: totalEmployeeColdPenalty,
       totalEmployeeColdPenaltyAmount: totalEmployeeColdPenaltyAmount,
       totalEmployeeColdPenaltyWaived: totalEmployeeColdPenaltyWaived,
+      totalEmployeeOffDeduction: totalEmployeeOffDeduction,
       totalEmployeeCost: totalEmployeeCost,
       expenses: expenses,
       totalSalonDailyExpenses: dailyExpSummary.total,
@@ -1959,13 +1988,16 @@
         (summary.totalPenalty || 0) > 0 ||
         (summary.totalAdvance || 0) > 0;
 
-      const netIncome = hasData ? Math.max(0, Math.trunc(Number(summary.netPay) || 0)) : 0;
+      const netIncome = hasData ? Math.trunc(Number(summary.netPay) || 0) : 0;
       const revenue = Math.max(0, Math.trunc(Number(summary.totalRevenue) || 0));
       const tip = Math.max(0, Math.trunc(Number(summary.totalTip) || 0));
       const revenueSalary = hasData ? Math.max(0, Math.trunc(Number(summary.revenueSalary) || 0)) : 0;
+      const reviewNetVal =
+        summary.reviewNet !== undefined
+          ? Math.trunc(Number(summary.reviewNet) || 0)
+          : Math.trunc(Number(summary.reviewBonus) || 0) - Math.trunc(Number(summary.reviewPenalty) || 0);
       const totalBonus = hasData
-        ? Math.max(0, Math.trunc(Number(summary.reviewBonus) || 0)) +
-          Math.max(0, Math.trunc(Number(summary.totalBonus) || 0))
+        ? reviewNetVal + Math.max(0, Math.trunc(Number(summary.totalBonus) || 0))
         : 0;
 
       list.push({

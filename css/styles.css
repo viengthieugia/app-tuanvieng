@@ -1994,12 +1994,10 @@ body.is-staff-manager .emp-portal-tabs-bar {
 .salon-status-btns .btn {
   width: 100%;
   min-width: 0;
-  padding: 6px 4px;
+  padding: 6px 6px;
   font-size: 11px;
-  line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.25;
+  white-space: normal;
   text-align: center;
   justify-content: center;
 }
@@ -2021,12 +2019,11 @@ body.is-staff-manager .emp-portal-tabs-bar {
 
 .emp-cal-action-btn {
   flex: 1 1 calc(33.333% - 6px);
-  min-width: 0;
-  padding: 6px 4px;
+  min-width: 110px;
+  padding: 6px 6px;
   font-size: 11px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.25;
+  white-space: normal;
   text-align: center;
   justify-content: center;
 }
@@ -6033,7 +6030,8 @@ button.emp-stat-box.is-clickable:active {
   body.is-staff-manager .mobile-top-nav {
     display: none !important;
   }
-  .header-inner { min-height: 64px; padding: 10px 12px; gap: 8px; }
+  .header-inner { min-height: 64px; padding: 10px 12px; gap: 8px; flex-wrap: wrap; }
+  .header-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 100%; }
   .header-actions .btn-sm { white-space: nowrap; padding: 7px 10px; font-size: 12px; }
   .brand-logo {
   cursor: pointer; width: 42px; height: 42px; border-radius: 50%; font-size: 21px; }
@@ -6086,7 +6084,7 @@ button.emp-stat-box.is-clickable:active {
   #overview-kpi-grid .kpi-label,
   #overview-today-kpi-grid .kpi-label { font-size: 10.5px; line-height: 1.2; }
   #overview-kpi-grid .kpi-value,
-  #overview-today-kpi-grid .kpi-value { font-size: 17.5px; font-weight: 900; letter-spacing: -0.025em; line-height: 1.15; word-break: break-word; overflow-wrap: anywhere; }
+  #overview-today-kpi-grid .kpi-value { font-size: clamp(13px, 4vw, 17px); font-weight: 900; letter-spacing: -0.025em; line-height: 1.15; white-space: nowrap; word-break: normal; overflow-wrap: normal; }
   #overview-kpi-grid .kpi-sub,
   #overview-today-kpi-grid .kpi-sub { font-size: 9.5px; line-height: 1.2; }
   .kpi-value { font-size: 16px; }
@@ -6102,22 +6100,23 @@ button.emp-stat-box.is-clickable:active {
   .salon-filter-bar {
     width: 100%;
     display: grid;
-    grid-template-columns: minmax(0, 1.45fr) auto minmax(0, 1fr) minmax(0, 1fr);
-    gap: 5px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
   }
   .salon-filter-bar .salon-month-picker-btn,
   .salon-filter-bar .btn {
     width: 100%;
     min-width: 0;
-    padding: 6px 4px;
-    font-size: 11px;
+    padding: 7px 8px;
+    font-size: 12px;
+    line-height: 1.25;
+    white-space: normal;
     justify-content: center;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    text-align: center;
   }
   .salon-filter-bar [data-action="salon-this-month"] {
-    width: auto;
-    padding: 6px 8px;
+    width: 100%;
+    padding: 7px 8px;
   }
   .salon-filter-bar .select { flex: 1 1 92px; min-width: 0; }
   #salon-year-input { width: 76px; min-width: 68px; }
@@ -7500,7 +7499,7 @@ body.is-auth-gated .mobile-nav {
 
 .emp-access-actions-3row {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
   gap: 6px;
   grid-column: 1 / -1;
 }
@@ -7508,18 +7507,17 @@ body.is-auth-gated .mobile-nav {
 .emp-access-actions-3row .btn {
   width: 100%;
   min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  line-height: 1.25;
+  text-align: center;
   padding: 7px 6px;
   font-size: 12px;
 }
 
 .emp-access-actions-4row {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 6px;
-  overflow-x: auto;
   grid-column: 1 / -1;
 }
 
@@ -9071,6 +9069,18 @@ body.is-cal-inspect-overlay .salon-cal-card .salon-cal-legend {
   font-size: 12px;
   text-align: right;
   color: #111827;
+}
+
+@media (max-width: 600px) {
+  .manual-entry-table {
+    min-width: 480px;
+  }
+  .manual-inp {
+    max-width: none;
+    min-width: 54px;
+    padding: 6px 4px;
+    font-size: 13px;
+  }
 }
 
 .manual-inp-total {
@@ -10637,45 +10647,29 @@ body.is-kiosk-mode.kiosk-dark .kiosk-status-desc {
 }
 
 @media (max-width: 600px) {
+  .payroll-table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .payroll-current-table {
+    min-width: 500px;
+  }
+
   .payroll-current-table th,
   .payroll-current-table td {
-    padding: 6px 2px;
-    font-size: 11px;
-  }
-
-  .payroll-current-table [data-payroll-col="employee"],
-  .payroll-current-table thead th:nth-child(1),
-  .payroll-current-table tbody tr:not(.payroll-row-detail-tr) td:nth-child(1) {
-    width: 22%;
-  }
-
-  .payroll-current-table [data-payroll-col="netPay"],
-  .payroll-current-table thead th:nth-child(2),
-  .payroll-current-table tbody tr:not(.payroll-row-detail-tr) td:nth-child(2) {
-    width: 17%;
-  }
-
-  .payroll-current-table [data-payroll-col="revenueSalary"],
-  .payroll-current-table thead th:nth-child(3),
-  .payroll-current-table tbody tr:not(.payroll-row-detail-tr) td:nth-child(3) {
-    width: 18%;
-  }
-
-  .payroll-current-table [data-payroll-col="totalRevenue"],
-  .payroll-current-table thead th:nth-child(4),
-  .payroll-current-table tbody tr:not(.payroll-row-detail-tr) td:nth-child(4) {
-    width: 17%;
-  }
-
-  .payroll-current-table [data-payroll-col="actions"],
-  .payroll-current-table thead th:nth-child(5),
-  .payroll-current-table tbody tr:not(.payroll-row-detail-tr) td:nth-child(5) {
-    width: 26%;
+    padding: 7px 6px;
+    font-size: 12px;
   }
 
   .payroll-current-table [data-payroll-col="actions"] .btn {
-    padding: 4px 5px;
-    font-size: 10px;
-    max-width: 100%;
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 420px) {
+  #overview-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

@@ -733,7 +733,10 @@
       }
     }
     if (Array.isArray(payload.employees)) {
-      st.employees = payload.employees;
+      st.employees =
+        typeof storage.normalizeEmployeesToCalendarMonth === 'function'
+          ? storage.normalizeEmployeesToCalendarMonth(payload.employees).employees
+          : payload.employees;
     }
     if (payload.empTipPayments && typeof payload.empTipPayments === 'object') {
       st.empTipPayments = payload.empTipPayments;
@@ -852,7 +855,7 @@
     const empIds = Array.isArray(affectedEmpIds) ? affectedEmpIds.map(String).filter(Boolean) : [];
     if (!empIds.length) return incoming;
     const empSet = new Set(empIds);
-    const merged = Object.assign({}, existing, incoming);
+    const merged = Object.assign({}, existing);
     const arrKeys = ['dailyEntries', 'staffDayEntries', 'bonuses', 'penalties', 'advances', 'zus', 'ratings'];
     arrKeys.forEach(function (k) {
       const exArr = Array.isArray(existing[k]) ? existing[k] : [];
@@ -864,6 +867,11 @@
         return item && empSet.has(String(item.employeeId || ''));
       });
       merged[k] = kept.concat(added);
+    });
+    ['salonDailyFinance', 'salonCashCollections', 'salonDailyExpenses', 'salonDayNotes', 'isSalonClosed', 'salonClosedOverrides'].forEach(function (dk) {
+      if (incoming[dk] !== undefined && incoming[dk] !== null) {
+        merged[dk] = incoming[dk];
+      }
     });
     return merged;
   }
@@ -878,7 +886,7 @@
       return { data: null, error: new Error('Invalid work_date') };
     }
 
-    const inFlightKey = String(userId || '') + '|' + workDateKey;
+    const inFlightKey = String(userId || '') + '|' + String(sid) + '|' + workDateKey;
     const payloadSignature = JSON.stringify(payload || null) + '|' + String(sid);
     const existingInFlight = inFlightDailyUpserts.get(inFlightKey);
     if (existingInFlight) {
@@ -938,14 +946,14 @@
 
         const res = await client
           .from('daily_records')
-          .upsert(row, { onConflict: 'user_id,work_date' })
+          .upsert(row, { onConflict: 'user_id,salon_id,work_date' })
           .select();
         if (!res.error) return res;
 
         if (isOnConflictError(res.error)) {
           const altRes = await client
             .from('daily_records')
-            .upsert(row, { onConflict: 'user_id,salon_id,work_date' })
+            .upsert(row, { onConflict: 'user_id,work_date' })
             .select();
           if (!altRes.error) return altRes;
 
@@ -954,6 +962,7 @@
               .from('daily_records')
               .select('work_date')
               .eq('user_id', userId)
+              .eq('salon_id', sid)
               .eq('work_date', workDateKey)
               .limit(1);
 
@@ -964,12 +973,13 @@
                 .from('daily_records')
                 .update(updFields)
                 .eq('user_id', userId)
+                .eq('salon_id', sid)
                 .eq('work_date', workDateKey)
                 .select();
             }
             return client
               .from('daily_records')
-              .upsert(row, { onConflict: 'user_id,work_date' })
+              .upsert(row, { onConflict: 'user_id,salon_id,work_date' })
               .select();
           }
           return altRes;
@@ -2081,10 +2091,15 @@
     }
   }
 
-  function subscribeOwnerProfileRealtime(ownerUserId) {
+  function subscribeOwnerProfileRealtime(ownerUserId, getStateFn) {
     try {
       const client = getClient();
       if (!client || !ownerUserId) return;
+      const resolveState = function () {
+        if (typeof getStateFn === 'function') return getStateFn();
+        if (typeof authState.getState === 'function') return authState.getState();
+        return storage.loadState();
+      };
       cleanupProfileRealtime();
       authState.profileChannel = client
         .channel('account-security-' + ownerUserId)
@@ -2117,7 +2132,8 @@
         { event: '*', schema: 'public', table: 'attendance_logs', filter: 'salon_owner_id=eq.' + ownerUserId },
         function (payload) {
           const row = (payload && (payload.new || payload.old)) || null;
-          if (row && row.salon_id && row.salon_id !== sid) return;
+          const activeSid = getEffectiveSalonId();
+          if (row && row.salon_id && row.salon_id !== activeSid) return;
           if (typeof authState.onAttendanceChanged === 'function') {
             authState.onAttendanceChanged(payload);
           }
@@ -2130,7 +2146,7 @@
         const prevTs = (authState.lastBroadcastTsByDate && authState.lastBroadcastTsByDate[pl.workDate]) || 0;
         if (incomingTs && prevTs && incomingTs < prevTs) return;
         if (incomingTs) authState.lastBroadcastTsByDate[pl.workDate] = incomingTs;
-        const st = getStateFn ? getStateFn() : storage.loadState();
+        const st = resolveState();
         authState.applyingRemote = true;
         try {
           applyDayPayloadToState(st, pl.workDate, pl.data);
@@ -2146,7 +2162,7 @@
       .on('broadcast', { event: 'manager_tip_updated' }, function (msg) {
         const pl = msg && msg.payload ? msg.payload : null;
         if (!pl || !pl.empTipPayments) return;
-        const st = getStateFn ? getStateFn() : storage.loadState();
+        const st = resolveState();
         authState.applyingRemote = true;
         try {
           st.empTipPayments = pl.empTipPayments;
@@ -2295,7 +2311,8 @@
         { event: '*', schema: 'public', table: 'attendance_logs', filter: 'salon_owner_id=eq.' + ownerUserId },
         function (payload) {
           const row = (payload && (payload.new || payload.old)) || null;
-          if (row && row.salon_id && row.salon_id !== sid) return;
+          const activeSid = getEffectiveSalonId();
+          if (row && row.salon_id && row.salon_id !== activeSid) return;
           if (typeof authState.onAttendanceChanged === 'function') {
             authState.onAttendanceChanged(payload);
           }
@@ -2308,7 +2325,7 @@
         const prevTs = (authState.lastBroadcastTsByDate && authState.lastBroadcastTsByDate[pl.workDate]) || 0;
         if (incomingTs && prevTs && incomingTs < prevTs) return;
         if (incomingTs) authState.lastBroadcastTsByDate[pl.workDate] = incomingTs;
-        const st = getStateFn ? getStateFn() : storage.loadState();
+        const st = resolveState();
         authState.applyingRemote = true;
         try {
           applyDayPayloadToState(st, pl.workDate, pl.data);
@@ -2324,7 +2341,7 @@
       .on('broadcast', { event: 'manager_tip_updated' }, function (msg) {
         const pl = msg && msg.payload ? msg.payload : null;
         if (!pl || !pl.empTipPayments) return;
-        const st = getStateFn ? getStateFn() : storage.loadState();
+        const st = resolveState();
         authState.applyingRemote = true;
         try {
           st.empTipPayments = pl.empTipPayments;
@@ -2366,9 +2383,14 @@
     }
   }
 
-  function subscribeStaffAccessRealtime(staffRow) {
+  function subscribeStaffAccessRealtime(staffRow, getStateFn) {
     const client = getClient();
     if (!client || !staffRow || !staffRow.email) return;
+    const resolveState = function () {
+      if (typeof getStateFn === 'function') return getStateFn();
+      if (typeof authState.getState === 'function') return authState.getState();
+      return storage.loadState();
+    };
     if (authState.staffChannel) {
       try { client.removeChannel(authState.staffChannel); } catch (e) { /* ignore */ }
     }
@@ -2513,7 +2535,7 @@
         if (incomingTs && prevTs && incomingTs < prevTs) return;
         if (incomingTs && authState.lastManagerSaveTs && incomingTs <= authState.lastManagerSaveTs) return;
         if (incomingTs) authState.lastBroadcastTsByDate[pl.workDate] = incomingTs;
-        const st = getStateFn ? getStateFn() : storage.loadState();
+        const st = resolveState();
         authState.applyingRemote = true;
         try {
           applyDayPayloadToState(st, pl.workDate, pl.data);
@@ -2529,7 +2551,7 @@
       .on('broadcast', { event: 'manager_tip_updated' }, function (msg) {
         const pl = msg && msg.payload ? msg.payload : null;
         if (!pl || !pl.empTipPayments) return;
-        const st = getStateFn ? getStateFn() : storage.loadState();
+        const st = resolveState();
         authState.applyingRemote = true;
         try {
           st.empTipPayments = pl.empTipPayments;
@@ -3142,15 +3164,21 @@
       });
     }
     if (Array.isArray(monthEntries) && monthEntries.length) {
-      const seenIds = {};
+      const seenKeys = {};
       const merged = [];
       monthEntries.concat(targetState.dailyEntries || []).forEach(function (item) {
         if (!item || typeof item !== 'object') return;
         const normEmpId = item.employeeId !== undefined && item.employeeId !== null ? String(item.employeeId) : '';
-        const normalizedItem = normEmpId ? Object.assign({}, item, { employeeId: normEmpId }) : item;
-        const k = normalizedItem.id || (normEmpId + '|' + (normalizedItem.date || ''));
-        if (seenIds[k]) return;
-        seenIds[k] = true;
+        const itemDate = normalizeWorkDateKey(item.date) || String(item.date || '').trim();
+        const normalizedItem = Object.assign(
+          {},
+          item,
+          normEmpId ? { employeeId: normEmpId } : {},
+          itemDate ? { date: itemDate } : {}
+        );
+        const k = (normEmpId && itemDate) ? (normEmpId + '|' + itemDate) : (normalizedItem.id || '');
+        if (!k || seenKeys[k]) return;
+        seenKeys[k] = true;
         merged.push(normalizedItem);
       });
       targetState.dailyEntries = merged;
@@ -3358,7 +3386,10 @@
                 base.salonCashCollections = safeSnapSettings.salonCashCollections;
               }
               if (Array.isArray(safeSnapSettings.employees) && safeSnapSettings.employees.length) {
-                mgrEmployees = safeSnapSettings.employees;
+                mgrEmployees =
+                  typeof storage.normalizeEmployeesToCalendarMonth === 'function'
+                    ? storage.normalizeEmployeesToCalendarMonth(safeSnapSettings.employees).employees
+                    : safeSnapSettings.employees;
               }
             }
             mgrMonthEntries = Array.isArray(snap.month_entries) ? snap.month_entries : null;
@@ -3544,16 +3575,28 @@
         .from('staff_access')
         .select('*')
         .ilike('email', email)
-        .maybeSingle();
+        .eq('is_active', true)
+        .is('deleted_at', null)
+        .order('updated_at', { ascending: false })
+        .limit(1);
 
-      if (!staffRes.error && !staffRes.data && metaLoginCode) {
+      if (staffRes && staffRes.error && /is_active|deleted_at|updated_at/i.test(staffRes.error.message || '')) {
+        staffRes = await client
+          .from('staff_access')
+          .select('*')
+          .ilike('email', email)
+          .limit(1);
+      }
+
+      if (!staffRes.error && (!staffRes.data || !staffRes.data.length) && metaLoginCode) {
         staffRes = await client
           .from('staff_access')
           .select('*')
           .eq('login_code', metaLoginCode)
           .eq('is_active', true)
           .is('deleted_at', null)
-          .maybeSingle();
+          .order('updated_at', { ascending: false })
+          .limit(1);
       }
 
       if (staffRes && staffRes.error) {
@@ -3563,7 +3606,10 @@
         return;
       }
 
-      const staffRow = staffRes && staffRes.data ? staffRes.data : null;
+      const staffRow =
+        staffRes && Array.isArray(staffRes.data)
+          ? (staffRes.data[0] || null)
+          : (staffRes && staffRes.data ? staffRes.data : null);
 
       if (staffRow) {
         const staffSalonId = staffRow.salon_id || DEFAULT_SALON_ID;
@@ -3600,7 +3646,7 @@
         // Staff receive ONLY their own data, filtered server-side (Edge Function). No direct table reads,
         // no owner-data realtime subscription.
         await loadStaffStateFromServer();
-        subscribeStaffAccessRealtime(staffRow);
+        subscribeStaffAccessRealtime(staffRow, getStateFn);
         if (typeof authState.onAuthChanged === 'function') authState.onAuthChanged(authState);
         return;
       }
@@ -3759,7 +3805,7 @@
           : null;
       authState.wasApprovedOwner = Boolean(profile && profile.is_approved === true);
       if (!isPrimaryAdmin) {
-        subscribeOwnerProfileRealtime(session.user.id);
+        subscribeOwnerProfileRealtime(session.user.id, authState.getState);
       }
 
       if (authState.isAdmin) {
@@ -6622,8 +6668,9 @@
     if (!client || authState.mode !== 'staff' || !authState.staffAccess || !authState.staffAccess.is_manager) {
       return { ok: false, error: 'Không có quyền Quản lý.' };
     }
-    const targetDate = String(workDate || utils.todayISO());
-    if (targetDate !== utils.todayISO()) {
+    const salonToday = typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO();
+    const targetDate = String(workDate || salonToday);
+    if (targetDate !== salonToday && targetDate !== utils.todayISO()) {
       return { ok: false, error: 'Quản lý chỉ được chỉnh sửa dữ liệu trong ngày hiện tại.' };
     }
     const activeSeq = saveSeq !== undefined ? saveSeq : (authState.managerSaveSeq || 0);

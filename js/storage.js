@@ -112,6 +112,8 @@
         attendanceOffOverrides: state.attendanceOffOverrides || {},
         salonDailyFinance: state.salonDailyFinance || {},
         salonCashCollections: state.salonCashCollections || {},
+        salonDailyExpenses: state.salonDailyExpenses || {},
+        salonDayNotes: state.salonDayNotes || {},
         empTipPayments: state.empTipPayments || {},
         salonExpenses: state.salonExpenses || {},
         closedPeriods: state.closedPeriods
@@ -294,38 +296,9 @@
       ) {
         parsed.settings.bonusSlotLabels = ['CN 1', 'CN 2', 'CN 3'];
       }
-      parsed.employees = parsed.employees.map(function (e) {
-        const emp = Object.assign({ isHidden: false, cycleDay: 1 }, e);
-        const rawCycle = String(emp.payCycle || emp.payPeriodType || '').trim().toLowerCase();
-        const isLegacyShortCycle = rawCycle === 'weekly' || rawCycle === 'biweekly';
-        let isShortRange = false;
-        if (!isLegacyShortCycle && utils && typeof utils.parseISODate === 'function') {
-          const sDt = utils.parseISODate(emp.periodStart);
-          const eDt = utils.parseISODate(emp.periodEnd);
-          if (sDt && eDt && sDt <= eDt) {
-            const diffDays = Math.round((eDt.getTime() - sDt.getTime()) / 86400000) + 1;
-            if (diffDays <= 14) isShortRange = true;
-          }
-        }
-        emp.payCycle = 'monthly';
-        emp.payPeriodType = 'monthly';
-        if (isLegacyShortCycle || isShortRange) {
-          emp.cycleDay = 1;
-          const refISO =
-            utils && typeof utils.parseISODate === 'function' && utils.parseISODate(emp.periodEnd)
-              ? emp.periodEnd
-              : utils && typeof utils.parseISODate === 'function' && utils.parseISODate(emp.periodStart)
-              ? emp.periodStart
-              : (utils && typeof utils.todayISO === 'function' ? utils.todayISO() : '');
-          if (utils && typeof utils.getCalendarMonthRange === 'function') {
-            const rng = utils.getCalendarMonthRange(refISO);
-            emp.periodStart = rng.startDate;
-            emp.periodEnd = rng.endDate;
-          }
-          needsSave = true;
-        }
-        return emp;
-      });
+      const normRes = normalizeEmployeesToCalendarMonth(parsed.employees);
+      parsed.employees = normRes.employees;
+      if (normRes.changed) needsSave = true;
       parsed.dailyEntries = Array.isArray(parsed.dailyEntries) ? parsed.dailyEntries : [];
       parsed.staffDayEntries = Array.isArray(parsed.staffDayEntries) ? parsed.staffDayEntries : [];
       parsed.bonuses = Array.isArray(parsed.bonuses) ? parsed.bonuses : [];
@@ -770,6 +743,8 @@
     state.attendanceOffOverrides = before.attendanceOffOverrides || {};
     state.salonDailyFinance = before.salonDailyFinance || {};
     state.salonCashCollections = before.salonCashCollections || {};
+    state.salonDailyExpenses = before.salonDailyExpenses || {};
+    state.salonDayNotes = before.salonDayNotes || {};
     state.empTipPayments = before.empTipPayments || {};
     state.salonExpenses = before.salonExpenses || {};
     state.closedPeriods = before.closedPeriods;
@@ -935,6 +910,36 @@
     } catch (e) { /* ignore */ }
   }
 
+  function normalizeEmployeesToCalendarMonth(employees) {
+    let changed = false;
+    const list = (Array.isArray(employees) ? employees : []).map(function (e) {
+      if (!e || typeof e !== 'object') return e;
+      const emp = Object.assign({ isHidden: false, cycleDay: 1 }, e);
+      if (emp.payCycle !== 'monthly' || emp.payPeriodType !== 'monthly' || emp.cycleDay !== 1) {
+        changed = true;
+      }
+      emp.payCycle = 'monthly';
+      emp.payPeriodType = 'monthly';
+      emp.cycleDay = 1;
+      const refISO =
+        utils && typeof utils.parseISODate === 'function' && utils.parseISODate(emp.periodEnd)
+          ? emp.periodEnd
+          : utils && typeof utils.parseISODate === 'function' && utils.parseISODate(emp.periodStart)
+          ? emp.periodStart
+          : (utils && typeof utils.todayISO === 'function' ? utils.todayISO() : '');
+      if (utils && typeof utils.getCalendarMonthRange === 'function' && refISO) {
+        const rng = utils.getCalendarMonthRange(refISO);
+        if (emp.periodStart !== rng.startDate || emp.periodEnd !== rng.endDate) {
+          emp.periodStart = rng.startDate;
+          emp.periodEnd = rng.endDate;
+          changed = true;
+        }
+      }
+      return emp;
+    });
+    return { employees: list, changed: changed };
+  }
+
   function snoozeBackupReminder(state) {
     try {
       const untilIso = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
@@ -952,6 +957,7 @@
     createDefaultEmployees: createDefaultEmployees,
     createDefaultState: createDefaultState,
     loadState: loadState,
+    normalizeEmployeesToCalendarMonth: normalizeEmployeesToCalendarMonth,
     pruneOrphanEmployeeRecords: pruneOrphanEmployeeRecords,
     syncClosedDaysToEmployees: syncClosedDaysToEmployees,
     saveStateRaw: saveStateRaw,

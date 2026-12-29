@@ -69,6 +69,22 @@
     return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
   }
 
+  function salonTodayISO() {
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Europe/Warsaw',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).formatToParts(new Date());
+      const y = (parts.find(function (p) { return p.type === 'year'; }) || {}).value;
+      const m = (parts.find(function (p) { return p.type === 'month'; }) || {}).value;
+      const d = (parts.find(function (p) { return p.type === 'day'; }) || {}).value;
+      if (y && m && d) return y + '-' + m + '-' + d;
+    } catch (e) { /* fallback */ }
+    return todayISO();
+  }
+
   function parseISODate(iso) {
     if (!iso || typeof iso !== 'string') return null;
     const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -362,6 +378,7 @@
     formatSignedVND: formatSignedPLN,
     pad2: pad2,
     todayISO: todayISO,
+    salonTodayISO: salonTodayISO,
     parseISODate: parseISODate,
     toISODate: toISODate,
     addDaysISO: addDaysISO,
