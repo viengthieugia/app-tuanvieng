@@ -1042,25 +1042,44 @@ Deno.serve(async (req: Request) => {
 
     const days: Array<{ work_date: string; payload: Json }> = [];
     const managerRaceRevenueByEmp: Record<string, number> = {};
+    const monthRevByEmpAll: Record<string, number> = {};
     const activeYm = todayWarsaw.slice(0, 7);
     for (const row of (dailyRes.data ?? []) as Json[]) {
       const workDate = String(row.work_date ?? '');
       if (!workDate) continue;
       const raw = rowJson(row, ['data', 'record_data', 'payload']);
       if (raw) {
-        if (isManager && workDate.startsWith(activeYm + '-')) {
+        if (workDate.startsWith(activeYm + '-')) {
           const deList = Array.isArray(raw.dailyEntries) ? (raw.dailyEntries as Json[]) : [];
           for (const de of deList) {
             if (!de || de.isOffDay === true) continue;
             const dEmpId = String(de.employeeId ?? '').trim();
             if (!dEmpId) continue;
             const rev = Math.max(0, Math.trunc(Number(de.revenue) || 0));
-            managerRaceRevenueByEmp[dEmpId] = (managerRaceRevenueByEmp[dEmpId] || 0) + rev;
+            monthRevByEmpAll[dEmpId] = (monthRevByEmpAll[dEmpId] || 0) + rev;
+            if (isManager) {
+              managerRaceRevenueByEmp[dEmpId] = (managerRaceRevenueByEmp[dEmpId] || 0) + rev;
+            }
           }
         }
         days.push({
           work_date: workDate,
           payload: isManager && workDate === todayWarsaw ? filterManagerTodayPayload(raw) : filterDayPayload(raw, empId)
+        });
+      }
+    }
+
+    const rawAllEmployees = Array.isArray(sRaw?.employees) ? (sRaw?.employees as Json[]) : [];
+    const raceFinishers: Array<{ employeeId: string; employeeName: string }> = [];
+    for (const e of rawAllEmployees) {
+      if (!e || e.isHidden === true) continue;
+      const eId = String(e.id ?? '').trim();
+      const bSal = Math.max(0, Math.trunc(Number(e.baseSalary) || 0));
+      if (!eId || bSal <= 0) continue;
+      if ((monthRevByEmpAll[eId] || 0) >= bSal * 2) {
+        raceFinishers.push({
+          employeeId: eId,
+          employeeName: String(e.name ?? 'Nhân viên').trim() || 'Nhân viên'
         });
       }
     }
@@ -1071,6 +1090,7 @@ Deno.serve(async (req: Request) => {
       salonName: resolvedSalonName,
       settings,
       days,
+      raceMilestones: { periodKey: activeYm, finishers: raceFinishers },
       ...(isManager ? { managerRaceRevenueByEmp } : {}),
       access: {
         email,

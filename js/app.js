@@ -910,6 +910,8 @@
   }
 
   function isOwnerWorksDirectlyEnabled() {
+    const ownerEmp = getOwnerEmployee(true);
+    if (ownerEmp && ownerEmp.isHidden === true) return false;
     return true;
   }
 
@@ -2455,16 +2457,21 @@
     }
     const ownerWorkBtn = document.getElementById('btn-owner-work-mode');
     if (ownerWorkBtn) {
-      const showOwnerWorkBtn = Boolean(
+      const ownerCanSeeWork = Boolean(
         supaAuth &&
         supaAuth.mode === 'owner' &&
         !isAdminDashboardActive() &&
         !isKioskModeActive() &&
-        isOwnerWorksDirectlyEnabled() &&
         !uiState.ownerWorkMode &&
         !uiState.employeePortalMode
       );
-      ownerWorkBtn.classList.toggle('hidden', !showOwnerWorkBtn);
+      const ownerCanWork = Boolean(ownerCanSeeWork && isOwnerWorksDirectlyEnabled());
+      ownerWorkBtn.classList.toggle('hidden', !ownerCanSeeWork);
+      ownerWorkBtn.disabled = !ownerCanWork;
+      ownerWorkBtn.classList.toggle('is-disabled', ownerCanSeeWork && !ownerCanWork);
+      ownerWorkBtn.title = ownerCanWork
+        ? 'Chuyển sang chế độ làm việc cá nhân'
+        : 'Đã tạm khóa (Chủ salon đang ở mục Nhân viên nghỉ việc)';
     }
     const exitPortalBtn = document.getElementById('btn-exit-employee-portal');
     if (exitPortalBtn) {
@@ -25256,6 +25263,7 @@
       });
       renderEmployeePortal();
       scheduleMobileNavIndicatorSync();
+      checkAndNotifyBaseSalaryMilestones();
       return;
     }
     const kioskActive = isKioskModeActive();
@@ -25322,6 +25330,182 @@
     else if (uiState.activeTab === 'settings') renderSettings();
     applyInspectLockToDom();
     checkAndNotifyAllStaffClosedToday();
+    checkAndNotifyBaseSalaryMilestones();
+  }
+
+  const MILESTONE_QUOTES = {
+    ownerFirst: [
+      'Sếp ơi dậy đếm tiền! [Tên NV] vừa xé rào lương cứng đầu tiên, mở bát khét lẹt luôn.',
+      'Báo cáo: [Tên NV] đã cầm chắc lương cứng. Sếp cứ chuẩn bị ví, hôm nay có điềm cháy túi.',
+      'Lụm lúa mở hàng rồi sếp! [Tên NV] cán mốc đầu tiên, mấy đứa kia chắc đang hơi rén.'
+    ],
+    ownerNext: [
+      'Lại thêm một ca thoát kiếp! [Tên NV] vừa qua vạch, lương cứng tháng này sắp bay màu khỏi két của sếp rồi.',
+      'Cập nhật: [Tên NV] đã gia nhập hội ăn lương cứng. Sếp trụ vững nha, còn người nữa kìa.',
+      'Chúc mừng sếp có thêm một chiến thần vượt mốc: [Tên NV]. Tháng này hơi tốn kém nhưng đáng.'
+    ],
+    selfFirst: [
+      'Đỉnh chóp! Bạn là đứa mở bát lương cứng tháng này. Từ giờ tới cuối tháng cứ thong thả mà hốt phần dư.',
+      'Xong kèo cứng sớm nhất hội! Ngồi rung đùi xem mấy đứa kia hụt hơi thôi bạn ơi.',
+      'Mở bát mượt như bôi mỡ! Lương cứng đã về chuồng, giờ là lúc bật chế độ cày tiền đè bẹp đồng đội.'
+    ],
+    selfNext: [
+      'Cuối cùng cũng chịu bò qua vạch rồi hả [Tên NV]? Hơi chậm tí nhưng vẫn kịp ăn mừng!',
+      'Chúc mừng bạn lết qua được mốc lương cứng. Kèo này coi như không toang.',
+      'Vào hội thành công! Giờ lương cứng xong rồi, đừng để mấy đứa đi trước khịa nữa nha.'
+    ],
+    unreachedFirst: [
+      'Ê [Tên NV] vừa mở bát lương cứng rồi kìa, bạn định đứng ngắm cảnh tới bao giờ?',
+      'Báo động đỏ: người ta đã cán mốc, còn bạn vẫn đang khởi động à? Đạp ga lên!',
+      'Hội về đích có chủ rồi nha. Đừng để bị bỏ xa quá, không là cuối tháng chỉ biết thở dài.'
+    ],
+    unreachedNext: [
+      'Tới [Tên NV] cũng qua vạch rồi, còn mỗi bạn làm khán giả danh dự thôi kìa!',
+      'Quân số về đích đông vui quá trời, mỗi bạn vẫn đang kẹt xe ngoài kia. Cố lên cho đỡ tủi!',
+      'Tin buồn nhẹ: đồng đội lại bỏ bạn một đoạn nữa rồi. Chốt thêm vài khách đi cho bớt quê.'
+    ],
+    noBaseAny: [
+      'Bên đội lương cứng [Tên NV] vừa về đích rồi. Anh em mình không có vạch nên cứ thong thả, tiền tươi mới là chân ái.',
+      'Người ta khoe cán mốc, mình khoe... không có mốc để cán. Cứ từ từ, đi đâu mà vội!',
+      'Vỗ tay cho [Tên NV] vừa vượt lương cứng cái nào, xong anh em ta quay lại cày tiếp cho mát.'
+    ],
+    alreadyReachedNext: [
+      'Hết cô đơn rồi nha, [Tên NV] vừa chui vào hội vượt đích. Giữ ghế top 1 đi kẻo bị cà khịa.',
+      'Đồng đội mới điểm danh: [Tên NV]. Coi chừng bị giành spotlight cuối tháng đó.',
+      'Thêm một đứa thoát kiếp lương cứng là [Tên NV]. Giờ hai đứa quay sang trêu mấy người chưa đạt được rồi.'
+    ]
+  };
+
+  function pickMilestoneQuote(pool, empName) {
+    const arr = Array.isArray(pool) && pool.length ? pool : [];
+    if (!arr.length) return '';
+    const raw = arr[Math.floor(Math.random() * arr.length)] || arr[0];
+    return String(raw).replace(/\[Tên NV\]/g, String(empName || 'Nhân viên'));
+  }
+
+  function checkAndNotifyBaseSalaryMilestones() {
+    try {
+      const supaAuth = App.supabaseSync ? App.supabaseSync.authState : null;
+      if (supaAuth && !supaAuth.initialized) return;
+      if (isKioskModeActive() || isAdminDashboardActive()) return;
+      if (getSuperAdminInspectFlags().isSuperAdminViewingSalon) return;
+
+      const overlay = document.getElementById('modal-overlay');
+      if (overlay && !overlay.classList.contains('hidden')) return;
+
+      const salonId = String((supaAuth && supaAuth.activeSalonId) || 'default').trim() || 'default';
+      const todayISO = utils.todayISO();
+      const periodKey = todayISO.slice(0, 7);
+      const isStaffLogin = Boolean(supaAuth && supaAuth.mode === 'staff');
+      const ownEmpId = isStaffLogin
+        ? String((supaAuth.staffAccess && supaAuth.staffAccess.employee_id) || uiState.employeePortalEmpId || '')
+        : '';
+      const isOwnerViewer = Boolean(!isStaffLogin && (!supaAuth || supaAuth.mode === 'owner') && !uiState.employeePortalMode && !uiState.ownerWorkMode);
+      const viewerId = isOwnerViewer
+        ? 'owner_' + String((supaAuth && supaAuth.userId) || salonId)
+        : 'staff_' + String(ownEmpId || (supaAuth && supaAuth.userId) || 'local');
+
+      // Build ordered finishers list for this period
+      const orderKey = 'so_luong_milestone_order_v1_' + salonId + '_' + periodKey;
+      let savedOrder = [];
+      try {
+        const rawOrd = localStorage.getItem(orderKey);
+        const parsedOrd = rawOrd ? JSON.parse(rawOrd) : null;
+        if (Array.isArray(parsedOrd)) savedOrder = parsedOrd.map(String);
+      } catch (e) { /* ignore */ }
+
+      const activeEmps = getActiveEmployees();
+      const finisherMap = {};
+      activeEmps.forEach(function (e) {
+        if (!e || !e.id) return;
+        const baseSal = Math.max(0, Math.trunc(Number(e.baseSalary) || 0));
+        if (baseSal <= 0) return;
+        const sum = calc.getActivePeriodSummary(e, state);
+        const rev = Math.max(0, Math.trunc(Number(sum && sum.totalRevenue) || 0));
+        if (rev >= baseSal * 2) {
+          finisherMap[String(e.id)] = {
+            employeeId: String(e.id),
+            employeeName: String(e.name || 'Nhân viên')
+          };
+        }
+      });
+
+      const serverMs = supaAuth && supaAuth.serverRaceMilestones;
+      if (serverMs && serverMs.periodKey === periodKey && Array.isArray(serverMs.finishers)) {
+        serverMs.finishers.forEach(function (f) {
+          if (f && f.employeeId && !finisherMap[String(f.employeeId)]) {
+            finisherMap[String(f.employeeId)] = {
+              employeeId: String(f.employeeId),
+              employeeName: String(f.employeeName || 'Nhân viên')
+            };
+          }
+        });
+      }
+
+      const orderedIds = savedOrder.filter(function (id) { return Boolean(finisherMap[id]); });
+      Object.keys(finisherMap).forEach(function (id) {
+        if (orderedIds.indexOf(id) === -1) orderedIds.push(id);
+      });
+      if (!orderedIds.length) return;
+      try {
+        localStorage.setItem(orderKey, JSON.stringify(orderedIds));
+      } catch (e) { /* ignore */ }
+
+      // Determine viewer's own baseSalary & reached status if staff/self
+      let ownBaseSal = 0;
+      let ownIsOver = false;
+      const viewerEmp = ownEmpId ? getEmployee(ownEmpId) : (uiState.employeePortalMode ? getEmployee(uiState.employeePortalEmpId) : null);
+      if (viewerEmp) {
+        ownBaseSal = Math.max(0, Math.trunc(Number(viewerEmp.baseSalary) || 0));
+        ownIsOver = ownBaseSal > 0 && Boolean(finisherMap[String(viewerEmp.id)]);
+      }
+
+      // Find first unseen finisher
+      for (let idx = 0; idx < orderedIds.length; idx++) {
+        const fid = orderedIds[idx];
+        const fin = finisherMap[fid];
+        if (!fin) continue;
+        const isFirst = idx === 0;
+        const seenKey = 'so_luong_milestone_seen_v1_' + salonId + '_' + periodKey + '_' + viewerId + '_' + fid;
+        let alreadySeen = false;
+        try {
+          alreadySeen = localStorage.getItem(seenKey) === '1';
+        } catch (e) { /* ignore */ }
+        if (alreadySeen) continue;
+
+        let msgPool = null;
+        let modalTitle = '🏆 Đạt mốc lương cứng!';
+        if (isOwnerViewer) {
+          msgPool = isFirst ? MILESTONE_QUOTES.ownerFirst : MILESTONE_QUOTES.ownerNext;
+          modalTitle = isFirst ? '🎉 Mở bát lương cứng!' : '🎉 Thêm nhân viên vượt mốc!';
+        } else if (viewerEmp && String(viewerEmp.id) === fid) {
+          msgPool = isFirst ? MILESTONE_QUOTES.selfFirst : MILESTONE_QUOTES.selfNext;
+          modalTitle = '🏆 Chúc mừng bạn đã đạt mốc lương cứng!';
+        } else if (ownBaseSal > 0 && !ownIsOver) {
+          msgPool = isFirst ? MILESTONE_QUOTES.unreachedFirst : MILESTONE_QUOTES.unreachedNext;
+          modalTitle = '🔥 Đồng đội vừa vượt mốc lương cứng!';
+        } else if (ownBaseSal <= 0) {
+          msgPool = MILESTONE_QUOTES.noBaseAny;
+          modalTitle = '👏 Tin vui từ đội lương cứng!';
+        } else if (ownBaseSal > 0 && ownIsOver && !isFirst) {
+          msgPool = MILESTONE_QUOTES.alreadyReachedNext;
+          modalTitle = '🤝 Hội vượt đích có thêm đồng đội!';
+        }
+
+        try {
+          localStorage.setItem(seenKey, '1');
+        } catch (e) { /* ignore */ }
+
+        if (!msgPool) continue;
+        const bodyText = pickMilestoneQuote(msgPool, fin.employeeName);
+        openModal({
+          title: modalTitle,
+          bodyHTML: '<p class="mb-0" style="font-size:15px;line-height:1.55;">' + utils.escapeHTML(bodyText) + '</p>',
+          buttons: [{ label: 'Đóng / OK', className: 'btn-primary' }]
+        });
+        break;
+      }
+    } catch (e) { /* ignore */ }
   }
 
   function checkAndNotifyAllStaffClosedToday() {

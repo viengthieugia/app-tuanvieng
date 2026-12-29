@@ -3205,6 +3205,10 @@
         data.managerRaceRevenueByEmp && typeof data.managerRaceRevenueByEmp === 'object'
           ? data.managerRaceRevenueByEmp
           : null;
+      authState.serverRaceMilestones =
+        data.raceMilestones && typeof data.raceMilestones === 'object'
+          ? data.raceMilestones
+          : null;
 
       const base =
         typeof storage.createDefaultState === 'function'
