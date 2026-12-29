@@ -3784,25 +3784,30 @@
         const mascotKey = normalizeMascotKey((empObj && (empObj.mascot || empObj.zodiac)) || s.mascot || '');
         const pStart = s.startDate || s.periodStart || (empObj && empObj.periodStart) || '';
         const pEnd = s.endDate || s.periodEnd || (empObj && empObj.periodEnd) || '';
+        const refPeriodDate = utils.parseISODate(pStart) || utils.parseISODate(pEnd) || utils.parseISODate(today) || new Date();
+        const daysInMonth = Math.max(
+          1,
+          new Date(refPeriodDate.getFullYear(), refPeriodDate.getMonth() + 1, 0).getDate()
+        );
 
-        let elapsedDays30 = 0;
+        let elapsedDays = 0;
         if (utils.parseISODate(pStart)) {
           if (today < pStart) {
-            elapsedDays30 = 0;
+            elapsedDays = 0;
           } else {
             const endCap = utils.parseISODate(pEnd) && today > pEnd ? pEnd : today;
-            elapsedDays30 = Math.min(30, utils.enumerateDatesISO(pStart, endCap).length);
+            elapsedDays = Math.min(daysInMonth, utils.enumerateDatesISO(pStart, endCap).length);
           }
         } else {
           const dtToday = utils.parseISODate(today) || new Date();
-          elapsedDays30 = Math.min(30, Math.max(1, dtToday.getDate()));
+          elapsedDays = Math.min(daysInMonth, Math.max(1, dtToday.getDate()));
         }
 
         let fillStyle = '';
         let runnerPosStyle = '';
         let runnerPosPct = 0;
         if (isNoBase || isOtherInMgr) {
-          runnerPosPct = Math.max(0, Math.min(96, (Math.min(elapsedDays30, 30) / 30) * 96));
+          runnerPosPct = Math.max(0, Math.min(96, (Math.min(elapsedDays, daysInMonth) / daysInMonth) * 96));
           fillStyle = 'width:' + runnerPosPct.toFixed(1) + '%';
           runnerPosStyle = 'left:' + runnerPosPct.toFixed(1) + '%';
         } else if (isOver) {
@@ -3819,7 +3824,7 @@
         }
 
         const runnerQuoteText = (isNoBase || isOtherInMgr)
-          ? (elapsedDays30 >= 10 ? 'Cứ từ từ, đi đâu mà vội' : '')
+          ? (elapsedDays >= 10 ? 'Cứ từ từ, đi đâu mà vội' : '')
           : (isOver ? drawSalaryRaceFinishQuote(s.employeeId) : '');
 
         const cleanStatusLabel = (isMgrRace || managerPrivacy) && (statusLabel === 'Xuất phát' || statusLabel === 'Đã về đích!')
@@ -3833,8 +3838,8 @@
           ? cleanStatusLabel
           : (isNoBase || isOtherInMgr)
           ? (actualRev > 0
-              ? utils.formatPLN(actualRev) + ' · Ngày ' + elapsedDays30 + '/30'
-              : '0 · Ngày ' + elapsedDays30 + '/30')
+              ? utils.formatPLN(actualRev) + ' · Ngày ' + elapsedDays + '/' + daysInMonth
+              : '0 · Ngày ' + elapsedDays + '/' + daysInMonth)
           : utils.formatPLN(actualRev) + ' · ' + cleanStatusLabel;
 
         const subText = hideAmounts
@@ -3842,7 +3847,7 @@
           : (isNoBase || isOtherInMgr)
           ? (actualRev > 0
               ? 'Đã làm: ' + utils.formatPLN(actualRev)
-              : 'Đường đua 30 ngày (ngày ' + elapsedDays30 + '/30)')
+              : 'Đường đua ' + daysInMonth + ' ngày (ngày ' + elapsedDays + '/' + daysInMonth + ')')
           : managerPrivacy
           ? ''
           : isOver
