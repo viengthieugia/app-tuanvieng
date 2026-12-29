@@ -8684,7 +8684,7 @@
       '    </div>' +
       '    <span class="badge badge-info">Hôm nay</span>' +
       '  </div>' +
-      '  <div class="payslip-summary-box staff-log-new-card mb-3">' +
+      '  <div class="payslip-summary-box staff-log-new-card">' +
       '    <div class="form-group mb-1">' +
       '      <label class="form-label" for="mgr-backup-emp-id">Nhân viên *</label>' +
       '      <select id="mgr-backup-emp-id" class="input">' + mgrEmpOptions + '</select>' +
@@ -8715,11 +8715,11 @@
       buildCustomerTypeOptionsHTML(getDefaultCustomerTypeName()) +
       '          </select>' +
       '        </div>' +
+      '        <button type="button" class="btn btn-sm staff-log-confirm-dark-btn" data-action="mgr-backup-add-item" aria-label="Xác nhận" title="Xác nhận">✓ Xác nhận</button>' +
       '        <div class="staff-log-tip-col">' +
       '          <label class="form-label" for="mgr-backup-tip">Tiền tip</label>' +
       '          <input id="mgr-backup-tip" class="input staff-int-money-4" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="0" />' +
       '        </div>' +
-      '        <button type="button" class="btn btn-sm staff-log-confirm-dark-btn" data-action="mgr-backup-add-item" aria-label="Xác nhận" title="Xác nhận">✓ Xác nhận</button>' +
       '        <div class="staff-log-tip-toggle">' +
       '          <button type="button" class="btn btn-sm btn-outline staff-log-pay-btn ' + (mgrTipPayMethod === 'cash' ? 'is-pay-selected' : '') + '" data-action="mgr-backup-set-tip-pay-method" data-tip-pay-method="cash"><span>TM</span>' + (mgrTipPayMethod === 'cash' ? '<span class="pay-blue-tick">✓</span>' : '') + '</button>' +
       '          <button type="button" class="btn btn-sm btn-outline staff-log-pay-btn ' + (mgrTipPayMethod === 'card' ? 'is-pay-selected' : '') + '" data-action="mgr-backup-set-tip-pay-method" data-tip-pay-method="card"><span>Thẻ</span>' + (mgrTipPayMethod === 'card' ? '<span class="pay-blue-tick">✓</span>' : '') + '</button>' +
@@ -8728,110 +8728,112 @@
       '      <span id="mgr-backup-customer-err" class="staff-log-inline-err hidden">Vui lòng chọn khách hàng!</span>' +
       '    </div>' +
       '  </div>' +
-      (function () {
-        const allTodayItems = [];
-        const closedCountByEmp = {};
-        let totalAllCount = 0;
-        emps.forEach(function (e) {
-          const rec = getStaffDayRecord(e.id, todayISO);
-          const arr = rec && Array.isArray(rec.items) ? rec.items : [];
-          closedCountByEmp[String(e.id)] = {
-            count: arr.length,
-            isClosed: Boolean(rec && rec.isClosed === true)
-          };
-          totalAllCount += arr.length;
-          arr.forEach(function (it, idx) {
-            if (!it) return;
-            allTodayItems.push({
-              emp: e,
-              isClosed: Boolean(rec && rec.isClosed === true),
-              item: it,
-              origIdx: idx
-            });
-          });
+      '</div>'
+    );
+  }
+
+  function buildManagerBackupTodayHistoryCardHTML(activeEmps, todayISO) {
+    const emps = Array.isArray(activeEmps) ? activeEmps.filter(function (e) { return e && !e.isHidden; }) : [];
+    const allTodayItems = [];
+    const closedCountByEmp = {};
+    let totalAllCount = 0;
+    emps.forEach(function (e) {
+      const rec = getStaffDayRecord(e.id, todayISO);
+      const arr = rec && Array.isArray(rec.items) ? rec.items : [];
+      closedCountByEmp[String(e.id)] = {
+        count: arr.length,
+        isClosed: Boolean(rec && rec.isClosed === true)
+      };
+      totalAllCount += arr.length;
+      arr.forEach(function (it, idx) {
+        if (!it) return;
+        allTodayItems.push({
+          emp: e,
+          isClosed: Boolean(rec && rec.isClosed === true),
+          item: it,
+          origIdx: idx
         });
+      });
+    });
 
-        const historyOpen = Boolean(uiState.mgrBackupHistoryOpen);
-        const activeFilter = String(uiState.mgrBackupFilterEmpId || 'all');
-        const filteredItems = allTodayItems
-          .filter(function (row) {
-            return activeFilter === 'all' || String(row.emp.id) === activeFilter;
+    const historyOpen = Boolean(uiState.mgrBackupHistoryOpen);
+    const activeFilter = String(uiState.mgrBackupFilterEmpId || 'all');
+    const filteredItems = allTodayItems
+      .filter(function (row) {
+        return activeFilter === 'all' || String(row.emp.id) === activeFilter;
+      })
+      .sort(function (a, b) {
+        const ta = String((a.item && a.item.createdAt) || '');
+        const tb = String((b.item && b.item.createdAt) || '');
+        if (tb !== ta) return tb.localeCompare(ta);
+        return b.origIdx - a.origIdx;
+      });
+
+    const filterBtnsHTML =
+      '<button type="button" class="btn btn-xs ' + (activeFilter === 'all' ? 'btn-primary' : 'btn-outline') + '" data-action="mgr-backup-filter-emp" data-emp-id="all">Tất cả (' + totalAllCount + ')</button>' +
+      emps
+        .map(function (e) {
+          const meta = closedCountByEmp[String(e.id)] || { count: 0, isClosed: false };
+          const isSel = activeFilter === String(e.id);
+          return (
+            '<button type="button" class="btn btn-xs ' + (isSel ? 'btn-primary' : 'btn-outline') + '" data-action="mgr-backup-filter-emp" data-emp-id="' + utils.escapeHTML(e.id) + '">' +
+            utils.escapeHTML(e.name) +
+            (meta.count > 0 ? ' (' + meta.count + ')' : '') +
+            (meta.isClosed ? ' 🔒' : '') +
+            '</button>'
+          );
+        })
+        .join('');
+
+    const rowsHTML = !filteredItems.length
+      ? '<div class="small text-muted" style="padding:10px 0">Chưa có lần ghi sổ nào hôm nay' + (activeFilter !== 'all' ? ' cho nhân viên này' : '') + '.</div>'
+      : filteredItems
+          .map(function (row) {
+            const it = row.item;
+            const emp = row.emp;
+            const pmLbl = it.paymentMethod === 'card' ? 'Thẻ' : 'TM';
+            const tipPmLbl = it.tipPaymentMethod === 'card' ? 'Thẻ' : 'TM';
+            const tipVal = Math.max(0, Math.trunc(Number(it.tip) || 0));
+            const maxEdits = Math.max(1, Math.trunc(Number(it.maxEdits) || 10));
+            const editCount = Math.trunc(Number(it.editCount) || 0);
+            const remEdits = Math.max(0, maxEdits - editCount);
+            const srcLabel = formatStaffLogSourceLabel(it);
+            return (
+              '<div class="summary-line" style="padding:8px 0;border-bottom:1px dashed var(--border);gap:8px;flex-wrap:wrap;align-items:center">' +
+              '  <div style="min-width:0;flex:1 1 210px">' +
+              '    <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap">' +
+              '      <span class="badge badge-primary">' + utils.escapeHTML(emp.name) + '</span>' +
+              '      <strong>' + utils.escapeHTML(it.service || 'Dịch vụ') + '</strong>' +
+              '      <span class="badge ' + (it.paymentMethod === 'card' ? 'badge-info' : 'badge-open') + '">' + utils.escapeHTML(pmLbl) + '</span>' +
+              (it.customerType ? '<span class="badge badge-neutral">' + utils.escapeHTML(it.customerType) + '</span>' : '') +
+              (it.createdAt ? '<span class="small text-muted">(' + utils.escapeHTML(it.createdAt) + ')</span>' : '') +
+              (row.isClosed ? '<span class="badge badge-danger">🔒 Đã chốt</span>' : '') +
+              '    </div>' +
+              '    <div class="small" style="margin-top:3px">' +
+              '      <strong class="money text-primary">' + utils.formatPLN(it.amount || 0, true) + '</strong>' +
+              (tipVal > 0 ? ' · <span class="text-success money">+Tip ' + utils.formatPLN(tipVal, true) + ' (' + tipPmLbl + ')</span>' : '') +
+              '      · <span class="text-muted">' + (remEdits > 0 ? 'Còn ' + remEdits + ' lần sửa' : 'Đã hết lượt sửa') + '</span>' +
+              '    </div>' +
+              (srcLabel ? '<div class="small text-muted" style="margin-top:2px">' + utils.escapeHTML(srcLabel) + '</div>' : '') +
+              '  </div>' +
+              '  <button type="button" class="btn btn-xs btn-outline" data-action="mgr-backup-edit-item" data-emp-id="' + utils.escapeHTML(emp.id) + '" data-item-id="' + utils.escapeHTML(it.id) + '"' + (row.isClosed || remEdits <= 0 ? ' disabled' : '') + '>✏️ Chỉnh sửa</button>' +
+              '</div>'
+            );
           })
-          .sort(function (a, b) {
-            const ta = String((a.item && a.item.createdAt) || '');
-            const tb = String((b.item && b.item.createdAt) || '');
-            if (tb !== ta) return tb.localeCompare(ta);
-            return b.origIdx - a.origIdx;
-          });
+          .join('');
 
-        const filterBtnsHTML =
-          '<button type="button" class="btn btn-xs ' + (activeFilter === 'all' ? 'btn-primary' : 'btn-outline') + '" data-action="mgr-backup-filter-emp" data-emp-id="all">Tất cả (' + totalAllCount + ')</button>' +
-          emps
-            .map(function (e) {
-              const meta = closedCountByEmp[String(e.id)] || { count: 0, isClosed: false };
-              const isSel = activeFilter === String(e.id);
-              return (
-                '<button type="button" class="btn btn-xs ' + (isSel ? 'btn-primary' : 'btn-outline') + '" data-action="mgr-backup-filter-emp" data-emp-id="' + utils.escapeHTML(e.id) + '">' +
-                utils.escapeHTML(e.name) +
-                (meta.count > 0 ? ' (' + meta.count + ')' : '') +
-                (meta.isClosed ? ' 🔒' : '') +
-                '</button>'
-              );
-            })
-            .join('');
-
-        const rowsHTML = !filteredItems.length
-          ? '<div class="small text-muted" style="padding:10px 0">Chưa có lần ghi sổ nào hôm nay' + (activeFilter !== 'all' ? ' cho nhân viên này' : '') + '.</div>'
-          : filteredItems
-              .map(function (row) {
-                const it = row.item;
-                const emp = row.emp;
-                const pmLbl = it.paymentMethod === 'card' ? 'Thẻ' : 'TM';
-                const tipPmLbl = it.tipPaymentMethod === 'card' ? 'Thẻ' : 'TM';
-                const tipVal = Math.max(0, Math.trunc(Number(it.tip) || 0));
-                const maxEdits = Math.max(1, Math.trunc(Number(it.maxEdits) || 10));
-                const editCount = Math.trunc(Number(it.editCount) || 0);
-                const remEdits = Math.max(0, maxEdits - editCount);
-                const srcLabel = formatStaffLogSourceLabel(it);
-                return (
-                  '<div class="summary-line" style="padding:8px 0;border-bottom:1px dashed var(--border);gap:8px;flex-wrap:wrap;align-items:center">' +
-                  '  <div style="min-width:0;flex:1 1 210px">' +
-                  '    <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap">' +
-                  '      <span class="badge badge-primary">' + utils.escapeHTML(emp.name) + '</span>' +
-                  '      <strong>' + utils.escapeHTML(it.service || 'Dịch vụ') + '</strong>' +
-                  '      <span class="badge ' + (it.paymentMethod === 'card' ? 'badge-info' : 'badge-open') + '">' + utils.escapeHTML(pmLbl) + '</span>' +
-                  (it.customerType ? '<span class="badge badge-neutral">' + utils.escapeHTML(it.customerType) + '</span>' : '') +
-                  (it.createdAt ? '<span class="small text-muted">(' + utils.escapeHTML(it.createdAt) + ')</span>' : '') +
-                  (row.isClosed ? '<span class="badge badge-danger">🔒 Đã chốt</span>' : '') +
-                  '    </div>' +
-                  '    <div class="small" style="margin-top:3px">' +
-                  '      <strong class="money text-primary">' + utils.formatPLN(it.amount || 0, true) + '</strong>' +
-                  (tipVal > 0 ? ' · <span class="text-success money">+Tip ' + utils.formatPLN(tipVal, true) + ' (' + tipPmLbl + ')</span>' : '') +
-                  '      · <span class="text-muted">' + (remEdits > 0 ? 'Còn ' + remEdits + ' lần sửa' : 'Đã hết lượt sửa') + '</span>' +
-                  '    </div>' +
-                  (srcLabel ? '<div class="small text-muted" style="margin-top:2px">' + utils.escapeHTML(srcLabel) + '</div>' : '') +
-                  '  </div>' +
-                  '  <button type="button" class="btn btn-xs btn-outline" data-action="mgr-backup-edit-item" data-emp-id="' + utils.escapeHTML(emp.id) + '" data-item-id="' + utils.escapeHTML(it.id) + '"' + (row.isClosed || remEdits <= 0 ? ' disabled' : '') + '>✏️ Chỉnh sửa</button>' +
-                  '</div>'
-                );
-              })
-              .join('');
-
-        return (
-          '<div class="mt-3 pt-2" style="border-top:1px dashed var(--border)">' +
-          '  <div class="summary-line mb-2">' +
-          '    <span class="fw-bold">📋 Lịch sử hôm nay — Tất cả nhân viên (' + totalAllCount + ')</span>' +
-          '    <button type="button" class="btn btn-xs btn-outline" data-action="mgr-backup-toggle-history">' +
-          (historyOpen ? '▲ Thu gọn' : '▼ Mở rộng') +
-          '    </button>' +
-          '  </div>' +
-          (historyOpen
-            ? '  <div class="btn-group mb-2" style="flex-wrap:wrap;gap:6px">' + filterBtnsHTML + '</div>' +
-              '  <div class="payslip-summary-box">' + rowsHTML + '</div>'
-            : '') +
-          '</div>'
-        );
-      })() +
+    return (
+      '<div class="card mt-3" id="mgr-backup-today-history-section">' +
+      '  <div class="summary-line' + (historyOpen ? ' mb-2' : '') + '">' +
+      '    <span class="fw-bold">📋 Lịch sử hôm nay — Tất cả nhân viên (' + totalAllCount + ')</span>' +
+      '    <button type="button" class="btn btn-xs btn-outline" data-action="mgr-backup-toggle-history">' +
+      (historyOpen ? '▲ Thu gọn' : '▼ Mở rộng') +
+      '    </button>' +
+      '  </div>' +
+      (historyOpen
+        ? '  <div class="btn-group mb-2" style="flex-wrap:wrap;gap:6px">' + filterBtnsHTML + '</div>' +
+          '  <div class="payslip-summary-box">' + rowsHTML + '</div>'
+        : '') +
       '</div>'
     );
   }
@@ -9106,6 +9108,7 @@
           '</div>'
         : '') +
       buildDailyCloseHistorySectionHTML(isMgrDaily) +
+      (isMgrDaily ? buildManagerBackupTodayHistoryCardHTML(activeEmps, d) : '') +
       (!isMgrDaily
         ? '<div class="ai-scan-box ai-scan-box-bottom mt-3 mb-3">' +
           '  <div class="ai-scan-actions ai-scan-actions-3">' +
