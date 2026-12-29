@@ -8550,7 +8550,140 @@ body.is-staff-manager [data-action="kiosk-open-setup"] {
   white-space: nowrap;
 }
 
+.staff-svc-picker-input {
+  cursor: pointer;
+  caret-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.staff-log-emp-select {
+  flex: 3 1 0;
+  min-width: 0;
+}
+
+.staff-log-order-trigger {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.mgr-backup-card-header {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.mgr-backup-date-pill {
+  width: 100%;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.svc-picker-3col {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.svc-picker-card {
+  width: 100%;
+  min-height: 58px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  padding: 8px 9px;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 10px;
+  background: var(--surface-alt, #f8fafc);
+  color: var(--text, #0f172a);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+}
+
+.svc-picker-card:hover,
+.svc-picker-card:active {
+  background: #eff6ff;
+  border-color: var(--primary, #2563eb);
+}
+
+.svc-picker-card.is-selected {
+  background: #dbeafe;
+  border-color: var(--primary, #2563eb);
+  box-shadow: 0 0 0 1px var(--primary, #2563eb) inset;
+}
+
+.svc-picker-card-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  word-break: break-word;
+}
+
+.svc-picker-card-price {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--primary, #2563eb);
+  white-space: nowrap;
+}
+
+.svc-catalog-3col {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.svc-catalog-3col .svc-order-row {
+  grid-template-columns: 14px 18px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  gap: 2px 4px;
+  padding: 7px 6px;
+}
+
+.svc-catalog-3col .svc-order-name {
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.svc-catalog-3col .svc-order-price {
+  grid-column: 3;
+  font-size: 11px;
+}
+
 @media (max-width: 520px) {
+  .svc-picker-3col {
+    gap: 6px;
+  }
+  .svc-picker-card {
+    padding: 7px 6px;
+    min-height: 52px;
+  }
+  .svc-picker-card-name {
+    font-size: 11.5px;
+  }
+  .svc-picker-card-price {
+    font-size: 11px;
+  }
+  .svc-catalog-3col {
+    gap: 5px;
+  }
+  .svc-catalog-3col .svc-order-row {
+    padding: 6px 5px;
+  }
+  .svc-catalog-3col .svc-order-name {
+    font-size: 11px;
+  }
   .svc-catalog-head,
   .svc-catalog-row {
     grid-template-columns: 18px 20px minmax(0, 1fr) 88px 30px;

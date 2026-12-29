@@ -273,6 +273,30 @@
     return Boolean(supaAuth.mode === 'owner' && uiState && uiState.ownerWorkMode === true);
   }
 
+  function canUseManagerBackupStaffLog() {
+    if (isStaffManagerMode()) return true;
+    const supaAuth = App.supabaseSync ? App.supabaseSync.authState : null;
+    if (!supaAuth) return true;
+    if (supaAuth.mode === 'owner') {
+      const flags = getSuperAdminInspectFlags();
+      if (flags && flags.isLockedReadOnly) return false;
+      return true;
+    }
+    return false;
+  }
+
+  function resolveBackupOrderActor() {
+    const supaA = App.supabaseSync ? App.supabaseSync.authState : null;
+    if (supaA && supaA.mode === 'owner') {
+      return getOwnerEmployee(true) || (uiState.employeePortalEmpId ? getEmployee(uiState.employeePortalEmpId) : null);
+    }
+    const selfId = (supaA && supaA.staffAccess && (supaA.staffAccess.employee_id || supaA.staffAccess.staff_id)) || '';
+    const selfEmp = selfId ? getEmployee(selfId) : null;
+    if (selfEmp) return selfEmp;
+    const empSel = document.getElementById('mgr-backup-emp-id');
+    return empSel && empSel.value ? getEmployee(empSel.value) : null;
+  }
+
   function getSalonServiceCatalog() {
     const raw = state && state.settings && Array.isArray(state.settings.serviceCatalog)
       ? state.settings.serviceCatalog
@@ -303,6 +327,18 @@
         const parsed = cached ? JSON.parse(cached) : null;
         if (Array.isArray(parsed)) orderArr = parsed;
       } catch (e) { /* ignore */ }
+    }
+    if (!orderArr.length && !emp) {
+      orderArr = state && state.settings && Array.isArray(state.settings.ownerBackupServiceOrder)
+        ? state.settings.ownerBackupServiceOrder
+        : [];
+      if (!orderArr.length) {
+        try {
+          const cachedOwner = localStorage.getItem('so_luong_owner_backup_svc_order_v1');
+          const parsedOwner = cachedOwner ? JSON.parse(cachedOwner) : null;
+          if (Array.isArray(parsedOwner)) orderArr = parsedOwner;
+        } catch (e) { /* ignore */ }
+      }
     }
     if (!orderArr.length) return base;
     const rank = new Map();
@@ -391,13 +427,15 @@
       }
       if (e.cancelable) e.preventDefault();
       const rows = Array.from(listEl.querySelectorAll(rowSelector));
-      const is2ColGrid = listEl.classList.contains('svc-catalog-2col');
+      const isMultiColGrid =
+        listEl.classList.contains('svc-catalog-2col') ||
+        listEl.classList.contains('svc-catalog-3col');
       for (let i = 0; i < rows.length; i++) {
         const other = rows[i];
         if (other === dragState.rowEl) continue;
         const r = other.getBoundingClientRect();
         const curIdx = rows.indexOf(dragState.rowEl);
-        if (is2ColGrid) {
+        if (isMultiColGrid) {
           if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
             if (curIdx < i) listEl.insertBefore(dragState.rowEl, other.nextSibling);
             else listEl.insertBefore(dragState.rowEl, other);
@@ -766,9 +804,55 @@
     });
   }
 
-  function openEmployeeServiceOrderModal(emp) {
-    if (!emp) return;
-    const ordered = getOrderedServiceCatalogForEmployee(emp);
+  function openServicePickerModal(opts) {
+    const o = opts || {};
+    const ordered = Array.isArray(o.orderedServices) ? o.orderedServices : [];
+    if (!ordered.length) {
+      utils.showToast('Chủ salon chưa cài đặt danh sách dịch vụ nào.', 'info');
+      return;
+    }
+    const selectedName = String(o.selectedName || '').trim();
+    openModal({
+      title: o.title || '💅 Chọn dịch vụ',
+      large: true,
+      bodyHTML:
+        '<div class="svc-picker-3col">' +
+        ordered
+          .map(function (s, idx) {
+            const isSel = selectedName && s.name === selectedName;
+            return (
+              '<button type="button" class="svc-picker-card' + (isSel ? ' is-selected' : '') + '" data-svc-idx="' + idx + '">' +
+              '  <span class="svc-picker-card-name">' + utils.escapeHTML(s.name) + '</span>' +
+              (s.defaultPrice > 0
+                ? '<span class="svc-picker-card-price">' + utils.formatPLN(s.defaultPrice, true) + '</span>'
+                : '<span class="small text-muted">—</span>') +
+              '</button>'
+            );
+          })
+          .join('') +
+        '</div>',
+      buttons: [{ label: 'Đóng', className: 'btn-outline' }],
+      onMount: function (bodyEl, close) {
+        const gridEl = bodyEl.querySelector('.svc-picker-3col');
+        if (!gridEl) return;
+        gridEl.addEventListener('click', function (e) {
+          const card = e.target && e.target.closest ? e.target.closest('.svc-picker-card') : null;
+          if (!card) return;
+          const idx = parseInt(card.getAttribute('data-svc-idx') || '-1', 10);
+          const picked = idx >= 0 && idx < ordered.length ? ordered[idx] : null;
+          if (!picked) return;
+          close();
+          if (typeof o.onSelect === 'function') o.onSelect(picked);
+        });
+      }
+    });
+  }
+
+  function openEmployeeServiceOrderModal(emp, opts) {
+    const o = opts || {};
+    const cols = o.columns === 3 ? 3 : 2;
+    const gridClass = cols === 3 ? 'svc-catalog-3col' : 'svc-catalog-2col';
+    const ordered = getOrderedServiceCatalogForEmployee(emp || null);
     if (!ordered.length) {
       utils.showToast('Chủ salon chưa cài đặt danh sách dịch vụ nào.', 'info');
       return;
@@ -776,9 +860,10 @@
 
     openModal({
       title: '⚙️ Sắp xếp thứ tự dịch vụ',
+      large: cols === 3,
       bodyHTML:
-        '<div class="small text-muted mb-2">Nhấn giữ <strong>~1 giây</strong> vào một dịch vụ rồi kéo sang trái/phải hoặc lên/xuống để sắp xếp thứ tự hiển thị 2 cột riêng cho bạn. Thứ tự của Chủ salon và nhân viên khác không bị ảnh hưởng.</div>' +
-        '<div id="emp-svc-order-list" class="svc-catalog-list svc-catalog-2col">' +
+        '<div class="small text-muted mb-2">Nhấn giữ <strong>~1 giây</strong> vào một dịch vụ rồi kéo sang trái/phải hoặc lên/xuống để sắp xếp thứ tự hiển thị ' + cols + ' cột riêng cho bạn. Thứ tự của Chủ salon và nhân viên khác không bị ảnh hưởng.</div>' +
+        '<div id="emp-svc-order-list" class="svc-catalog-list ' + gridClass + '">' +
         ordered
           .map(function (svc, idx) {
             return (
@@ -808,7 +893,7 @@
               .filter(Boolean);
             const saveBtn = document.getElementById('btn-save-emp-svc-order');
             const supaAuth = App.supabaseSync ? App.supabaseSync.authState : null;
-            if (supaAuth && supaAuth.mode === 'staff') {
+            if (emp && supaAuth && supaAuth.mode === 'staff') {
               if (!App.supabaseSync || typeof App.supabaseSync.saveStaffServiceOrder !== 'function') {
                 utils.showToast('Chưa sẵn sàng kết nối đồng bộ.', 'error');
                 return;
@@ -822,19 +907,25 @@
               }
               emp.serviceOrder = res.serviceOrder || nextOrder;
               storage.saveStateRaw(state);
-            } else {
+            } else if (emp) {
               emp.serviceOrder = nextOrder;
               storage.saveStateRaw(state);
-              if (App.supabaseSync && typeof App.supabaseSync.scheduleSyncFromLocalSave === 'function') {
-                App.supabaseSync.scheduleSyncFromLocalSave(state);
-              }
+            } else {
+              state.settings = state.settings || {};
+              state.settings.ownerBackupServiceOrder = nextOrder;
+              storage.saveStateRaw(state);
+              try {
+                localStorage.setItem('so_luong_owner_backup_svc_order_v1', JSON.stringify(nextOrder));
+              } catch (e) { /* ignore */ }
             }
-            try {
-              localStorage.setItem('so_luong_staff_svc_order_v1_' + emp.id, JSON.stringify(emp.serviceOrder));
-            } catch (e) { /* ignore */ }
+            if (emp && emp.id) {
+              try {
+                localStorage.setItem('so_luong_staff_svc_order_v1_' + emp.id, JSON.stringify(emp.serviceOrder));
+              } catch (e) { /* ignore */ }
+            }
             close();
             utils.showToast('Đã lưu thứ tự dịch vụ riêng của bạn!', 'success');
-            renderEmployeePortal();
+            if (uiState.employeePortalMode) renderEmployeePortal();
             if (uiState.activeTab === 'daily') renderDaily();
           }
         }
@@ -8650,6 +8741,13 @@
     );
   }
 
+  function formatWeekdayDateVN(iso) {
+    const dt = utils.parseISODate(iso) || new Date();
+    const weekdays = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+    const wd = weekdays[dt.getDay()] || '';
+    return (wd ? wd + ', ' : '') + utils.formatDateVN(iso);
+  }
+
   function buildManagerBackupStaffLogCardHTML(activeEmps, todayISO) {
     const emps = Array.isArray(activeEmps) ? activeEmps.filter(function (e) { return e && !e.isHidden; }) : [];
     const selectedEmpId = uiState.dailySelectedEmpId || (emps[0] && emps[0].id) || '';
@@ -8676,26 +8774,25 @@
         .join('');
 
     return (
-      '<div class="card mt-3" id="mgr-backup-staff-log-section">' +
-      '  <div class="card-header">' +
-      '    <div>' +
-      '      <h3 class="card-title">📝 Ghi sổ dự phòng cho nhân viên</h3>' +
-      '      <div class="small text-muted">Dùng khi điện thoại nhân viên bị lỗi · Áp dụng cho hôm nay (' + utils.formatDateVN(todayISO) + ')</div>' +
-      '    </div>' +
-      '    <span class="badge badge-info">Hôm nay</span>' +
+      '<div class="card mb-3" id="mgr-backup-staff-log-section">' +
+      '  <div class="card-header mgr-backup-card-header">' +
+      '    <h3 class="card-title">Ghi sổ cho các nhân viên</h3>' +
+      '    <div class="mgr-backup-date-pill">' + utils.escapeHTML(formatWeekdayDateVN(todayISO)) + '</div>' +
       '  </div>' +
       '  <div class="payslip-summary-box staff-log-new-card">' +
       '    <div class="form-group mb-1">' +
       '      <label class="form-label" for="mgr-backup-emp-id">Nhân viên *</label>' +
-      '      <select id="mgr-backup-emp-id" class="input">' + mgrEmpOptions + '</select>' +
+      '      <div class="staff-log-svc-note-row">' +
+      '        <select id="mgr-backup-emp-id" class="input staff-log-emp-select">' + mgrEmpOptions + '</select>' +
+      '        <button type="button" id="mgr-backup-open-note-btn" class="btn btn-outline btn-sm staff-log-note-trigger' + (String(uiState.mgrBackupCustomerNoteDraft || '').trim() ? ' has-note' : '') + '" data-action="mgr-backup-open-customer-note-modal">' + (String(uiState.mgrBackupCustomerNoteDraft || '').trim() ? '📝 Ghi chú ✓' : '📝 Ghi chú') + '</button>' +
+      '      </div>' +
       '    </div>' +
       '    <div class="form-group mb-1">' +
       '      <div class="staff-log-svc-note-row">' +
       '        <div class="staff-svc-combo-wrap">' +
-      '          <input id="mgr-backup-service" class="input" type="text" maxlength="80" autocomplete="off" placeholder="' + (getSalonServiceCatalog().length ? 'Chọn hoặc nhập tên dịch vụ...' : 'Nhập tên dịch vụ đã làm...') + '" />' +
-      '          <div id="mgr-backup-service-dropdown" class="staff-svc-dropdown hidden"></div>' +
+      '          <input id="mgr-backup-service" class="input staff-svc-picker-input" type="text" readonly inputmode="none" autocomplete="off" placeholder="Chọn dịch vụ..." />' +
       '        </div>' +
-      '        <button type="button" id="mgr-backup-open-note-btn" class="btn btn-outline btn-sm staff-log-note-trigger' + (String(uiState.mgrBackupCustomerNoteDraft || '').trim() ? ' has-note' : '') + '" data-action="mgr-backup-open-customer-note-modal">' + (String(uiState.mgrBackupCustomerNoteDraft || '').trim() ? '📝 Ghi chú ✓' : '📝 Ghi chú') + '</button>' +
+      '        <button type="button" id="mgr-backup-open-svc-order-btn" class="btn btn-outline btn-sm staff-log-order-trigger" data-action="mgr-backup-open-service-order-modal"' + (getSalonServiceCatalog().length <= 1 ? ' disabled' : '') + '>⚙️ Chỉnh sửa vị trí</button>' +
       '      </div>' +
       '    </div>' +
       '    <div class="form-group mb-1">' +
@@ -8989,17 +9086,19 @@
           '  <div class="payroll-accordion-footer">' +
           '    <button type="button" class="btn btn-outline btn-sm" data-action="collapse-accordion" data-target="daily-payroll-accordion">▲ Thu gọn</button>' +
           '  </div>' +
-          '</details>'
+          '</details>' +
+          buildManagerBackupStaffLogCardHTML(activeEmps, utils.todayISO())
         : '') +
-      '<div class="page-header">' +
-      '  <div>' +
-      '    <h2 class="page-title">' + utils.escapeHTML(dailyPageTitle) + '</h2>' +
-      '  </div>' +
-      '</div>' +
+      (!isMgrDaily
+        ? '<div class="page-header">' +
+          '  <div>' +
+          '    <h2 class="page-title">' + utils.escapeHTML(dailyPageTitle) + '</h2>' +
+          '  </div>' +
+          '</div>'
+        : '') +
 
       (isMgrDaily
-        ? '<div class="banner banner-info mb-3"><span>📅 <strong>Chế độ Quản lý:</strong> Chỉ xem và chỉnh sửa dữ liệu của ngày hôm nay (' + utils.formatDateVN(d) + ').</span></div>' +
-          buildManagerBackupStaffLogCardHTML(activeEmps, d) +
+        ? buildManagerBackupStaffLogCardHTML(activeEmps, d) +
           '<div class="ai-scan-box mb-3">' +
           '  <div class="ai-scan-actions ai-scan-actions-3" style="width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;">' +
           '    <button type="button" class="btn btn-outline btn-sm" style="white-space:nowrap;padding-inline:6px;" data-action="open-manual-daily-entry">Nhập thủ công</button>' +
@@ -9159,87 +9258,36 @@
       }
     }
     const mgrSvcInp = document.getElementById('mgr-backup-service');
-    const mgrSvcDrop = document.getElementById('mgr-backup-service-dropdown');
     const mgrSvcAmtInp = document.getElementById('mgr-backup-amount');
     if (mgrSvcAmtInp) attachStaffInt4Behavior(mgrSvcAmtInp);
-    if (mgrSvcInp && mgrSvcDrop && !mgrSvcInp._mgrSvcComboBound) {
+    if (mgrSvcInp && !mgrSvcInp._mgrSvcComboBound) {
       mgrSvcInp._mgrSvcComboBound = true;
-      let mgrHideTimer = null;
-      const resolveMgrOrderEmp = function () {
-        const empSel = document.getElementById('mgr-backup-emp-id');
-        const selectedEmp = empSel && empSel.value ? getEmployee(empSel.value) : null;
-        if (selectedEmp && (isEmployeeManager(selectedEmp.id) || isEmployeeOwner(selectedEmp))) {
-          return selectedEmp;
-        }
-        const supaA = App.supabaseSync ? App.supabaseSync.authState : null;
-        if (supaA && supaA.mode === 'owner') {
-          const ownerEmp = getOwnerEmployee(false) || (uiState.employeePortalEmpId ? getEmployee(uiState.employeePortalEmpId) : null);
-          if (ownerEmp) return ownerEmp;
-        }
-        const selfId = (supaA && supaA.staffAccess && (supaA.staffAccess.employee_id || supaA.staffAccess.staff_id)) || '';
-        const selfEmp = selfId ? getEmployee(selfId) : null;
-        if (selfEmp) return selfEmp;
-        return selectedEmp;
+      const openMgrSvcPicker = function () {
+        if (mgrSvcInp.disabled) return;
+        mgrSvcInp.blur();
+        const allSvcs = getOrderedServiceCatalogForEmployee(resolveBackupOrderActor());
+        openServicePickerModal({
+          title: '💅 Chọn dịch vụ',
+          orderedServices: allSvcs,
+          selectedName: mgrSvcInp.value,
+          onSelect: function (picked) {
+            mgrSvcInp.value = picked.name || '';
+            const sPrice = Math.max(0, Math.trunc(Number(picked.defaultPrice) || 0));
+            if (mgrSvcAmtInp && sPrice > 0) {
+              mgrSvcAmtInp.value = String(Math.min(9999, sPrice)).slice(0, 4);
+            }
+          }
+        });
       };
-      const renderMgrSvcDropdown = function () {
-        const allSvcs = getOrderedServiceCatalogForEmployee(resolveMgrOrderEmp());
-        if (!allSvcs.length) {
-          mgrSvcDrop.innerHTML = '';
-          mgrSvcDrop.classList.add('hidden');
-          return;
+      mgrSvcInp.addEventListener('click', function (e) {
+        e.preventDefault();
+        openMgrSvcPicker();
+      });
+      mgrSvcInp.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openMgrSvcPicker();
         }
-        const q = String(mgrSvcInp.value || '').trim().toLowerCase();
-        const filtered = q
-          ? allSvcs.filter(function (s) { return s.name.toLowerCase().indexOf(q) !== -1; })
-          : allSvcs;
-        if (!filtered.length) {
-          mgrSvcDrop.innerHTML = '';
-          mgrSvcDrop.classList.add('hidden');
-          return;
-        }
-        mgrSvcDrop.innerHTML = filtered
-          .map(function (s) {
-            return (
-              '<button type="button" class="staff-svc-opt" data-svc-name="' + utils.escapeHTML(s.name) + '" data-svc-price="' + s.defaultPrice + '">' +
-              '  <span>' + utils.escapeHTML(s.name) + '</span>' +
-              (s.defaultPrice > 0
-                ? '<span class="staff-svc-opt-price">' + utils.formatPLN(s.defaultPrice, true) + '</span>'
-                : '') +
-              '</button>'
-            );
-          })
-          .join('');
-        mgrSvcDrop.classList.remove('hidden');
-      };
-      mgrSvcInp.addEventListener('focus', function () {
-        if (mgrHideTimer) clearTimeout(mgrHideTimer);
-        renderMgrSvcDropdown();
-      });
-      mgrSvcInp.addEventListener('click', function () {
-        if (mgrHideTimer) clearTimeout(mgrHideTimer);
-        renderMgrSvcDropdown();
-      });
-      mgrSvcInp.addEventListener('input', renderMgrSvcDropdown);
-      mgrSvcInp.addEventListener('blur', function () {
-        mgrHideTimer = setTimeout(function () {
-          mgrSvcDrop.classList.add('hidden');
-        }, 160);
-      });
-      mgrSvcDrop.addEventListener('mousedown', function (e) {
-        const opt = e.target && e.target.closest ? e.target.closest('.staff-svc-opt') : null;
-        if (opt) e.preventDefault();
-      });
-      mgrSvcDrop.addEventListener('click', function (e) {
-        const opt = e.target && e.target.closest ? e.target.closest('.staff-svc-opt') : null;
-        if (!opt) return;
-        if (mgrHideTimer) clearTimeout(mgrHideTimer);
-        const sName = opt.getAttribute('data-svc-name') || '';
-        const sPrice = parseInt(opt.getAttribute('data-svc-price') || '0', 10) || 0;
-        mgrSvcInp.value = sName;
-        if (mgrSvcAmtInp && sPrice > 0) {
-          mgrSvcAmtInp.value = String(Math.min(9999, Math.max(0, sPrice))).slice(0, 4);
-        }
-        mgrSvcDrop.classList.add('hidden');
       });
     }
     requestAnimationFrame(drawSalonMonthlyChart);
@@ -22975,70 +23023,35 @@
       portalEl.querySelectorAll('.input-money').forEach(utils.attachMoneyInputBehavior);
       portalEl.querySelectorAll('.staff-int-money-4').forEach(attachStaffInt4Behavior);
       const svcInp = portalEl.querySelector('#emp-log-service');
-      const svcDrop = portalEl.querySelector('#emp-log-service-dropdown');
       const svcAmtInp = portalEl.querySelector('#emp-log-amount');
-      if (svcInp && svcDrop && !svcInp._svcComboBound) {
+      if (svcInp && !svcInp._svcComboBound) {
         svcInp._svcComboBound = true;
-        let hideTimer = null;
-        const renderSvcDropdown = function () {
+        const openEmpSvcPicker = function () {
+          if (svcInp.disabled) return;
+          svcInp.blur();
           const allSvcs = getOrderedServiceCatalogForEmployee(emp);
-          if (!allSvcs.length) {
-            svcDrop.innerHTML = '';
-            svcDrop.classList.add('hidden');
-            return;
-          }
-          const q = String(svcInp.value || '').trim().toLowerCase();
-          const filtered = q
-            ? allSvcs.filter(function (s) { return s.name.toLowerCase().indexOf(q) !== -1; })
-            : allSvcs;
-          if (!filtered.length) {
-            svcDrop.innerHTML = '';
-            svcDrop.classList.add('hidden');
-            return;
-          }
-          svcDrop.innerHTML = filtered
-            .map(function (s) {
-              return (
-                '<button type="button" class="staff-svc-opt" data-svc-name="' + utils.escapeHTML(s.name) + '" data-svc-price="' + s.defaultPrice + '">' +
-                '  <span>' + utils.escapeHTML(s.name) + '</span>' +
-                (s.defaultPrice > 0
-                  ? '<span class="staff-svc-opt-price">' + utils.formatPLN(s.defaultPrice, true) + '</span>'
-                  : '') +
-                '</button>'
-              );
-            })
-            .join('');
-          svcDrop.classList.remove('hidden');
+          openServicePickerModal({
+            title: '💅 Chọn dịch vụ',
+            orderedServices: allSvcs,
+            selectedName: svcInp.value,
+            onSelect: function (picked) {
+              svcInp.value = picked.name || '';
+              const sPrice = Math.max(0, Math.trunc(Number(picked.defaultPrice) || 0));
+              if (svcAmtInp) {
+                svcAmtInp.value = sPrice > 0 ? String(sPrice) : '';
+              }
+            }
+          });
         };
-        svcInp.addEventListener('focus', function () {
-          if (hideTimer) clearTimeout(hideTimer);
-          renderSvcDropdown();
+        svcInp.addEventListener('click', function (e) {
+          e.preventDefault();
+          openEmpSvcPicker();
         });
-        svcInp.addEventListener('click', function () {
-          if (hideTimer) clearTimeout(hideTimer);
-          renderSvcDropdown();
-        });
-        svcInp.addEventListener('input', renderSvcDropdown);
-        svcInp.addEventListener('blur', function () {
-          hideTimer = setTimeout(function () {
-            svcDrop.classList.add('hidden');
-          }, 160);
-        });
-        svcDrop.addEventListener('mousedown', function (e) {
-          const opt = e.target && e.target.closest ? e.target.closest('.staff-svc-opt') : null;
-          if (opt) e.preventDefault();
-        });
-        svcDrop.addEventListener('click', function (e) {
-          const opt = e.target && e.target.closest ? e.target.closest('.staff-svc-opt') : null;
-          if (!opt) return;
-          if (hideTimer) clearTimeout(hideTimer);
-          const sName = opt.getAttribute('data-svc-name') || '';
-          const sPrice = parseInt(opt.getAttribute('data-svc-price') || '0', 10) || 0;
-          svcInp.value = sName;
-          if (svcAmtInp) {
-            svcAmtInp.value = sPrice > 0 ? String(sPrice) : '';
+        svcInp.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openEmpSvcPicker();
           }
-          svcDrop.classList.add('hidden');
         });
       }
       const advInpEl = portalEl.querySelector('#emp-log-advance-input');
@@ -23858,8 +23871,7 @@
           '  <div class="form-group mb-1">' +
           '    <div class="staff-log-svc-note-row">' +
           '      <div class="staff-svc-combo-wrap">' +
-          '        <input id="emp-log-service" class="input" type="text" autocomplete="off" placeholder="' + (getSalonServiceCatalog().length ? 'Chọn hoặc nhập tên dịch vụ...' : 'Nhập tên dịch vụ đã làm...') + '" />' +
-          '        <div id="emp-log-service-dropdown" class="staff-svc-dropdown hidden"></div>' +
+          '        <input id="emp-log-service" class="input staff-svc-picker-input" type="text" readonly inputmode="none" autocomplete="off" placeholder="Chọn dịch vụ..." />' +
           '      </div>' +
           '      <button type="button" id="emp-log-open-note-btn" class="btn btn-outline btn-sm staff-log-note-trigger' + (String(uiState.empPortalLogCustomerNoteDraft || '').trim() ? ' has-note' : '') + '" data-action="emp-log-open-customer-note-modal"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>' + (String(uiState.empPortalLogCustomerNoteDraft || '').trim() ? '📝 Ghi chú ✓' : '📝 Ghi chú') + '</button>' +
           '    </div>' +
@@ -30864,8 +30876,13 @@
           }
           return;
         }
+        if (action === 'mgr-backup-open-service-order-modal') {
+          if (!canUseManagerBackupStaffLog()) return;
+          openEmployeeServiceOrderModal(resolveBackupOrderActor(), { columns: 3 });
+          return;
+        }
         if (action === 'mgr-backup-set-pay-method' || action === 'mgr-backup-set-tip-pay-method') {
-          if (!isStaffManagerMode()) return;
+          if (!canUseManagerBackupStaffLog()) return;
           const prevEmpId = (document.getElementById('mgr-backup-emp-id') || {}).value || '';
           const prevSvc = (document.getElementById('mgr-backup-service') || {}).value || '';
           const prevAmt = (document.getElementById('mgr-backup-amount') || {}).value || '';
@@ -30897,7 +30914,7 @@
           return;
         }
         if (action === 'mgr-backup-open-customer-note-modal') {
-          if (!isStaffManagerMode()) return;
+          if (!canUseManagerBackupStaffLog()) return;
           const empSel = document.getElementById('mgr-backup-emp-id');
           const empId = empSel ? String(empSel.value || '').trim() : String(uiState.mgrBackupEmpId || '');
           const emp = getEmployee(empId);
@@ -30954,7 +30971,7 @@
           return;
         }
         if (action === 'mgr-backup-save-customer-note') {
-          if (!isStaffManagerMode()) return;
+          if (!canUseManagerBackupStaffLog()) return;
           const noteInp = document.getElementById('mgr-backup-customer-note');
           const custNoteVal = noteInp ? String(noteInp.value || '').trim() : '';
           uiState.mgrBackupCustomerNoteDraft = custNoteVal;
@@ -30983,7 +31000,7 @@
           return;
         }
         if (action === 'mgr-backup-add-item') {
-          if (!isStaffManagerMode()) return;
+          if (!canUseManagerBackupStaffLog()) return;
           const todayISO = utils.todayISO();
           const empSel = document.getElementById('mgr-backup-emp-id');
           const svcInp = document.getElementById('mgr-backup-service');
@@ -31107,9 +31124,9 @@
                     editCount: 0,
                     maxEdits: 10,
                     editHistory: [],
-                    savedByRole: 'manager',
+                    savedByRole: actorMeta.savedByRole || 'manager',
                     savedByName: actorMeta.savedByName,
-                    addedByManager: true
+                    addedByManager: actorMeta.addedByManager !== undefined ? actorMeta.addedByManager : true
                   };
                   uiState.mgrBackupPayMethod = '';
                   uiState.mgrBackupTipPayMethod = '';
@@ -31173,11 +31190,21 @@
                       ]);
                   }
 
+                  syncSalonFinanceFromDailyEntries(state, todayISO);
                   if (App.supabaseSync && typeof App.supabaseSync.markPendingAffectedEmployee === 'function') {
                     App.supabaseSync.markPendingAffectedEmployee(todayISO, emp.id);
                   }
                   storage.saveStateRaw(state);
-                  if (App.supabaseSync && typeof App.supabaseSync.saveManagerTodayDaily === 'function' && typeof App.supabaseSync.extractDayPayload === 'function') {
+                  const supaAuthSave = App.supabaseSync ? App.supabaseSync.authState : null;
+                  if (
+                    supaAuthSave &&
+                    supaAuthSave.mode === 'staff' &&
+                    supaAuthSave.staffAccess &&
+                    supaAuthSave.staffAccess.is_manager &&
+                    App.supabaseSync &&
+                    typeof App.supabaseSync.saveManagerTodayDaily === 'function' &&
+                    typeof App.supabaseSync.extractDayPayload === 'function'
+                  ) {
                     const dayPayload = App.supabaseSync.extractDayPayload(state, todayISO);
                     const saveRes = await App.supabaseSync.saveManagerTodayDaily(todayISO, dayPayload);
                     if (!saveRes || !saveRes.ok) {
@@ -31195,7 +31222,7 @@
           return;
         }
         if (action === 'mgr-backup-filter-emp') {
-          if (!isStaffManagerMode()) return;
+          if (!canUseManagerBackupStaffLog()) return;
           const empId = String(actEl.getAttribute('data-emp-id') || 'all').trim() || 'all';
           uiState.mgrBackupFilterEmpId = empId;
           uiState.mgrBackupHistoryOpen = true;
@@ -31203,7 +31230,7 @@
           return;
         }
         if (action === 'mgr-backup-toggle-history') {
-          if (!isStaffManagerMode()) return;
+          if (!canUseManagerBackupStaffLog()) return;
           uiState.mgrBackupHistoryOpen = !Boolean(uiState.mgrBackupHistoryOpen);
           renderDaily();
           return;
@@ -31214,7 +31241,7 @@
           return;
         }
         if (action === 'mgr-backup-edit-item') {
-          if (!isStaffManagerMode()) return;
+          if (!canUseManagerBackupStaffLog()) return;
           const empId = String(actEl.getAttribute('data-emp-id') || '').trim();
           const itemId = String(actEl.getAttribute('data-item-id') || '').trim();
           const emp = getEmployee(empId);
@@ -31376,11 +31403,21 @@
                     existingDe.updatedAt = new Date().toISOString();
                   }
 
+                  syncSalonFinanceFromDailyEntries(state, todayISO);
                   if (App.supabaseSync && typeof App.supabaseSync.markPendingAffectedEmployee === 'function') {
                     App.supabaseSync.markPendingAffectedEmployee(todayISO, emp.id);
                   }
                   storage.saveStateRaw(state);
-                  if (App.supabaseSync && typeof App.supabaseSync.saveManagerTodayDaily === 'function' && typeof App.supabaseSync.extractDayPayload === 'function') {
+                  const supaAuthSave = App.supabaseSync ? App.supabaseSync.authState : null;
+                  if (
+                    supaAuthSave &&
+                    supaAuthSave.mode === 'staff' &&
+                    supaAuthSave.staffAccess &&
+                    supaAuthSave.staffAccess.is_manager &&
+                    App.supabaseSync &&
+                    typeof App.supabaseSync.saveManagerTodayDaily === 'function' &&
+                    typeof App.supabaseSync.extractDayPayload === 'function'
+                  ) {
                     const dayPayload = App.supabaseSync.extractDayPayload(state, todayISO);
                     const saveRes = await App.supabaseSync.saveManagerTodayDaily(todayISO, dayPayload);
                     if (!saveRes || !saveRes.ok) {
