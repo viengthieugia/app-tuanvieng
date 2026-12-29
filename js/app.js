@@ -23878,11 +23878,11 @@
           buildCustomerTypeOptionsHTML(getDefaultCustomerTypeName()) +
           '        </select>' +
           '      </div>' +
+          '      <button type="button" class="btn btn-sm staff-log-confirm-dark-btn" data-action="emp-log-add-item" aria-label="Xác nhận" title="Xác nhận"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>' + (uiState.empPortalLogSaving ? '⏳ Lưu...' : '✓ Xác nhận') + '</button>' +
           '      <div class="staff-log-tip-col">' +
           '        <label class="form-label" for="emp-log-tip">Tiền tip</label>' +
           '        <input id="emp-log-tip" class="input staff-int-money-4" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="0" />' +
           '      </div>' +
-          '      <button type="button" class="btn btn-sm staff-log-confirm-dark-btn" data-action="emp-log-add-item" aria-label="Xác nhận" title="Xác nhận"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>' + (uiState.empPortalLogSaving ? '⏳ Lưu...' : '✓ Xác nhận') + '</button>' +
           '      <div class="staff-log-tip-toggle">' +
           '        <button type="button" class="btn btn-sm btn-outline staff-log-pay-btn ' + (tipPayMethod === 'cash' ? 'is-pay-selected' : '') + '" data-action="emp-log-set-tip-pay-method" data-tip-pay-method="cash"><span>TM</span>' + (tipPayMethod === 'cash' ? '<span class="pay-blue-tick">✓</span>' : '') + '</button>' +
           '        <button type="button" class="btn btn-sm btn-outline staff-log-pay-btn ' + (tipPayMethod === 'card' ? 'is-pay-selected' : '') + '" data-action="emp-log-set-tip-pay-method" data-tip-pay-method="card"><span>Thẻ</span>' + (tipPayMethod === 'card' ? '<span class="pay-blue-tick">✓</span>' : '') + '</button>' +
