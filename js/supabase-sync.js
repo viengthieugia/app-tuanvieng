@@ -693,6 +693,24 @@
           localStorage.setItem('so_luong_salon_logos_cache_v1', JSON.stringify(map));
         } catch (e) { /* ignore */ }
       }
+      if (Array.isArray(payload.settings.discountCodes)) {
+        try {
+          const sidDisc = getEffectiveSalonId() || DEFAULT_SALON_ID;
+          localStorage.setItem(
+            'so_luong_discount_codes_cache_v1_' + sidDisc,
+            JSON.stringify({ codes: payload.settings.discountCodes, updatedAt: Date.now() })
+          );
+        } catch (e) { /* ignore */ }
+      }
+      if (Array.isArray(payload.settings.serviceCatalog)) {
+        try {
+          const sidSvc = getEffectiveSalonId() || DEFAULT_SALON_ID;
+          localStorage.setItem(
+            'so_luong_service_catalog_cache_v1_' + sidSvc,
+            JSON.stringify({ items: payload.settings.serviceCatalog, updatedAt: Date.now() })
+          );
+        } catch (e) { /* ignore */ }
+      }
       const resolvedSettingsName = String(
         st.settings.salonName || st.settings.appName || st.settings.name || ''
       ).trim();
@@ -1702,6 +1720,10 @@
         if (!res.error) {
           authState.pendingSettings = false;
           authState.lastSyncedSettingsJson = JSON.stringify(settingsPayload);
+          try {
+            const ch = client.channel('salon-settings-' + userId + '-' + salonId);
+            ch.send({ type: 'broadcast', event: 'settings_updated', payload: { ts: Date.now() } });
+          } catch (e) { /* ignore */ }
           if ((authState.isAdmin || authState.isMultiSalonOwner) && !authState.inspectingOwner && targetState && targetState.settings && targetState.settings.appName) {
             const matched = (authState.adminSalons || []).find(function (s) { return s && s.id === salonId; });
             if (matched && matched.name !== targetState.settings.appName) {
@@ -7541,6 +7563,7 @@
     verifyBackupTransferCode: verifyBackupTransferCode,
     loadOwnerMilestoneState: loadOwnerMilestoneState,
     recordMilestoneEvent: recordMilestoneEvent,
-    markMilestoneSeen: markMilestoneSeen
+    markMilestoneSeen: markMilestoneSeen,
+    refreshStaffStateNow: loadStaffStateFromServer
   };
 })(typeof window !== 'undefined' ? window : globalThis);

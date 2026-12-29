@@ -297,10 +297,52 @@
     return empSel && empSel.value ? getEmployee(empSel.value) : null;
   }
 
+  function getActiveSalonStorageId() {
+    const a = App.supabaseSync && App.supabaseSync.authState ? App.supabaseSync.authState : null;
+    const fromAuth =
+      (a && (a.activeSalonId || (a.staffAccess && a.staffAccess.salon_id))) || '';
+    if (fromAuth) return String(fromAuth).trim();
+    try {
+      const stored = localStorage.getItem('active_salon_id');
+      if (stored && String(stored).trim()) return String(stored).trim();
+    } catch (e) { /* ignore */ }
+    return 'default';
+  }
+
+  function getServiceCatalogCacheKey() {
+    return 'so_luong_service_catalog_cache_v1_' + getActiveSalonStorageId();
+  }
+
+  function readServiceCatalogCache() {
+    try {
+      const raw = localStorage.getItem(getServiceCatalogCacheKey());
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.items)) return parsed.items;
+      if (Array.isArray(parsed)) return parsed;
+      return null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function writeServiceCatalogCache(items) {
+    try {
+      localStorage.setItem(
+        getServiceCatalogCacheKey(),
+        JSON.stringify({ items: Array.isArray(items) ? items : [], updatedAt: Date.now() })
+      );
+    } catch (e) { /* ignore */ }
+  }
+
   function getSalonServiceCatalog() {
-    const raw = state && state.settings && Array.isArray(state.settings.serviceCatalog)
+    const stateCatalog = state && state.settings && Array.isArray(state.settings.serviceCatalog)
       ? state.settings.serviceCatalog
-      : [];
+      : null;
+    const cachedCatalog = readServiceCatalogCache();
+    const raw = (stateCatalog && stateCatalog.length > 0)
+      ? stateCatalog
+      : (cachedCatalog !== null ? cachedCatalog : (stateCatalog || []));
     const seen = new Set();
     const out = [];
     raw.forEach(function (item, idx) {
@@ -315,6 +357,117 @@
       out.push({ id: id, name: name, defaultPrice: priceNum });
     });
     return out;
+  }
+
+  function getDiscountCodesCacheKey() {
+    return 'so_luong_discount_codes_cache_v1_' + getActiveSalonStorageId();
+  }
+
+  function readDiscountCodesCache() {
+    try {
+      const raw = localStorage.getItem(getDiscountCodesCacheKey());
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.codes)) return parsed.codes;
+      if (Array.isArray(parsed)) return parsed;
+      return null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function writeDiscountCodesCache(codes) {
+    try {
+      localStorage.setItem(
+        getDiscountCodesCacheKey(),
+        JSON.stringify({ codes: Array.isArray(codes) ? codes : [], updatedAt: Date.now() })
+      );
+    } catch (e) { /* ignore */ }
+  }
+
+  function getSalonDiscountCodes() {
+    const stateCodes = state && state.settings && Array.isArray(state.settings.discountCodes)
+      ? state.settings.discountCodes
+      : null;
+    const cachedCodes = readDiscountCodesCache();
+    const raw = (stateCodes && stateCodes.length > 0)
+      ? stateCodes
+      : (cachedCodes !== null ? cachedCodes : (stateCodes || []));
+    const seen = new Set();
+    const out = [];
+    raw.forEach(function (item, idx) {
+      if (!item || typeof item !== 'object') return;
+      const name = String(item.name || '').trim();
+      if (!name) return;
+      let id = String(item.id || '').trim() || ('disc_' + (idx + 1));
+      if (seen.has(id)) id = id + '_' + idx;
+      seen.add(id);
+      const pctNum = Number(item.percent);
+      const percent = isFinite(pctNum) ? Math.min(100, Math.max(0, Math.round(pctNum))) : 0;
+      out.push({ id: id, name: name, percent: percent });
+    });
+    return out;
+  }
+
+  function findSalonDiscountById(discountId) {
+    const target = String(discountId || '').trim();
+    if (!target) return null;
+    return getSalonDiscountCodes().find(function (d) { return d && d.id === target; }) || null;
+  }
+
+  function computeDiscountedAmount(baseAmount, percent) {
+    const base = Math.max(0, Math.trunc(Number(baseAmount) || 0));
+    const pct = Math.min(100, Math.max(0, Math.round(Number(percent) || 0)));
+    const discountAmount = Math.round((base * pct) / 100);
+    const finalAmount = Math.max(0, base - discountAmount);
+    return { baseAmount: base, percent: pct, discountAmount: discountAmount, finalAmount: finalAmount };
+  }
+
+  function buildDiscountOptionsHTML(selectedId) {
+    const sel = String(selectedId || '').trim();
+    const list = getSalonDiscountCodes();
+    return (
+      '<option value=""' + (!sel ? ' selected' : '') + '>Không giảm giá</option>' +
+      list
+        .map(function (d) {
+          const isSel = sel && d.id === sel;
+          return (
+            '<option value="' + utils.escapeHTML(d.id) + '"' + (isSel ? ' selected' : '') + '>' +
+            utils.escapeHTML(d.name) + ' (-' + d.percent + '%)' +
+            '</option>'
+          );
+        })
+        .join('')
+    );
+  }
+
+  function updateDiscountPreviewByIds(previewId, amtId, discId) {
+    const previewEl = document.getElementById(previewId);
+    if (!previewEl) return;
+    const amtEl = document.getElementById(amtId);
+    const discEl = document.getElementById(discId);
+    const rawDigits = amtEl ? String(amtEl.value || '').replace(/\D/g, '').slice(0, 5) : '';
+    const baseAmt = rawDigits ? parseInt(rawDigits, 10) : 0;
+    const discObj = discEl ? findSalonDiscountById(discEl.value) : null;
+    if (!discObj || discObj.percent <= 0 || baseAmt <= 0) {
+      previewEl.textContent = '';
+      previewEl.classList.add('hidden');
+      return;
+    }
+    const calcDisc = computeDiscountedAmount(baseAmt, discObj.percent);
+    previewEl.innerHTML =
+      'Gốc: <strong>' + utils.formatPLN(calcDisc.baseAmount, true) + '</strong> · ' +
+      'Giảm ' + calcDisc.percent + '% (<strong>-' + utils.formatPLN(calcDisc.discountAmount, true) + '</strong>) → ' +
+      'Thành tiền: <strong>' + utils.formatPLN(calcDisc.finalAmount, true) + '</strong>';
+    previewEl.classList.remove('hidden');
+  }
+
+  function updateMgrBackupDiscountPreview() {
+    updateDiscountPreviewByIds('mgr-backup-discount-preview', 'mgr-backup-amount', 'mgr-backup-discount');
+  }
+
+  function updateEmpLogDiscountPreview() {
+    updateDiscountPreviewByIds('emp-log-discount-preview', 'emp-log-amount', 'emp-log-discount');
   }
 
   function getOrderedServiceCatalogForEmployee(emp) {
@@ -534,6 +687,7 @@
 
                 state.settings = state.settings || {};
                 state.settings.serviceCatalog = nextCatalog;
+                writeServiceCatalogCache(nextCatalog);
                 storage.saveStateRaw(state);
                 if (App.supabaseSync && typeof App.supabaseSync.scheduleSyncFromLocalSave === 'function') {
                   App.supabaseSync.scheduleSyncFromLocalSave(state);
@@ -8773,6 +8927,9 @@
         })
         .join('');
 
+    const rawSelectedDiscId = String((uiState && uiState.mgrBackupDiscountId) || '').trim();
+    const selectedMgrDiscountId = rawSelectedDiscId && findSalonDiscountById(rawSelectedDiscId) ? rawSelectedDiscId : '';
+
     return (
       '<div class="card mb-3" id="mgr-backup-staff-log-section">' +
       '  <div class="card-header mgr-backup-card-header">' +
@@ -8781,7 +8938,10 @@
       '  </div>' +
       '  <div class="payslip-summary-box staff-log-new-card">' +
       '    <div class="form-group mb-1">' +
-      '      <label class="form-label" for="mgr-backup-emp-id">Nhân viên *</label>' +
+      '      <div class="staff-log-new-head mb-1">' +
+      '        <label class="form-label" for="mgr-backup-emp-id" style="margin-bottom:0">Nhân viên *</label>' +
+      '        <button type="button" id="mgr-backup-open-svc-order-btn" class="btn btn-xs btn-outline svc-gear-btn" data-action="mgr-backup-open-service-order-modal" title="Sắp xếp thứ tự dịch vụ" aria-label="Sắp xếp thứ tự dịch vụ"' + (getSalonServiceCatalog().length <= 1 ? ' disabled' : '') + '>⚙️</button>' +
+      '      </div>' +
       '      <div class="staff-log-svc-note-row">' +
       '        <select id="mgr-backup-emp-id" class="input staff-log-emp-select">' + mgrEmpOptions + '</select>' +
       '        <button type="button" id="mgr-backup-open-note-btn" class="btn btn-outline btn-sm staff-log-note-trigger' + (String(uiState.mgrBackupCustomerNoteDraft || '').trim() ? ' has-note' : '') + '" data-action="mgr-backup-open-customer-note-modal">' + (String(uiState.mgrBackupCustomerNoteDraft || '').trim() ? '📝 Ghi chú ✓' : '📝 Ghi chú') + '</button>' +
@@ -8792,8 +8952,11 @@
       '        <div class="staff-svc-combo-wrap">' +
       '          <input id="mgr-backup-service" class="input staff-svc-picker-input" type="text" readonly inputmode="none" autocomplete="off" placeholder="Chọn dịch vụ..." />' +
       '        </div>' +
-      '        <button type="button" id="mgr-backup-open-svc-order-btn" class="btn btn-outline btn-sm staff-log-order-trigger" data-action="mgr-backup-open-service-order-modal"' + (getSalonServiceCatalog().length <= 1 ? ' disabled' : '') + '>⚙️ Chỉnh sửa vị trí</button>' +
+      '        <select id="mgr-backup-customer-type" class="input staff-log-cust-inline-select" aria-label="Khách hàng">' +
+      buildCustomerTypeOptionsHTML(getDefaultCustomerTypeName()) +
+      '        </select>' +
       '      </div>' +
+      '      <span id="mgr-backup-customer-err" class="staff-log-inline-err hidden">Vui lòng chọn khách hàng!</span>' +
       '    </div>' +
       '    <div class="form-group mb-1">' +
       '      <div class="staff-log-amount-row">' +
@@ -8807,9 +8970,9 @@
       '    <div class="form-group mb-1">' +
       '      <div class="staff-log-cust-tip-row">' +
       '        <div class="staff-log-cust-col">' +
-      '          <label class="form-label" for="mgr-backup-customer-type">Khách hàng *</label>' +
-      '          <select id="mgr-backup-customer-type" class="input">' +
-      buildCustomerTypeOptionsHTML(getDefaultCustomerTypeName()) +
+      '          <label class="form-label" for="mgr-backup-discount">Giảm giá</label>' +
+      '          <select id="mgr-backup-discount" class="input">' +
+      buildDiscountOptionsHTML(selectedMgrDiscountId) +
       '          </select>' +
       '        </div>' +
       '        <button type="button" class="btn btn-sm staff-log-confirm-dark-btn" data-action="mgr-backup-add-item" aria-label="Xác nhận" title="Xác nhận">✓ Xác nhận</button>' +
@@ -8822,7 +8985,7 @@
       '          <button type="button" class="btn btn-sm btn-outline staff-log-pay-btn ' + (mgrTipPayMethod === 'card' ? 'is-pay-selected' : '') + '" data-action="mgr-backup-set-tip-pay-method" data-tip-pay-method="card"><span>Thẻ</span>' + (mgrTipPayMethod === 'card' ? '<span class="pay-blue-tick">✓</span>' : '') + '</button>' +
       '        </div>' +
       '      </div>' +
-      '      <span id="mgr-backup-customer-err" class="staff-log-inline-err hidden">Vui lòng chọn khách hàng!</span>' +
+      '      <div id="mgr-backup-discount-preview" class="mgr-backup-discount-preview hidden"></div>' +
       '    </div>' +
       '  </div>' +
       '</div>'
@@ -8903,6 +9066,11 @@
               '      <strong>' + utils.escapeHTML(it.service || 'Dịch vụ') + '</strong>' +
               '      <span class="badge ' + (it.paymentMethod === 'card' ? 'badge-info' : 'badge-open') + '">' + utils.escapeHTML(pmLbl) + '</span>' +
               (it.customerType ? '<span class="badge badge-neutral">' + utils.escapeHTML(it.customerType) + '</span>' : '') +
+              (Number(it.discountPercent) > 0
+                ? '<span class="badge badge-warning">🏷️ ' +
+                  (it.discountName ? utils.escapeHTML(it.discountName) + ' ' : '') +
+                  '-' + Math.round(Number(it.discountPercent)) + '% (Gốc ' + utils.formatPLN(it.originalAmount || 0, true) + ')</span>'
+                : '') +
               (it.createdAt ? '<span class="small text-muted">(' + utils.escapeHTML(it.createdAt) + ')</span>' : '') +
               (row.isClosed ? '<span class="badge badge-danger">🔒 Đã chốt</span>' : '') +
               '    </div>' +
@@ -8920,7 +9088,7 @@
           .join('');
 
     return (
-      '<div class="card mt-3" id="mgr-backup-today-history-section">' +
+      '<div class="card mt-3 mb-3" id="mgr-backup-today-history-section">' +
       '  <div class="summary-line' + (historyOpen ? ' mb-2' : '') + '">' +
       '    <span class="fw-bold">📋 Lịch sử hôm nay — Tất cả nhân viên (' + totalAllCount + ')</span>' +
       '    <button type="button" class="btn btn-xs btn-outline" data-action="mgr-backup-toggle-history">' +
@@ -9087,7 +9255,8 @@
           '    <button type="button" class="btn btn-outline btn-sm" data-action="collapse-accordion" data-target="daily-payroll-accordion">▲ Thu gọn</button>' +
           '  </div>' +
           '</details>' +
-          buildManagerBackupStaffLogCardHTML(activeEmps, utils.todayISO())
+          buildManagerBackupStaffLogCardHTML(activeEmps, utils.todayISO()) +
+          buildManagerBackupTodayHistoryCardHTML(activeEmps, utils.todayISO())
         : '') +
       (!isMgrDaily
         ? '<div class="page-header">' +
@@ -9259,7 +9428,22 @@
     }
     const mgrSvcInp = document.getElementById('mgr-backup-service');
     const mgrSvcAmtInp = document.getElementById('mgr-backup-amount');
-    if (mgrSvcAmtInp) attachStaffInt4Behavior(mgrSvcAmtInp);
+    const mgrDiscSel = document.getElementById('mgr-backup-discount');
+    if (mgrSvcAmtInp) {
+      attachStaffInt4Behavior(mgrSvcAmtInp);
+      if (!mgrSvcAmtInp._mgrDiscountPreviewBound) {
+        mgrSvcAmtInp._mgrDiscountPreviewBound = true;
+        mgrSvcAmtInp.addEventListener('input', updateMgrBackupDiscountPreview);
+      }
+    }
+    if (mgrDiscSel && !mgrDiscSel._mgrDiscountBound) {
+      mgrDiscSel._mgrDiscountBound = true;
+      mgrDiscSel.addEventListener('change', function () {
+        uiState.mgrBackupDiscountId = String(mgrDiscSel.value || '').trim();
+        updateMgrBackupDiscountPreview();
+      });
+    }
+    updateMgrBackupDiscountPreview();
     if (mgrSvcInp && !mgrSvcInp._mgrSvcComboBound) {
       mgrSvcInp._mgrSvcComboBound = true;
       const openMgrSvcPicker = function () {
@@ -9276,6 +9460,7 @@
             if (mgrSvcAmtInp && sPrice > 0) {
               mgrSvcAmtInp.value = String(Math.min(9999, sPrice)).slice(0, 4);
             }
+            updateMgrBackupDiscountPreview();
           }
         });
       };
@@ -13186,6 +13371,50 @@
           (isLockedInspectView ? '👁️ Xem' : 'Chỉnh sửa') +
           '</button>' +
           '    </div>' +
+          (function () {
+            const discList = getSalonDiscountCodes();
+            const discOpen = Boolean(uiState.discountSettingsExpanded);
+            const rowsToShow = discList.length ? discList : [{ id: 'disc_new_1', name: '', percent: '' }];
+            const discRowsHTML = rowsToShow
+              .map(function (d) {
+                return (
+                  '<div class="discount-setting-row" data-discount-id="' + utils.escapeHTML(d.id || '') + '">' +
+                  '  <input type="text" class="input discount-name-inp" maxlength="40" value="' + utils.escapeHTML(d.name || '') + '" placeholder="Tên mã giảm giá (VD: VIP, Sinh nhật)"' + (isLockedInspectView ? ' disabled' : '') + ' />' +
+                  '  <div class="discount-setting-pct-wrap">' +
+                  '    <input type="number" class="input discount-percent-inp" min="0" max="100" step="1" inputmode="numeric" value="' + (d.percent !== '' && d.percent !== undefined ? utils.escapeHTML(String(d.percent)) : '') + '" placeholder="0–100"' + (isLockedInspectView ? ' disabled' : '') + ' />' +
+                  '    <span class="discount-setting-pct-unit">%</span>' +
+                  '  </div>' +
+                  (!isLockedInspectView
+                    ? '<button type="button" class="btn btn-xs btn-outline text-danger" data-action="delete-discount-row" title="Xóa dòng">🗑️</button>'
+                    : '<span></span>') +
+                  '</div>'
+                );
+              })
+              .join('');
+            return (
+              '    <div class="icon-pack-accordion-btn" style="cursor:default">' +
+              '      <span class="icon-pack-acc-left">' +
+              '        <span class="fw-bold">🏷️ Cài đặt giảm giá</span>' +
+              '        <span class="badge badge-neutral">' + discList.length + ' mã</span>' +
+              '      </span>' +
+              '      <button type="button" class="btn btn-outline btn-xs" data-action="toggle-discount-settings">' +
+              (discOpen ? '▲ Thu gọn' : '▼ Mở rộng') +
+              '</button>' +
+              '    </div>' +
+              (discOpen
+                ? '<div id="discount-settings-body" class="discount-settings-panel">' +
+                  '  <div class="small text-muted mb-2">Thiết lập tên mã giảm giá và mức giảm theo % (0–100%).</div>' +
+                  '  <div id="discount-settings-list">' + discRowsHTML + '</div>' +
+                  (!isLockedInspectView
+                    ? '  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap">' +
+                      '    <button type="button" class="btn btn-outline btn-sm" data-action="add-discount-row">➕ Thêm dòng</button>' +
+                      '    <button type="button" class="btn btn-primary btn-sm" data-action="save-discount-settings">💾 Lưu giảm giá</button>' +
+                      '  </div>'
+                    : '') +
+                  '</div>'
+                : '')
+            );
+          })() +
           '  </div>' +
           '</div>' +
           '<div class="card mb-3">' +
@@ -22268,6 +22497,9 @@
         v.classList.toggle('active', v.id === 'view-' + mgrTarget);
       });
       renderActiveTab();
+      if (mgrTarget === 'daily' || (mgrTarget === 'employee-portal' && uiState.empPortalTab === 'daily_log')) {
+        maybeRefreshStaffCatalogAndDiscounts();
+      }
       requestAnimationFrame(syncMobileNavIndicator);
       return;
     }
@@ -22290,6 +22522,19 @@
         if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
     }
+  }
+
+  function maybeRefreshStaffCatalogAndDiscounts() {
+    const supa = App.supabaseSync;
+    if (!supa || !supa.authState || supa.authState.mode !== 'staff') return;
+    if (typeof supa.refreshStaffStateNow !== 'function') return;
+    const now = Date.now();
+    const needData = !getSalonServiceCatalog().length || !getSalonDiscountCodes().length;
+    if (!needData && now - (uiState._lastStaffSettingsPullTs || 0) < 8000) return;
+    uiState._lastStaffSettingsPullTs = now;
+    try {
+      Promise.resolve(supa.refreshStaffStateNow()).catch(function () { /* ignore */ });
+    } catch (e) { /* ignore */ }
   }
 
   function getPortalMonthBounds(ym) {
@@ -23024,6 +23269,19 @@
       portalEl.querySelectorAll('.staff-int-money-4').forEach(attachStaffInt4Behavior);
       const svcInp = portalEl.querySelector('#emp-log-service');
       const svcAmtInp = portalEl.querySelector('#emp-log-amount');
+      const empDiscSel = portalEl.querySelector('#emp-log-discount');
+      if (svcAmtInp && !svcAmtInp._empDiscountPreviewBound) {
+        svcAmtInp._empDiscountPreviewBound = true;
+        svcAmtInp.addEventListener('input', updateEmpLogDiscountPreview);
+      }
+      if (empDiscSel && !empDiscSel._empDiscountBound) {
+        empDiscSel._empDiscountBound = true;
+        empDiscSel.addEventListener('change', function () {
+          uiState.empPortalLogDiscountId = String(empDiscSel.value || '').trim();
+          updateEmpLogDiscountPreview();
+        });
+      }
+      updateEmpLogDiscountPreview();
       if (svcInp && !svcInp._svcComboBound) {
         svcInp._svcComboBound = true;
         const openEmpSvcPicker = function () {
@@ -23040,6 +23298,7 @@
               if (svcAmtInp) {
                 svcAmtInp.value = sPrice > 0 ? String(sPrice) : '';
               }
+              updateEmpLogDiscountPreview();
             }
           });
         };
@@ -23532,6 +23791,91 @@
     return { savedByRole: '', savedByName: '', addedByManager: false };
   }
 
+  function canChangeEmployeeOnLogItem(it) {
+    if (!it || typeof it !== 'object') return false;
+    const sourceTab = String(it.sourceTab || '').trim().toLowerCase();
+    if (sourceTab === 'personal') return false;
+    const role = String(it.createdByRole || it.savedByRole || '').trim().toLowerCase();
+    if (sourceTab === 'manager_log') {
+      return role === 'manager' || role === 'owner' || it.addedByManager === true;
+    }
+    const idStr = String(it.id || '');
+    if (idStr.indexOf('sdi_mgr_') === 0) {
+      return role === 'manager' || role === 'owner' || it.addedByManager === true;
+    }
+    return false;
+  }
+
+  function refreshAfterManagerBackupLogChange() {
+    renderDaily();
+    if (typeof renderEmployees === 'function') renderEmployees();
+    if (!isStaffManagerMode()) {
+      if (typeof renderPayroll === 'function') renderPayroll();
+      if (typeof renderPayslips === 'function') renderPayslips();
+    } else if (uiState.employeePortalMode && typeof renderEmployeePortal === 'function') {
+      renderEmployeePortal();
+    }
+  }
+
+  function applyLogItemDeltaToDailyEntry(empId, dateISO, delta) {
+    if (!empId || !dateISO || !delta) return;
+    state.dailyEntries = Array.isArray(state.dailyEntries) ? state.dailyEntries : [];
+    const oldAmt = Math.max(0, Math.trunc(Number(delta.oldAmt) || 0));
+    const newAmt = Math.max(0, Math.trunc(Number(delta.newAmt) || 0));
+    const oldPm = delta.oldPm === 'card' ? 'card' : 'cash';
+    const newPm = delta.newPm === 'card' ? 'card' : 'cash';
+    const oldTip = Math.max(0, Math.trunc(Number(delta.oldTip) || 0));
+    const newTip = Math.max(0, Math.trunc(Number(delta.newTip) || 0));
+    const oldTipPm = delta.oldTipPm === 'card' ? 'card' : 'cash';
+    const newTipPm = delta.newTipPm === 'card' ? 'card' : 'cash';
+
+    const existingDe = state.dailyEntries.find(function (de) {
+      return de && String(de.employeeId || '') === String(empId) && String(de.date || '') === String(dateISO);
+    });
+    if (existingDe && !existingDe.isOffDay) {
+      const curCash = Math.max(0, Math.trunc(Number(existingDe.cash) || 0));
+      const curCard = Math.max(0, Math.trunc(Number(existingDe.card) || 0));
+      const curTip = Math.max(0, Math.trunc(Number(existingDe.tip) || 0));
+      const nextCash = Math.max(0, curCash - (oldPm === 'card' ? 0 : oldAmt) + (newPm === 'card' ? 0 : newAmt));
+      const nextCard = Math.max(0, curCard - (oldPm === 'card' ? oldAmt : 0) + (newPm === 'card' ? newAmt : 0));
+      existingDe.cash = nextCash;
+      existingDe.card = nextCard;
+      existingDe.revenue = nextCash + nextCard;
+      existingDe.tip = Math.max(0, curTip - oldTip + newTip);
+      if (existingDe.tipCash !== undefined || existingDe.tipCard !== undefined) {
+        const curTipCash = Math.max(0, Math.trunc(Number(existingDe.tipCash) || 0));
+        const curTipCard = Math.max(0, Math.trunc(Number(existingDe.tipCard) || 0));
+        existingDe.tipCash = Math.max(0, curTipCash - (oldTipPm === 'card' ? 0 : oldTip) + (newTipPm === 'card' ? 0 : newTip));
+        existingDe.tipCard = Math.max(0, curTipCard - (oldTipPm === 'card' ? oldTip : 0) + (newTipPm === 'card' ? newTip : 0));
+      }
+      existingDe.updatedAt = new Date().toISOString();
+    } else if ((!existingDe || existingDe.isOffDay) && (newAmt > 0 || newTip > 0)) {
+      const nextCash = newPm === 'card' ? 0 : newAmt;
+      const nextCard = newPm === 'card' ? newAmt : 0;
+      const nextTipCash = newTipPm === 'card' ? 0 : newTip;
+      const nextTipCard = newTipPm === 'card' ? newTip : 0;
+      state.dailyEntries = state.dailyEntries
+        .filter(function (de) {
+          return !(de && String(de.employeeId || '') === String(empId) && String(de.date || '') === String(dateISO));
+        })
+        .concat([
+          {
+            id: 'de_' + empId + '_' + dateISO,
+            employeeId: empId,
+            date: dateISO,
+            cash: nextCash,
+            card: nextCard,
+            revenue: nextCash + nextCard,
+            tip: newTip,
+            tipCash: nextTipCash,
+            tipCard: nextTipCard,
+            isOffDay: false,
+            updatedAt: new Date().toISOString()
+          }
+        ]);
+    }
+  }
+
   function renderStaffLogItemsHTML(items, opts) {
     const o = opts || {};
     const isReadOnly = Boolean(o.isReadOnly);
@@ -23576,6 +23920,11 @@
           pmLabel +
           '</span>' +
           (custLabel ? ' <span class="badge badge-neutral">' + utils.escapeHTML(custLabel) + '</span>' : '') +
+          (Number(it.discountPercent) > 0
+            ? ' <span class="badge badge-warning">🏷️ ' +
+              (it.discountName ? utils.escapeHTML(it.discountName) + ' ' : '') +
+              '-' + Math.round(Number(it.discountPercent)) + '% (Gốc ' + utils.formatPLN(it.originalAmount || 0, true) + ')</span>'
+            : '') +
           (timeParts.length ? ' <span class="small text-muted">(' + utils.escapeHTML(timeParts.join(' · ')) + ')</span>' : '') +
           '      </div>' +
           '      <div style="margin-top:4px">' +
@@ -23763,6 +24112,7 @@
   }
 
   function renderStaffDailyLogTabHTML(emp) {
+    if (!emp || !emp.id) return '';
     const todayISO = utils.todayISO();
     const dateISO = todayISO;
     uiState.empPortalLogDate = todayISO;
@@ -23801,7 +24151,8 @@
         String(rec.note || '').trim() !== ''
     );
     const isClosed = rec.isClosed === true;
-    const lockedPeriod = calc.getLockedPeriodForDate(emp.id, dateISO, state.closedPeriods);
+    const safeClosedPeriods = Array.isArray(state && state.closedPeriods) ? state.closedPeriods : [];
+    const lockedPeriod = calc.getLockedPeriodForDate(emp.id, dateISO, safeClosedPeriods);
     const isReadOnly = Boolean(isClosed || lockedPeriod || isBeforeStartWork);
     const unclosedPrevDay = (!isBeforeStartWork && !isClosed && !lockedPeriod)
       ? getUnclosedPreviousStaffDay(emp, dateISO)
@@ -23873,11 +24224,15 @@
           '      <div class="staff-svc-combo-wrap">' +
           '        <input id="emp-log-service" class="input staff-svc-picker-input" type="text" readonly inputmode="none" autocomplete="off" placeholder="Chọn dịch vụ..." />' +
           '      </div>' +
-          '      <button type="button" id="emp-log-open-note-btn" class="btn btn-outline btn-sm staff-log-note-trigger' + (String(uiState.empPortalLogCustomerNoteDraft || '').trim() ? ' has-note' : '') + '" data-action="emp-log-open-customer-note-modal"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>' + (String(uiState.empPortalLogCustomerNoteDraft || '').trim() ? '📝 Ghi chú ✓' : '📝 Ghi chú') + '</button>' +
+          '      <select id="emp-log-customer-type" class="input staff-log-cust-inline-select" aria-label="Khách hàng">' +
+          buildCustomerTypeOptionsHTML(getDefaultCustomerTypeName()) +
+          '      </select>' +
           '    </div>' +
+          '    <span id="emp-log-customer-err" class="staff-log-inline-err hidden">Vui lòng chọn khách hàng!</span>' +
           '  </div>' +
           '  <div class="form-group mb-1">' +
           '    <div class="staff-log-amount-row">' +
+          '      <button type="button" id="emp-log-open-note-btn" class="btn btn-outline btn-sm staff-log-note-trigger staff-log-note-inline' + (String(uiState.empPortalLogCustomerNoteDraft || '').trim() ? ' has-note' : '') + '" data-action="emp-log-open-customer-note-modal"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>' + (String(uiState.empPortalLogCustomerNoteDraft || '').trim() ? '📝 Ghi chú ✓' : '📝 Ghi chú') + '</button>' +
           '      <input id="emp-log-amount" class="input staff-int-money-4 staff-log-amount-5" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="5" placeholder="Số tiền" />' +
           '      <div class="staff-log-pay-toggle">' +
           '        <button type="button" class="btn btn-sm btn-outline staff-log-pay-btn ' + (payMethod === 'cash' ? 'is-pay-selected' : '') + '" data-action="emp-log-set-pay-method" data-pay-method="cash"><span>TM</span>' + (payMethod === 'cash' ? '<span class="pay-blue-tick">✓</span>' : '') + '</button>' +
@@ -23888,9 +24243,9 @@
           '  <div class="form-group mb-1">' +
           '    <div class="staff-log-cust-tip-row">' +
           '      <div class="staff-log-cust-col">' +
-          '        <label class="form-label" for="emp-log-customer-type">Khách hàng *</label>' +
-          '        <select id="emp-log-customer-type" class="input">' +
-          buildCustomerTypeOptionsHTML(getDefaultCustomerTypeName()) +
+          '        <label class="form-label" for="emp-log-discount">Giảm giá</label>' +
+          '        <select id="emp-log-discount" class="input">' +
+          buildDiscountOptionsHTML((uiState.empPortalLogDiscountId && findSalonDiscountById(uiState.empPortalLogDiscountId)) ? uiState.empPortalLogDiscountId : '') +
           '        </select>' +
           '      </div>' +
           '      <button type="button" class="btn btn-sm staff-log-confirm-dark-btn" data-action="emp-log-add-item" aria-label="Xác nhận" title="Xác nhận"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>' + (uiState.empPortalLogSaving ? '⏳ Lưu...' : '✓ Xác nhận') + '</button>' +
@@ -23903,7 +24258,7 @@
           '        <button type="button" class="btn btn-sm btn-outline staff-log-pay-btn ' + (tipPayMethod === 'card' ? 'is-pay-selected' : '') + '" data-action="emp-log-set-tip-pay-method" data-tip-pay-method="card"><span>Thẻ</span>' + (tipPayMethod === 'card' ? '<span class="pay-blue-tick">✓</span>' : '') + '</button>' +
           '      </div>' +
           '    </div>' +
-          '    <span id="emp-log-customer-err" class="staff-log-inline-err hidden">Vui lòng chọn khách hàng!</span>' +
+          '    <div id="emp-log-discount-preview" class="mgr-backup-discount-preview hidden"></div>' +
           '  </div>' +
           '</div>'
         : '') +
@@ -29613,14 +29968,19 @@
           uiState.empPortalTab = nextTab;
           saveStaffPortalTab(nextTab);
           renderEmployeePortal();
+          if (nextTab === 'daily_log') {
+            maybeRefreshStaffCatalogAndDiscounts();
+          }
           return;
         }
         if (action === 'emp-log-set-pay-method' || action === 'emp-log-set-tip-pay-method') {
           const prevSvc = (document.getElementById('emp-log-service') || {}).value || '';
           const prevAmt = (document.getElementById('emp-log-amount') || {}).value || '';
           const prevCust = (document.getElementById('emp-log-customer-type') || {}).value || '';
+          const prevDiscountId = (document.getElementById('emp-log-discount') || {}).value || '';
           const prevTip = (document.getElementById('emp-log-tip') || {}).value || '';
           const prevCustNote = (document.getElementById('emp-log-customer-note') || {}).value || '';
+          uiState.empPortalLogDiscountId = prevDiscountId;
           uiState.empPortalLogCustomerNoteDraft = prevCustNote;
           if (action === 'emp-log-set-pay-method') {
             uiState.empPortalLogPayMethod =
@@ -29633,13 +29993,16 @@
           const nextSvcEl = document.getElementById('emp-log-service');
           const nextAmtEl = document.getElementById('emp-log-amount');
           const nextCustEl = document.getElementById('emp-log-customer-type');
+          const nextDiscEl = document.getElementById('emp-log-discount');
           const nextTipEl = document.getElementById('emp-log-tip');
           const nextCustNoteEl = document.getElementById('emp-log-customer-note');
           if (nextSvcEl && prevSvc) nextSvcEl.value = prevSvc;
           if (nextAmtEl && prevAmt) nextAmtEl.value = prevAmt;
           if (nextCustEl && prevCust) nextCustEl.value = prevCust;
+          if (nextDiscEl) nextDiscEl.value = prevDiscountId;
           if (nextTipEl && prevTip) nextTipEl.value = prevTip;
           if (nextCustNoteEl && prevCustNote) nextCustNoteEl.value = prevCustNote;
+          updateEmpLogDiscountPreview();
           return;
         }
         if (action === 'emp-log-go-today') {
@@ -29656,6 +30019,87 @@
         }
         if (action === 'open-customer-types-modal') {
           openCustomerTypesModal();
+          return;
+        }
+        if (action === 'toggle-discount-settings') {
+          uiState.discountSettingsExpanded = !Boolean(uiState.discountSettingsExpanded);
+          renderSettings();
+          return;
+        }
+        if (action === 'add-discount-row') {
+          const listEl = document.getElementById('discount-settings-list');
+          if (!listEl) return;
+          const row = document.createElement('div');
+          row.className = 'discount-setting-row';
+          row.setAttribute('data-discount-id', 'disc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5));
+          row.innerHTML =
+            '<input type="text" class="input discount-name-inp" maxlength="40" placeholder="Tên mã giảm giá (VD: VIP, Sinh nhật)" />' +
+            '<div class="discount-setting-pct-wrap">' +
+            '  <input type="number" class="input discount-percent-inp" min="0" max="100" step="1" inputmode="numeric" placeholder="0–100" />' +
+            '  <span class="discount-setting-pct-unit">%</span>' +
+            '</div>' +
+            '<button type="button" class="btn btn-xs btn-outline text-danger" data-action="delete-discount-row" title="Xóa dòng">🗑️</button>';
+          listEl.appendChild(row);
+          const nameInp = row.querySelector('.discount-name-inp');
+          if (nameInp) nameInp.focus();
+          return;
+        }
+        if (action === 'delete-discount-row') {
+          const rowEl = actEl.closest('.discount-setting-row');
+          if (rowEl) rowEl.remove();
+          return;
+        }
+        if (action === 'save-discount-settings') {
+          const listEl = document.getElementById('discount-settings-list');
+          const rows = listEl ? Array.from(listEl.querySelectorAll('.discount-setting-row')) : [];
+          const nextDiscounts = [];
+          const usedIds = new Set();
+          let invalidPct = false;
+          let missingName = false;
+          rows.forEach(function (rowEl, idx) {
+            const nameInp = rowEl.querySelector('.discount-name-inp');
+            const pctInp = rowEl.querySelector('.discount-percent-inp');
+            const name = nameInp ? String(nameInp.value || '').trim() : '';
+            const pctRawStr = pctInp ? String(pctInp.value || '').trim() : '';
+            if (!name && !pctRawStr) return;
+            if (!name) {
+              missingName = true;
+              return;
+            }
+            const pctNum = pctRawStr === '' ? 0 : Number(pctRawStr);
+            if (!isFinite(pctNum) || pctNum < 0 || pctNum > 100) {
+              invalidPct = true;
+              return;
+            }
+            let discId = String(rowEl.getAttribute('data-discount-id') || '').trim() || ('disc_' + Date.now() + '_' + (idx + 1));
+            if (usedIds.has(discId)) discId = discId + '_' + idx;
+            usedIds.add(discId);
+            nextDiscounts.push({
+              id: discId,
+              name: name,
+              percent: Math.round(pctNum)
+            });
+          });
+          if (missingName) {
+            utils.showToast('Vui lòng nhập tên mã giảm giá cho tất cả các dòng.', 'warning');
+            return;
+          }
+          if (invalidPct) {
+            utils.showToast('Số % giảm giá phải nằm trong khoảng 0 đến 100.', 'warning');
+            return;
+          }
+          state.settings = state.settings || {};
+          state.settings.discountCodes = nextDiscounts;
+          writeDiscountCodesCache(nextDiscounts);
+          storage.saveStateRaw(state);
+          if (App.supabaseSync && typeof App.supabaseSync.scheduleSyncFromLocalSave === 'function') {
+            App.supabaseSync.scheduleSyncFromLocalSave(state);
+          }
+          if (App.supabaseSync && typeof App.supabaseSync.flushPendingSync === 'function') {
+            try { await App.supabaseSync.flushPendingSync(state); } catch (e) { /* ignore */ }
+          }
+          utils.showToast('Đã lưu cài đặt giảm giá (' + nextDiscounts.length + ' mã)!', 'success');
+          renderSettings();
           return;
         }
         if (action === 'open-emp-service-order-modal') {
@@ -30286,6 +30730,7 @@
           const svcInp = document.getElementById('emp-log-service');
           const amtInp = document.getElementById('emp-log-amount');
           const custSel = document.getElementById('emp-log-customer-type');
+          const discSel = document.getElementById('emp-log-discount');
           const custErr = document.getElementById('emp-log-customer-err');
           const tipInp = document.getElementById('emp-log-tip');
           const custNoteInp = document.getElementById('emp-log-customer-note');
@@ -30367,12 +30812,25 @@
             return;
           }
 
+          const actorMetaPersonal = getCurrentActorSourceMeta();
+          const createdRolePersonal =
+            actorMetaPersonal.savedByRole === 'owner'
+              ? 'owner'
+              : (isStaffManagerMode() ? 'manager' : 'staff');
+          const selectedEmpDiscount = discSel ? findSalonDiscountById(discSel.value) : null;
+          const empDiscCalc = computeDiscountedAmount(amt, selectedEmpDiscount ? selectedEmpDiscount.percent : 0);
+          const empFinalAmt = empDiscCalc.finalAmount;
           const nextRec = Object.assign({}, prevRec, {
             items: (prevRec.items || []).concat([
               {
                 id: utils.genId('sdi'),
                 service: service,
-                amount: Math.trunc(amt),
+                amount: empFinalAmt,
+                originalAmount: empDiscCalc.baseAmount,
+                discountId: selectedEmpDiscount ? selectedEmpDiscount.id : '',
+                discountName: selectedEmpDiscount ? selectedEmpDiscount.name : '',
+                discountPercent: empDiscCalc.percent,
+                discountAmount: empDiscCalc.discountAmount,
                 paymentMethod: payMethodVal,
                 customerType: customerType,
                 customerNote: customerNote,
@@ -30382,9 +30840,11 @@
                 editCount: 0,
                 maxEdits: 10,
                 editHistory: [],
-                savedByRole: getCurrentActorSourceMeta().savedByRole,
-                savedByName: getCurrentActorSourceMeta().savedByName,
-                addedByManager: getCurrentActorSourceMeta().addedByManager
+                createdByRole: createdRolePersonal,
+                sourceTab: 'personal',
+                savedByRole: actorMetaPersonal.savedByRole,
+                savedByName: actorMetaPersonal.savedByName,
+                addedByManager: actorMetaPersonal.addedByManager
               }
             ])
           });
@@ -30392,6 +30852,7 @@
           if (okSaved) {
             uiState.empPortalLogPayMethod = '';
             uiState.empPortalLogTipPayMethod = '';
+            uiState.empPortalLogDiscountId = '';
             uiState.empPortalLogCustomerNoteDraft = '';
             renderEmployeePortal();
             showStaffCustomerSavedMotivationModal(emp.id);
@@ -30887,9 +31348,11 @@
           const prevSvc = (document.getElementById('mgr-backup-service') || {}).value || '';
           const prevAmt = (document.getElementById('mgr-backup-amount') || {}).value || '';
           const prevCust = (document.getElementById('mgr-backup-customer-type') || {}).value || '';
+          const prevDiscountId = (document.getElementById('mgr-backup-discount') || {}).value || '';
           const prevTip = (document.getElementById('mgr-backup-tip') || {}).value || '';
           const prevCustNote = (document.getElementById('mgr-backup-customer-note') || {}).value || '';
           uiState.mgrBackupEmpId = prevEmpId;
+          uiState.mgrBackupDiscountId = prevDiscountId;
           uiState.mgrBackupCustomerNoteDraft = prevCustNote;
           if (action === 'mgr-backup-set-pay-method') {
             uiState.mgrBackupPayMethod =
@@ -30903,14 +31366,17 @@
           const nextSvcEl = document.getElementById('mgr-backup-service');
           const nextAmtEl = document.getElementById('mgr-backup-amount');
           const nextCustEl = document.getElementById('mgr-backup-customer-type');
+          const nextDiscEl = document.getElementById('mgr-backup-discount');
           const nextTipEl = document.getElementById('mgr-backup-tip');
           const nextCustNoteEl = document.getElementById('mgr-backup-customer-note');
           if (nextEmpEl && prevEmpId) nextEmpEl.value = prevEmpId;
           if (nextSvcEl && prevSvc) nextSvcEl.value = prevSvc;
           if (nextAmtEl && prevAmt) nextAmtEl.value = prevAmt;
           if (nextCustEl && prevCust) nextCustEl.value = prevCust;
+          if (nextDiscEl) nextDiscEl.value = prevDiscountId;
           if (nextTipEl && prevTip) nextTipEl.value = prevTip;
           if (nextCustNoteEl && prevCustNote) nextCustNoteEl.value = prevCustNote;
+          updateMgrBackupDiscountPreview();
           return;
         }
         if (action === 'mgr-backup-open-customer-note-modal') {
@@ -31006,6 +31472,7 @@
           const svcInp = document.getElementById('mgr-backup-service');
           const amtInp = document.getElementById('mgr-backup-amount');
           const custSel = document.getElementById('mgr-backup-customer-type');
+          const discSel = document.getElementById('mgr-backup-discount');
           const custErr = document.getElementById('mgr-backup-customer-err');
           const tipInp = document.getElementById('mgr-backup-tip');
           const custNoteInp = document.getElementById('mgr-backup-customer-note');
@@ -31063,6 +31530,9 @@
             return;
           }
           const tipPm = uiState.mgrBackupTipPayMethod === 'cash' ? 'cash' : 'card';
+          const selectedDiscount = discSel ? findSalonDiscountById(discSel.value) : null;
+          const discCalc = computeDiscountedAmount(amt, selectedDiscount ? selectedDiscount.percent : 0);
+          const finalAmt = discCalc.finalAmount;
 
           const prevRec = getStaffDayRecord(emp.id, todayISO);
           if (prevRec && prevRec.isClosed === true) {
@@ -31083,7 +31553,11 @@
               '<div class="payslip-summary-box">' +
               '  <div class="summary-line"><span>Nhân viên:</span><strong>' + utils.escapeHTML(emp.name) + '</strong></div>' +
               '  <div class="summary-line"><span>Dịch vụ:</span><strong>' + utils.escapeHTML(service) + '</strong></div>' +
-              '  <div class="summary-line"><span>Giá dịch vụ:</span><strong class="money text-primary">' + utils.formatPLN(amt, true) + ' (' + (pm === 'card' ? 'Thẻ' : 'Tiền mặt') + ')</strong></div>' +
+              (discCalc.percent > 0
+                ? '  <div class="summary-line"><span>Giá gốc:</span><strong class="money">' + utils.formatPLN(discCalc.baseAmount, true) + '</strong></div>' +
+                  '  <div class="summary-line"><span>Giảm giá:</span><strong class="text-warning">' + utils.escapeHTML(selectedDiscount.name) + ' (-' + discCalc.percent + '% · -' + utils.formatPLN(discCalc.discountAmount, true) + ')</strong></div>' +
+                  '  <div class="summary-line"><span>Thành tiền:</span><strong class="money text-primary">' + utils.formatPLN(finalAmt, true) + ' (' + (pm === 'card' ? 'Thẻ' : 'Tiền mặt') + ')</strong></div>'
+                : '  <div class="summary-line"><span>Giá dịch vụ:</span><strong class="money text-primary">' + utils.formatPLN(finalAmt, true) + ' (' + (pm === 'card' ? 'Thẻ' : 'Tiền mặt') + ')</strong></div>') +
               '  <div class="summary-line"><span>Nguồn khách:</span><strong>' + utils.escapeHTML(customerType) + '</strong></div>' +
               (tipVal > 0
                 ? '  <div class="summary-line"><span>Tiền Tip:</span><strong class="money text-success">+' + utils.formatPLN(tipVal, true) + ' (' + (tipPm === 'card' ? 'Thẻ' : 'Tiền mặt') + ')</strong></div>'
@@ -31114,7 +31588,12 @@
                   const newItem = {
                     id: 'sdi_mgr_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
                     service: service,
-                    amount: amt,
+                    amount: finalAmt,
+                    originalAmount: discCalc.baseAmount,
+                    discountId: selectedDiscount ? selectedDiscount.id : '',
+                    discountName: selectedDiscount ? selectedDiscount.name : '',
+                    discountPercent: discCalc.percent,
+                    discountAmount: discCalc.discountAmount,
                     paymentMethod: pm,
                     customerType: customerType,
                     customerNote: customerNote,
@@ -31124,12 +31603,15 @@
                     editCount: 0,
                     maxEdits: 10,
                     editHistory: [],
+                    createdByRole: actorMeta.savedByRole || 'manager',
+                    sourceTab: 'manager_log',
                     savedByRole: actorMeta.savedByRole || 'manager',
                     savedByName: actorMeta.savedByName,
                     addedByManager: actorMeta.addedByManager !== undefined ? actorMeta.addedByManager : true
                   };
                   uiState.mgrBackupPayMethod = '';
                   uiState.mgrBackupTipPayMethod = '';
+                  uiState.mgrBackupDiscountId = '';
                   uiState.mgrBackupCustomerNoteDraft = '';
 
                   const baseRec = latestRec || {
@@ -31155,40 +31637,16 @@
                     })
                     .concat([nextRec]);
 
-                  state.dailyEntries = Array.isArray(state.dailyEntries) ? state.dailyEntries : [];
-                  const existingDe = state.dailyEntries.find(function (de) {
-                    return de && String(de.employeeId || '') === String(emp.id) && String(de.date || '') === todayISO;
+                  applyLogItemDeltaToDailyEntry(emp.id, todayISO, {
+                    oldAmt: 0,
+                    oldPm: pm,
+                    oldTip: 0,
+                    oldTipPm: tipPm,
+                    newAmt: finalAmt,
+                    newPm: pm,
+                    newTip: tipVal,
+                    newTipPm: tipPm
                   });
-                  if (existingDe && !existingDe.isOffDay) {
-                    const curCash = Math.max(0, Math.trunc(Number(existingDe.cash) || 0));
-                    const curCard = Math.max(0, Math.trunc(Number(existingDe.card) || 0));
-                    const curTip = Math.max(0, Math.trunc(Number(existingDe.tip) || 0));
-                    existingDe.cash = curCash + (pm === 'card' ? 0 : amt);
-                    existingDe.card = curCard + (pm === 'card' ? amt : 0);
-                    existingDe.revenue = existingDe.cash + existingDe.card;
-                    existingDe.tip = curTip + tipVal;
-                    existingDe.updatedAt = new Date().toISOString();
-                  } else {
-                    const nextCash = pm === 'card' ? 0 : amt;
-                    const nextCard = pm === 'card' ? amt : 0;
-                    state.dailyEntries = state.dailyEntries
-                      .filter(function (de) {
-                        return !(de && String(de.employeeId || '') === String(emp.id) && String(de.date || '') === todayISO);
-                      })
-                      .concat([
-                        {
-                          id: 'de_' + emp.id + '_' + todayISO,
-                          employeeId: emp.id,
-                          date: todayISO,
-                          cash: nextCash,
-                          card: nextCard,
-                          revenue: nextCash + nextCard,
-                          tip: tipVal,
-                          isOffDay: false,
-                          updatedAt: new Date().toISOString()
-                        }
-                      ]);
-                  }
 
                   syncSalonFinanceFromDailyEntries(state, todayISO);
                   if (App.supabaseSync && typeof App.supabaseSync.markPendingAffectedEmployee === 'function') {
@@ -31213,8 +31671,8 @@
                       return;
                     }
                   }
-                  utils.showToast('Đã ghi sổ dự phòng cho ' + emp.name + ' (' + utils.formatPLN(amt, true) + ').', 'success');
-                  renderDaily();
+                  utils.showToast('Đã ghi sổ dự phòng cho ' + emp.name + ' (' + utils.formatPLN(finalAmt, true) + ').', 'success');
+                  refreshAfterManagerBackupLogChange();
                 }
               }
             ]
@@ -31266,10 +31724,39 @@
           const curTipPm = item.tipPaymentMethod === 'card' ? 'card' : 'cash';
           const curCust = String(item.customerType || '').trim();
           const curCustNote = String(item.customerNote || '').trim();
+          const allowChangeEmp = canChangeEmployeeOnLogItem(item);
+          const dailyDtEdit = utils.parseISODate(todayISO) || new Date();
+          const dailyYmEdit =
+            dailyDtEdit.getFullYear() +
+            '-' +
+            (dailyDtEdit.getMonth() + 1 < 10 ? '0' + (dailyDtEdit.getMonth() + 1) : String(dailyDtEdit.getMonth() + 1));
+          const dailyLastDayEdit = new Date(dailyDtEdit.getFullYear(), dailyDtEdit.getMonth() + 1, 0).getDate();
+          const dailyEmpsEdit = calc.getEmployeesForPeriod(
+            dailyYmEdit + '-01',
+            dailyYmEdit + '-' + (dailyLastDayEdit < 10 ? '0' + dailyLastDayEdit : String(dailyLastDayEdit)),
+            state
+          );
+          const activeEmpsEdit = (dailyEmpsEdit.length ? dailyEmpsEdit : getActiveEmployees()).filter(function (e) {
+            return e && !e.isHidden;
+          });
+          const empSelectHTML = allowChangeEmp
+            ? '<div class="form-group mb-2">' +
+              '  <label class="form-label" for="edit-log-emp-id">Nhân viên *</label>' +
+              '  <select id="edit-log-emp-id" class="input">' +
+              activeEmpsEdit
+                .map(function (e) {
+                  const isSel = String(e.id) === String(emp.id);
+                  return '<option value="' + utils.escapeHTML(e.id) + '"' + (isSel ? ' selected' : '') + '>' + utils.escapeHTML(e.name) + '</option>';
+                })
+                .join('') +
+              '  </select>' +
+              '</div>'
+            : '';
           openModal({
             title: '✏️ Chỉnh sửa phiếu (Còn ' + (maxEdits - editCount) + ' lần sửa)',
             bodyHTML:
               '<p class="small text-muted mb-2">Giá trị cũ sẽ được giữ lại (gạch ngang màu đen) kèm giờ sửa.</p>' +
+              empSelectHTML +
               '<div class="form-group mb-2">' +
               '  <label class="form-label" for="edit-log-service">Tên dịch vụ *</label>' +
               '  <input id="edit-log-service" class="input" type="text" value="' + utils.escapeHTML(item.service || '') + '" placeholder="Nhập tên dịch vụ..." />' +
@@ -31310,13 +31797,104 @@
               '  <label class="form-label" for="edit-log-customer-note">Ghi chú khách hàng</label>' +
               '  <input id="edit-log-customer-note" class="input" type="text" value="' + utils.escapeHTML(curCustNote) + '" placeholder="Ghi chú khách hàng" />' +
               '</div>' +
-              '<div id="edit-log-err" class="small text-danger hidden"></div>',
+              '<div id="edit-log-err" class="small text-danger hidden"></div>' +
+              '<div id="edit-log-delete-confirm" class="hidden mt-2" style="padding:10px;border:1px solid var(--danger, #dc2626);border-radius:8px;background:rgba(220,38,38,0.06)">' +
+              '  <div class="small fw-bold text-danger mb-1">⚠️ Xác nhận xóa phiếu này?</div>' +
+              '  <div class="small text-muted mb-2">Phiếu sẽ bị gỡ khỏi Lịch sử hôm nay và không tính vào doanh thu/lương của nhân viên nữa.</div>' +
+              '  <div style="display:flex;gap:8px;justify-content:flex-end">' +
+              '    <button type="button" id="edit-log-delete-cancel-btn" class="btn btn-xs btn-outline">Không</button>' +
+              '    <button type="button" id="edit-log-delete-confirm-btn" class="btn btn-xs btn-danger">✓ Xác nhận xóa</button>' +
+              '  </div>' +
+              '</div>',
+            onMount: function (bodyEl, close) {
+              const delBox = bodyEl.querySelector('#edit-log-delete-confirm');
+              const cancelDelBtn = bodyEl.querySelector('#edit-log-delete-cancel-btn');
+              const confirmDelBtn = bodyEl.querySelector('#edit-log-delete-confirm-btn');
+              if (cancelDelBtn && delBox) {
+                cancelDelBtn.addEventListener('click', function () {
+                  delBox.classList.add('hidden');
+                });
+              }
+              if (confirmDelBtn) {
+                confirmDelBtn.addEventListener('click', async function () {
+                  const latestRec = getStaffDayRecord(emp.id, todayISO);
+                  if (!latestRec || latestRec.isClosed) {
+                    utils.showToast('Sổ ngày hôm nay đã chốt, không thể xóa phiếu.', 'warning');
+                    close();
+                    return;
+                  }
+                  const oldAmtDel = Math.max(0, Math.trunc(Number(item.amount) || 0));
+                  const oldTipDel = Math.max(0, Math.trunc(Number(item.tip) || 0));
+                  const nextItemsDel = (latestRec.items || []).filter(function (x) {
+                    return x && x.id !== item.id;
+                  });
+                  const nextRecDel = Object.assign({}, latestRec, {
+                    items: nextItemsDel,
+                    updatedAt: new Date().toISOString()
+                  });
+                  state.staffDayEntries = (Array.isArray(state.staffDayEntries) ? state.staffDayEntries : [])
+                    .filter(function (x) {
+                      return !(x && String(x.employeeId || '') === String(emp.id) && String(x.date || '') === todayISO);
+                    })
+                    .concat([nextRecDel]);
+
+                  applyLogItemDeltaToDailyEntry(emp.id, todayISO, {
+                    oldAmt: oldAmtDel,
+                    oldPm: curPm,
+                    oldTip: oldTipDel,
+                    oldTipPm: curTipPm,
+                    newAmt: 0,
+                    newPm: curPm,
+                    newTip: 0,
+                    newTipPm: curTipPm
+                  });
+                  syncSalonFinanceFromDailyEntries(state, todayISO);
+                  if (App.supabaseSync && typeof App.supabaseSync.markPendingAffectedEmployee === 'function') {
+                    App.supabaseSync.markPendingAffectedEmployee(todayISO, emp.id);
+                  }
+                  storage.saveStateRaw(state);
+                  const supaAuthDel = App.supabaseSync ? App.supabaseSync.authState : null;
+                  if (
+                    supaAuthDel &&
+                    supaAuthDel.mode === 'staff' &&
+                    supaAuthDel.staffAccess &&
+                    supaAuthDel.staffAccess.is_manager &&
+                    App.supabaseSync &&
+                    typeof App.supabaseSync.saveManagerTodayDaily === 'function' &&
+                    typeof App.supabaseSync.extractDayPayload === 'function'
+                  ) {
+                    const dayPayload = App.supabaseSync.extractDayPayload(state, todayISO);
+                    const saveRes = await App.supabaseSync.saveManagerTodayDaily(todayISO, dayPayload);
+                    if (!saveRes || !saveRes.ok) {
+                      utils.showToast((saveRes && saveRes.error) || 'Không đồng bộ được việc xóa phiếu lên máy chủ.', 'error', 6000);
+                      renderDaily();
+                      return;
+                    }
+                  }
+                  close();
+                  utils.showToast('Đã xóa phiếu khỏi Lịch sử hôm nay.', 'success');
+                  refreshAfterManagerBackupLogChange();
+                });
+              }
+            },
             buttons: [
+              {
+                label: '🗑️ Xóa phiếu',
+                className: 'btn-danger',
+                onClick: function (close, bodyEl) {
+                  const delBox = bodyEl.querySelector('#edit-log-delete-confirm');
+                  if (delBox) {
+                    delBox.classList.remove('hidden');
+                    delBox.scrollIntoView({ block: 'nearest' });
+                  }
+                }
+              },
               { label: 'Hủy', className: 'btn-outline' },
               {
                 label: '💾 Lưu chỉnh sửa',
                 className: 'btn-primary',
                 onClick: async function (close, bodyEl) {
+                  const empSelEl = bodyEl.querySelector('#edit-log-emp-id');
                   const svcEl = bodyEl.querySelector('#edit-log-service');
                   const amtEl = bodyEl.querySelector('#edit-log-amount');
                   const pmEl = bodyEl.querySelector('#edit-log-pm');
@@ -31325,6 +31903,9 @@
                   const tipPmEl = bodyEl.querySelector('#edit-log-tip-pm');
                   const custNoteEl = bodyEl.querySelector('#edit-log-customer-note');
                   const errEl = bodyEl.querySelector('#edit-log-err');
+                  const nextEmpId = allowChangeEmp && empSelEl ? String(empSelEl.value || '').trim() : String(emp.id);
+                  const targetEmp = getEmployee(nextEmpId) || emp;
+                  const isEmpChanged = String(targetEmp.id) !== String(emp.id);
                   const nextService = svcEl ? svcEl.value.trim() : '';
                   const amtRaw = amtEl ? String(amtEl.value || '').trim() : '';
                   const tipRaw = tipEl ? String(tipEl.value || '').trim() : '';
@@ -31352,6 +31933,16 @@
                     }
                     return;
                   }
+                  if (isEmpChanged) {
+                    const targetRecCheck = getStaffDayRecord(targetEmp.id, todayISO);
+                    if (targetRecCheck && targetRecCheck.isClosed === true) {
+                      if (errEl) {
+                        errEl.textContent = 'Nhân viên ' + targetEmp.name + ' đã chốt sổ ngày hôm nay, không thể chuyển phiếu sang.';
+                        errEl.classList.remove('hidden');
+                      }
+                      return;
+                    }
+                  }
                   const oldAmt = Math.max(0, Math.trunc(Number(item.amount) || 0));
                   const oldTip = Math.max(0, Math.trunc(Number(item.tip) || 0));
                   const nextHist = (Array.isArray(item.editHistory) ? item.editHistory : []).concat([
@@ -31365,47 +31956,100 @@
                       editedAt: getNowHHMM()
                     }
                   ]);
-                  const nextItems = (rec.items || []).map(function (x) {
-                    if (!x || x.id !== item.id) return x;
-                    return Object.assign({}, x, {
-                      service: nextService,
-                      amount: Math.trunc(nextAmt),
-                      paymentMethod: nextPm,
-                      customerType: nextCust,
-                      customerNote: nextCustNote,
-                      tip: Math.trunc(nextTip),
-                      tipPaymentMethod: nextTipPm,
-                      editCount: editCount + 1,
-                      maxEdits: maxEdits,
-                      editHistory: nextHist
-                    });
+                  const updatedItem = Object.assign({}, item, {
+                    service: nextService,
+                    amount: Math.trunc(nextAmt),
+                    paymentMethod: nextPm,
+                    customerType: nextCust,
+                    customerNote: nextCustNote,
+                    tip: Math.trunc(nextTip),
+                    tipPaymentMethod: nextTipPm,
+                    editCount: editCount + 1,
+                    maxEdits: maxEdits,
+                    editHistory: nextHist
                   });
-                  const nextRec = Object.assign({}, rec, { items: nextItems, updatedAt: new Date().toISOString() });
-                  state.staffDayEntries = (Array.isArray(state.staffDayEntries) ? state.staffDayEntries : [])
-                    .filter(function (x) {
-                      return !(x && String(x.employeeId || '') === String(emp.id) && String(x.date || '') === todayISO);
-                    })
-                    .concat([nextRec]);
 
-                  const existingDe = (Array.isArray(state.dailyEntries) ? state.dailyEntries : []).find(function (de) {
-                    return de && String(de.employeeId || '') === String(emp.id) && String(de.date || '') === todayISO;
-                  });
-                  if (existingDe && !existingDe.isOffDay) {
-                    const curCash = Math.max(0, Math.trunc(Number(existingDe.cash) || 0));
-                    const curCard = Math.max(0, Math.trunc(Number(existingDe.card) || 0));
-                    const curTip = Math.max(0, Math.trunc(Number(existingDe.tip) || 0));
-                    const nextCash = Math.max(0, curCash - (curPm === 'card' ? 0 : oldAmt) + (nextPm === 'card' ? 0 : nextAmt));
-                    const nextCard = Math.max(0, curCard - (curPm === 'card' ? oldAmt : 0) + (nextPm === 'card' ? nextAmt : 0));
-                    existingDe.cash = nextCash;
-                    existingDe.card = nextCard;
-                    existingDe.revenue = nextCash + nextCard;
-                    existingDe.tip = Math.max(0, curTip - oldTip + nextTip);
-                    existingDe.updatedAt = new Date().toISOString();
+                  if (isEmpChanged) {
+                    const nextOldItems = (rec.items || []).filter(function (x) {
+                      return x && x.id !== item.id;
+                    });
+                    const nextOldRec = Object.assign({}, rec, {
+                      items: nextOldItems,
+                      updatedAt: new Date().toISOString()
+                    });
+                    const existingTargetRec = getStaffDayRecord(targetEmp.id, todayISO) || {
+                      id: 'sde_' + targetEmp.id + '_' + todayISO,
+                      employeeId: targetEmp.id,
+                      date: todayISO,
+                      items: [],
+                      advanceAmount: 0,
+                      advanceTime: '',
+                      note: '',
+                      isClosed: false,
+                      closedAt: ''
+                    };
+                    const nextTargetRec = Object.assign({}, existingTargetRec, {
+                      items: (Array.isArray(existingTargetRec.items) ? existingTargetRec.items : []).concat([updatedItem]),
+                      updatedAt: new Date().toISOString()
+                    });
+
+                    state.staffDayEntries = (Array.isArray(state.staffDayEntries) ? state.staffDayEntries : [])
+                      .filter(function (x) {
+                        const eid = String((x && x.employeeId) || '');
+                        const dt = String((x && x.date) || '');
+                        return !((eid === String(emp.id) || eid === String(targetEmp.id)) && dt === todayISO);
+                      })
+                      .concat([nextOldRec, nextTargetRec]);
+
+                    applyLogItemDeltaToDailyEntry(emp.id, todayISO, {
+                      oldAmt: oldAmt,
+                      oldPm: curPm,
+                      oldTip: oldTip,
+                      oldTipPm: curTipPm,
+                      newAmt: 0,
+                      newPm: curPm,
+                      newTip: 0,
+                      newTipPm: curTipPm
+                    });
+                    applyLogItemDeltaToDailyEntry(targetEmp.id, todayISO, {
+                      oldAmt: 0,
+                      oldPm: nextPm,
+                      oldTip: 0,
+                      oldTipPm: nextTipPm,
+                      newAmt: Math.trunc(nextAmt),
+                      newPm: nextPm,
+                      newTip: Math.trunc(nextTip),
+                      newTipPm: nextTipPm
+                    });
+                  } else {
+                    const nextItems = (rec.items || []).map(function (x) {
+                      return x && x.id === item.id ? updatedItem : x;
+                    });
+                    const nextRec = Object.assign({}, rec, { items: nextItems, updatedAt: new Date().toISOString() });
+                    state.staffDayEntries = (Array.isArray(state.staffDayEntries) ? state.staffDayEntries : [])
+                      .filter(function (x) {
+                        return !(x && String(x.employeeId || '') === String(emp.id) && String(x.date || '') === todayISO);
+                      })
+                      .concat([nextRec]);
+
+                    applyLogItemDeltaToDailyEntry(emp.id, todayISO, {
+                      oldAmt: oldAmt,
+                      oldPm: curPm,
+                      oldTip: oldTip,
+                      oldTipPm: curTipPm,
+                      newAmt: Math.trunc(nextAmt),
+                      newPm: nextPm,
+                      newTip: Math.trunc(nextTip),
+                      newTipPm: nextTipPm
+                    });
                   }
 
                   syncSalonFinanceFromDailyEntries(state, todayISO);
                   if (App.supabaseSync && typeof App.supabaseSync.markPendingAffectedEmployee === 'function') {
                     App.supabaseSync.markPendingAffectedEmployee(todayISO, emp.id);
+                    if (isEmpChanged) {
+                      App.supabaseSync.markPendingAffectedEmployee(todayISO, targetEmp.id);
+                    }
                   }
                   storage.saveStateRaw(state);
                   const supaAuthSave = App.supabaseSync ? App.supabaseSync.authState : null;
@@ -31433,7 +32077,7 @@
                       : 'Đã cập nhật phiếu (đã hết ' + maxEdits + ' lần sửa).';
                   close();
                   utils.showToast(editMsg, 'success');
-                  renderDaily();
+                  refreshAfterManagerBackupLogChange();
                 }
               }
             ]
@@ -36652,6 +37296,19 @@
           } else if (uiState.activeTab === 'attendance' || (uiState.activeTab === 'salon' && uiState.salonAttendanceOpen)) {
             renderAttendance();
           }
+        }
+      });
+    }
+    if (typeof window !== 'undefined' && !window._soLuongCatalogStorageListenerBound) {
+      window._soLuongCatalogStorageListenerBound = true;
+      window.addEventListener('storage', function (ev) {
+        const k = ev && ev.key ? String(ev.key) : '';
+        if (
+          k.indexOf('so_luong_service_catalog_cache_v1_') === 0 ||
+          k.indexOf('so_luong_discount_codes_cache_v1_') === 0
+        ) {
+          if (uiState.employeePortalMode) renderEmployeePortal();
+          else if (uiState.activeTab === 'daily') renderDaily();
         }
       });
     }
