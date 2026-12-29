@@ -5697,9 +5697,13 @@
       const empCfgSundaysOffVal =
         draft && draft.allowedSundaysOff !== undefined ? draft.allowedSundaysOff : String(allowedSundaysOffVal);
       const empCfgWorkStartVal =
-        draft && draft.workStartTime !== undefined ? draft.workStartTime : normalizeTimeHHMM(selEmp.workStartTime);
+        draft && draft.workStartTime !== undefined
+          ? (normalizeTimeHHMM(draft.workStartTime) || '09:00')
+          : (normalizeTimeHHMM(selEmp.workStartTime) || '09:00');
       const empCfgWorkEndVal =
-        draft && draft.workEndTime !== undefined ? draft.workEndTime : normalizeTimeHHMM(selEmp.workEndTime);
+        draft && draft.workEndTime !== undefined
+          ? (normalizeTimeHHMM(draft.workEndTime) || '20:00')
+          : (normalizeTimeHHMM(selEmp.workEndTime) || '20:00');
       const empCfgNoteVal =
         draft && draft.note !== undefined ? String(draft.note || '').trim() : noteText;
 
@@ -5726,7 +5730,7 @@
         '      <label class="form-label" for="emp-cfg-base-salary">Lương cứng</label>' +
         '      <input id="emp-cfg-base-salary" class="input input-money" type="text" inputmode="numeric" placeholder="0" value="' + utils.escapeHTML(empCfgBaseSalVal) + '" />' +
         '    </div>' +
-        '    <div class="form-group mb-0">' +
+        '    <div class="form-group mb-0 hidden" aria-hidden="true">' +
         '      <label class="form-label" for="emp-cfg-pay-cycle">Chu kỳ tính lương</label>' +
         '      <select id="emp-cfg-pay-cycle" class="select" disabled>' +
         '        <option value="monthly" selected>Theo tháng (mặc định)</option>' +
@@ -5755,12 +5759,24 @@
         '      <input id="emp-cfg-sundays-off" class="input" type="number" min="0" max="6" step="1" value="' + utils.escapeHTML(empCfgSundaysOffVal) + '" />' +
         '    </div>' +
         '    <div class="form-group mb-0">' +
-        '      <label class="form-label" for="emp-cfg-work-start">Giờ mở cửa riêng (24h, trống = theo salon)</label>' +
-        '      <input id="emp-cfg-work-start" class="input" type="text" inputmode="numeric" maxlength="5" placeholder="09:00" value="' + utils.escapeHTML(empCfgWorkStartVal) + '" />' +
+        '      <label class="form-label" for="emp-cfg-work-start-btn">Giờ mở cửa riêng</label>' +
+        '      <div class="time-picker-wrap">' +
+        '        <input id="emp-cfg-work-start" type="hidden" value="' + utils.escapeHTML(empCfgWorkStartVal) + '" />' +
+        '        <button type="button" id="emp-cfg-work-start-btn" class="input time-picker-trigger" data-time-picker-for="emp-cfg-work-start" aria-haspopup="listbox">' +
+        '          <span class="time-picker-val">' + utils.escapeHTML(empCfgWorkStartVal) + '</span>' +
+        '          <span class="time-picker-caret" aria-hidden="true">🕒 ▾</span>' +
+        '        </button>' +
+        '      </div>' +
         '    </div>' +
         '    <div class="form-group mb-0">' +
-        '      <label class="form-label" for="emp-cfg-work-end">Giờ tan ca riêng (24h, trống = theo salon)</label>' +
-        '      <input id="emp-cfg-work-end" class="input" type="text" inputmode="numeric" maxlength="5" placeholder="19:00" value="' + utils.escapeHTML(empCfgWorkEndVal) + '" />' +
+        '      <label class="form-label" for="emp-cfg-work-end-btn">Giờ tan ca riêng</label>' +
+        '      <div class="time-picker-wrap">' +
+        '        <input id="emp-cfg-work-end" type="hidden" value="' + utils.escapeHTML(empCfgWorkEndVal) + '" />' +
+        '        <button type="button" id="emp-cfg-work-end-btn" class="input time-picker-trigger" data-time-picker-for="emp-cfg-work-end" aria-haspopup="listbox">' +
+        '          <span class="time-picker-val">' + utils.escapeHTML(empCfgWorkEndVal) + '</span>' +
+        '          <span class="time-picker-caret" aria-hidden="true">🕒 ▾</span>' +
+        '        </button>' +
+        '      </div>' +
         '    </div>' +
         '  </div>' +
         '  <div class="emp-settings-sub-grid mt-2">' +
@@ -6203,6 +6219,7 @@
           inp.addEventListener('input', onLiveEdit);
           inp.addEventListener('change', onLiveEdit);
         });
+        attachTimePicker2Col(cfgDetailEl, selEmp.id);
         const applyEmpCfgCycleFromDate = function (baseISO) {
           const startTextEl = document.getElementById('emp-cfg-period-start');
           const endTextEl = document.getElementById('emp-cfg-period-end');
@@ -21789,7 +21806,7 @@
         '  <label class="form-label">Lương cứng tối thiểu *</label>' +
         '  <input id="new-emp-salary" class="input input-money" type="text" inputmode="numeric" value="6.000" />' +
         '</div>' +
-        '<div class="form-group">' +
+        '<div class="form-group hidden" aria-hidden="true">' +
         '  <label class="form-label" for="new-emp-pay-cycle">Chu kỳ tính lương</label>' +
         '  <select id="new-emp-pay-cycle" class="select" disabled>' +
         '    <option value="monthly" selected>Theo tháng (mặc định)</option>' +
@@ -21849,6 +21866,8 @@
               payCycle: payCycle,
               payPeriodType: payCycle,
               cycleDay: parseInt(pStart.slice(8, 10), 10) || 1,
+              workStartTime: '09:00',
+              workEndTime: '20:00',
               loginCode: loginCode,
               accessCode: loginCode,
               email: loginCode.toLowerCase() + '@staff.local',
@@ -26489,6 +26508,146 @@
     }
   }
 
+  let activeTimePickerCleanup = null;
+  function closeActiveTimePickerPopover() {
+    if (typeof activeTimePickerCleanup === 'function') {
+      const fn = activeTimePickerCleanup;
+      activeTimePickerCleanup = null;
+      fn();
+    }
+  }
+
+  function attachTimePicker2Col(containerEl, empId) {
+    if (!containerEl) return;
+    const triggers = containerEl.querySelectorAll('.time-picker-trigger[data-time-picker-for]');
+    triggers.forEach(function (btn) {
+      btn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        const targetId = btn.getAttribute('data-time-picker-for');
+        const hiddenInp = targetId ? document.getElementById(targetId) : null;
+        if (!hiddenInp) return;
+
+        const alreadyForThis = btn.getAttribute('data-picker-open') === '1';
+        closeActiveTimePickerPopover();
+        if (alreadyForThis) return;
+
+        btn.setAttribute('data-picker-open', '1');
+        const curVal = normalizeTimeHHMM(hiddenInp.value) || (targetId === 'emp-cfg-work-end' ? '20:00' : '09:00');
+        let selH = curVal.slice(0, 2);
+        let selM = curVal.slice(3, 5);
+
+        const pop = document.createElement('div');
+        pop.className = 'time-picker-popover';
+        pop.setAttribute('role', 'dialog');
+
+        const buildHours = function () {
+          let html = '';
+          for (let h = 0; h < 24; h++) {
+            const hh = String(h).padStart(2, '0');
+            html += '<button type="button" class="time-picker-opt' + (hh === selH ? ' is-selected' : '') + '" data-tp-hour="' + hh + '">' + hh + '</button>';
+          }
+          return html;
+        };
+        const buildMins = function () {
+          let html = '';
+          for (let m = 0; m < 60; m++) {
+            const mm = String(m).padStart(2, '0');
+            html += '<button type="button" class="time-picker-opt' + (mm === selM ? ' is-selected' : '') + '" data-tp-min="' + mm + '">' + mm + '</button>';
+          }
+          return html;
+        };
+
+        pop.innerHTML =
+          '<div class="time-picker-pop-head">' +
+          '  <span class="time-picker-pop-preview">' + selH + ':' + selM + '</span>' +
+          '  <button type="button" class="btn btn-xs btn-primary" data-tp-done>Xong</button>' +
+          '</div>' +
+          '<div class="time-picker-cols">' +
+          '  <div class="time-picker-col-wrap">' +
+          '    <div class="time-picker-col-label">Giờ</div>' +
+          '    <div class="time-picker-col" data-tp-col="hour">' + buildHours() + '</div>' +
+          '  </div>' +
+          '  <div class="time-picker-col-wrap">' +
+          '    <div class="time-picker-col-label">Phút</div>' +
+          '    <div class="time-picker-col" data-tp-col="min">' + buildMins() + '</div>' +
+          '  </div>' +
+          '</div>';
+
+        document.body.appendChild(pop);
+
+        const rect = btn.getBoundingClientRect();
+        const popW = pop.offsetWidth || 220;
+        const popH = pop.offsetHeight || 270;
+        const left = Math.max(12, Math.min(rect.left, window.innerWidth - popW - 12));
+        const spaceBelow = window.innerHeight - rect.bottom;
+        const top = spaceBelow >= popH + 10 ? rect.bottom + 6 : Math.max(12, rect.top - popH - 6);
+        pop.style.left = left + 'px';
+        pop.style.top = top + 'px';
+
+        const scrollSelectedIntoView = function () {
+          const selHEl = pop.querySelector('.time-picker-opt[data-tp-hour="' + selH + '"]');
+          const selMEl = pop.querySelector('.time-picker-opt[data-tp-min="' + selM + '"]');
+          if (selHEl && selHEl.scrollIntoView) selHEl.scrollIntoView({ block: 'center' });
+          if (selMEl && selMEl.scrollIntoView) selMEl.scrollIntoView({ block: 'center' });
+        };
+        scrollSelectedIntoView();
+
+        const syncValue = function () {
+          const nextVal = selH + ':' + selM;
+          hiddenInp.value = nextVal;
+          const valSpan = btn.querySelector('.time-picker-val');
+          if (valSpan) valSpan.textContent = nextVal;
+          const prevEl = pop.querySelector('.time-picker-pop-preview');
+          if (prevEl) prevEl.textContent = nextVal;
+          if (empId && typeof captureEmpCfgDraft === 'function') {
+            captureEmpCfgDraft(empId);
+          }
+        };
+
+        pop.addEventListener('click', function (e) {
+          e.stopPropagation();
+          const hBtn = e.target.closest('[data-tp-hour]');
+          if (hBtn) {
+            selH = hBtn.getAttribute('data-tp-hour');
+            pop.querySelectorAll('[data-tp-hour]').forEach(function (x) {
+              x.classList.toggle('is-selected', x === hBtn);
+            });
+            syncValue();
+            return;
+          }
+          const mBtn = e.target.closest('[data-tp-min]');
+          if (mBtn) {
+            selM = mBtn.getAttribute('data-tp-min');
+            pop.querySelectorAll('[data-tp-min]').forEach(function (x) {
+              x.classList.toggle('is-selected', x === mBtn);
+            });
+            syncValue();
+            return;
+          }
+          if (e.target.closest('[data-tp-done]')) {
+            closeActiveTimePickerPopover();
+          }
+        });
+
+        const onOutsideClick = function () {
+          closeActiveTimePickerPopover();
+        };
+        const onKeyDown = function (ke) {
+          if (ke.key === 'Escape') closeActiveTimePickerPopover();
+        };
+        document.addEventListener('click', onOutsideClick);
+        document.addEventListener('keydown', onKeyDown);
+
+        activeTimePickerCleanup = function () {
+          btn.removeAttribute('data-picker-open');
+          document.removeEventListener('click', onOutsideClick);
+          document.removeEventListener('keydown', onKeyDown);
+          if (pop.parentNode) pop.parentNode.removeChild(pop);
+        };
+      });
+    });
+  }
+
   function timeToMinutes(hhmm) {
     const norm = normalizeTimeHHMM(hhmm);
     if (!norm) return null;
@@ -27098,7 +27257,7 @@
           (showDate && log.dateText ? utils.escapeHTML(log.dateText) + ' · ' : '') +
           utils.escapeHTML(log.timeText || '') +
           '    </span>' +
-          (!showDate && !isAttReadOnly && Boolean(supaAuthAttTab && supaAuthAttTab.isAdmin)
+          (!showDate && !isAttReadOnly && Boolean(supaAuth && supaAuth.isAdmin)
             ? '    <button type="button" class="btn btn-xs btn-outline" style="color:#b91c1c;border-color:#fca5a5;" data-action="owner-cancel-today-attendance" data-emp-id="' + utils.escapeHTML(log.employeeId || '') + '" data-emp-name="' + utils.escapeHTML(log.employeeName || 'Nhân viên') + '" data-date-iso="' + utils.escapeHTML(log.dateISO || todayISO) + '">Hủy chấm công</button>'
             : '') +
           '  </div>' +
@@ -27506,6 +27665,9 @@
         }, 1000);
       }
     } catch (e) {
+      if (typeof console !== 'undefined' && console.error) {
+        console.error('[renderAttendance]', e);
+      }
       rootEl.innerHTML =
         '<div class="card"><p class="text-muted mb-0">Không thể hiển thị màn hình chấm công.</p>' +
         (isKioskModeActive()

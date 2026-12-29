@@ -2044,7 +2044,7 @@
   }
 
   function enforceTrialExpired() {
-    if (authState.isAdmin || !authState.isTrial) return;
+    if (authState.mode === 'staff' || authState.isAdmin || !authState.isTrial) return;
     forceSignOutWithMessage('Thời gian dùng thử đã kết thúc. Vui lòng chờ kích hoạt hoặc liên hệ quản trị viên.');
   }
 

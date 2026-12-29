@@ -221,8 +221,60 @@ Deno.serve(async (req: Request) => {
     const rawPassword = String(body?.password ?? '').trim();
     const employeeId = String(body?.employeeId ?? '').trim();
     const employeeName = String(body?.employeeName ?? '').trim();
-    const salonId = String(body?.salonId ?? 'default').trim() || 'default';
-    const salonOwnerId = userData.user.id;
+    const rawSalonId = String(body?.salonId ?? '').trim();
+    let salonId = rawSalonId || 'default';
+    let salonOwnerId = userData.user.id;
+    let isManagerCaller = false;
+
+    const callerEmail = String(userData.user.email ?? '').trim().toLowerCase();
+    const callerUid = String(userData.user.id ?? '').trim();
+    let callerAccess: Record<string, unknown> | null = null;
+    if (callerEmail) {
+      const { data: saRows } = await adminClient
+        .from('staff_access')
+        .select('*')
+        .ilike('email', callerEmail)
+        .order('updated_at', { ascending: false })
+        .limit(10);
+      if (Array.isArray(saRows) && saRows.length > 0) {
+        callerAccess = (saRows.find((r: Record<string, unknown>) => r?.is_active !== false && !r?.deleted_at) ?? saRows[0]) as Record<string, unknown>;
+      }
+    }
+    if (!callerAccess && callerUid) {
+      const { data: saUidRows } = await adminClient
+        .from('staff_access')
+        .select('*')
+        .eq('user_id', callerUid)
+        .order('updated_at', { ascending: false })
+        .limit(10);
+      if (Array.isArray(saUidRows) && saUidRows.length > 0) {
+        callerAccess = (saUidRows.find((r: Record<string, unknown>) => r?.is_active !== false && !r?.deleted_at) ?? saUidRows[0]) as Record<string, unknown>;
+      }
+    }
+
+    if (callerAccess || callerEmail.endsWith('@staff.local')) {
+      if (!callerAccess || callerAccess.is_active === false || callerAccess.deleted_at) {
+        return reply(403, { error: 'Tài khoản nhân viên không hoạt động hoặc đã bị thu hồi.', reason: 'staff_access_inactive' });
+      }
+      const isMgr = Boolean(
+        callerAccess.is_manager === true ||
+        String(callerAccess.role ?? '').trim().toLowerCase() === 'manager'
+      );
+      if (!isMgr) {
+        return reply(403, { error: 'Chỉ Chủ salon hoặc Quản lý mới có quyền thực hiện thao tác này.', reason: 'manager_required' });
+      }
+      const resolvedOwnerId = String(callerAccess.salon_owner_id ?? callerAccess.owner_id ?? '').trim();
+      if (!resolvedOwnerId) {
+        return reply(403, { error: 'Không xác định được Chủ salon của Quản lý.', reason: 'missing_salon_owner' });
+      }
+      const mgrSalonId = String(callerAccess.salon_id ?? 'default').trim() || 'default';
+      if (rawSalonId && rawSalonId !== mgrSalonId) {
+        return reply(403, { error: 'Quản lý chỉ được thao tác trong salon của mình.', reason: 'salon_mismatch' });
+      }
+      salonId = mgrSalonId;
+      salonOwnerId = resolvedOwnerId;
+      isManagerCaller = true;
+    }
 
     if (!VALID_ACTIONS.includes(action)) {
       return reply(400, { error: 'Hành động không hợp lệ' });
@@ -260,6 +312,7 @@ Deno.serve(async (req: Request) => {
 
     const ownerRole = String(ownerProfile?.role ?? '').trim().toLowerCase();
     const isCallerAdmin =
+      !isManagerCaller &&
       (ownerProfile?.is_locked !== true) &&
       (ownerRole === 'admin' ||
         ownerRole === 'super_admin' ||
