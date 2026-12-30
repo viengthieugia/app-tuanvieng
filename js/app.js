@@ -2846,11 +2846,20 @@
     document.body.classList.toggle('is-virtual-manager', isVmSession);
     const brandSubEl = document.getElementById('header-brand-sub');
     if (brandSubEl) {
-      brandSubEl.textContent = isVmSession
-        ? '🖥️ Quản lý ảo · Kiosk'
-        : isMgrMode
-        ? '👑 Bạn đang là quản lý'
-        : 'Quản lý doanh thu · Tip 100% · Số nguyên';
+      if (isVmSession) {
+        const vmEmpId = String((supaAuth && supaAuth.staffAccess && supaAuth.staffAccess.employee_id) || uiState.employeePortalEmpId || '').trim();
+        const vmEmpObj = vmEmpId ? getEmployee(vmEmpId) : null;
+        const vmDispName = String(
+          (vmEmpObj && vmEmpObj.name) ||
+          (supaAuth && supaAuth.staffAccess && (supaAuth.staffAccess.employee_name || supaAuth.staffAccess.staff_name)) ||
+          ''
+        ).trim();
+        brandSubEl.textContent = vmDispName ? ('🖥️ ' + vmDispName + ' · Quản lý ảo') : '🖥️ Quản lý ảo · Kiosk';
+      } else {
+        brandSubEl.textContent = isMgrMode
+          ? '👑 Bạn đang là quản lý'
+          : 'Quản lý doanh thu · Tip 100% · Số nguyên';
+      }
     }
     const editAppNameBtn = document.getElementById('btn-edit-app-name');
     if (editAppNameBtn) {
@@ -5675,7 +5684,7 @@
               (isVmEmp
                 ? '<span class="emp-avatar emp-avatar-xs" aria-hidden="true" style="display:inline-flex;align-items:center;justify-content:center;background:#ede9fe;color:#5b21b6;">🖥️</span>'
                 : renderEmployeeAvatarHTML(emp, 'emp-avatar-xs')) +
-              '      <span class="emp-settings-card-name">' + utils.escapeHTML(emp.name || 'Nhân viên') + '</span>' +
+              '      <span class="emp-settings-card-name">' + utils.escapeHTML(String(emp.name || '').trim() || (isVmEmp ? 'Quản lý ảo' : 'Nhân viên')) + '</span>' +
               (isVmEmp
                 ? '<span class="emp-virtual-badge" title="Quản lý ảo · Kiosk">Quản lý ảo</span>'
                 : (renderEmployeeRoleBadgeHTML(emp) || '')) +
@@ -5735,17 +5744,18 @@
 
       const isSelVirtualManager = isVirtualManagerEmp(selEmp);
       if (isSelVirtualManager) {
+        const cleanVmName = String(selEmp.name || '').trim();
         detailHTML =
           '<div class="emp-settings-detail-panel mt-3" data-emp-settings-detail="' + utils.escapeHTML(selEmp.id) + '">' +
           '  <div class="emp-settings-detail-head">' +
-          '    <div class="fw-bold">🖥️ Quản lý ảo: ' + utils.escapeHTML(selEmp.name || 'Quầy lễ tân') + '</div>' +
+          '    <div class="fw-bold">🖥️ Quản lý ảo' + (cleanVmName ? ': ' + utils.escapeHTML(cleanVmName) : '') + '</div>' +
           '    <button type="button" class="btn btn-xs btn-outline" data-action="collapse-emp-settings-detail">▲ Thu gọn</button>' +
           '  </div>' +
           '  <div class="vm-info-banner mb-3">Quản lý ảo chỉ dùng để ghi phiếu cho nhân viên và làm máy chấm công, không làm việc tại salon.</div>' +
           '  <div class="form-group">' +
-          '    <label class="form-label" for="emp-cfg-vm-name">Tên Quản lý ảo *</label>' +
+          '    <label class="form-label" for="emp-cfg-vm-name">Tên Quản lý ảo <span class="small text-muted">(không bắt buộc)</span></label>' +
           '    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">' +
-          '      <input id="emp-cfg-vm-name" class="input" type="text" maxlength="60" style="flex:1;min-width:180px;" value="' + utils.escapeHTML(selEmp.name || '') + '" placeholder="VD: Quầy lễ tân, Kiosk salon" />' +
+          '      <input id="emp-cfg-vm-name" class="input" type="text" maxlength="60" style="flex:1;min-width:180px;" value="' + utils.escapeHTML(String(selEmp.name || '')) + '" placeholder="VD: Quầy lễ tân, Kiosk salon (để trống nếu không cần)" />' +
           '      <button type="button" class="btn btn-primary btn-sm" data-action="save-vm-name" data-emp-id="' + utils.escapeHTML(selEmp.id) + '">💾 Lưu tên</button>' +
           '    </div>' +
           '  </div>' +
@@ -22323,8 +22333,6 @@
       utils.showToast('Mỗi salon chỉ được tạo tối đa ' + MAX_VIRTUAL_MANAGERS + ' Quản lý ảo.', 'warning', 5000);
       return;
     }
-    const nextIdx = existingVms.length + 1;
-    const defaultVmName = nextIdx === 1 ? 'Quầy lễ tân' : ('Kiosk salon ' + nextIdx);
     const initial10Code = App.supabaseSync && typeof App.supabaseSync.generate10DigitCode === 'function'
       ? App.supabaseSync.generate10DigitCode()
       : String(Math.floor(1000000000 + Math.random() * 9000000000));
@@ -22334,8 +22342,8 @@
       bodyHTML:
         '<div class="vm-info-banner mb-3">Quản lý ảo chỉ dùng để ghi phiếu cho nhân viên và làm máy chấm công, không làm việc tại salon.</div>' +
         '<div class="form-group">' +
-        '  <label class="form-label" for="new-vm-name">Tên Quản lý ảo *</label>' +
-        '  <input id="new-vm-name" class="input" type="text" maxlength="60" placeholder="VD: Quầy lễ tân, Kiosk salon" value="' + utils.escapeHTML(defaultVmName) + '" />' +
+        '  <label class="form-label" for="new-vm-name">Tên Quản lý ảo <span class="small text-muted">(không bắt buộc)</span></label>' +
+        '  <input id="new-vm-name" class="input" type="text" maxlength="60" placeholder="VD: Quầy lễ tân, Kiosk salon (để trống nếu không cần)" value="" />' +
         '</div>' +
         '<div class="form-group mb-0">' +
         '  <label class="form-label" for="new-vm-login-code">🔑 Mã đăng nhập (10 chữ cái A-Z)</label>' +
@@ -22378,15 +22386,7 @@
               return;
             }
             const nameInp = bodyEl.querySelector('#new-vm-name');
-            const errEl = bodyEl.querySelector('#new-vm-err');
             const vmName = nameInp ? nameInp.value.trim() : '';
-            if (!vmName) {
-              if (errEl) {
-                errEl.textContent = 'Vui lòng nhập tên Quản lý ảo.';
-                errEl.classList.remove('hidden');
-              }
-              return;
-            }
             const codeInp = bodyEl.querySelector('#new-vm-login-code');
             const rawCode = codeInp ? codeInp.value.replace(/\s+/g, '').toUpperCase() : '';
             const loginCode = (/^[A-Z]{10}$/.test(rawCode) || /^\d{10}$/.test(rawCode)) ? rawCode : initial10Code;
@@ -22438,7 +22438,7 @@
             }
 
             close();
-            utils.showToast('🖥️ Đã tạo Quản lý ảo "' + newVm.name + '"!', 'success');
+            utils.showToast('🖥️ Đã tạo Quản lý ảo' + (newVm.name ? ' "' + newVm.name + '"' : '') + '!', 'success');
             renderEmployees();
           }
         }
@@ -24820,7 +24820,8 @@
       const sa = supaAuth && supaAuth.staffAccess ? supaAuth.staffAccess : {};
       const empId = String(sa.employee_id || sa.staff_id || uiState.employeePortalEmpId || '').trim();
       const empObj = empId ? getEmployee(empId) : null;
-      const mgrName = String((empObj && empObj.name) || sa.employee_name || sa.staff_name || '').trim();
+      const rawMgrName = String((empObj && empObj.name) || sa.employee_name || sa.staff_name || '').trim();
+      const mgrName = rawMgrName || (isVirtualManagerSession() ? 'Quản lý ảo' : '');
       return { savedByRole: 'manager', savedByName: mgrName, addedByManager: true };
     }
     return { savedByRole: '', savedByName: '', addedByManager: false };
@@ -30625,22 +30626,17 @@
           if (!vm) return;
           const nameInp = document.getElementById('emp-cfg-vm-name');
           const nextVmName = nameInp ? nameInp.value.trim() : '';
-          if (!nextVmName) {
-            utils.showToast('Vui lòng nhập tên Quản lý ảo.', 'warning');
-            if (nameInp) nameInp.focus();
-            return;
-          }
           storage.commitMutation(state, {
             action: 'CONFIG',
             entityType: 'employee',
             entityId: vm.id,
             employeeId: vm.id,
-            employeeName: nextVmName,
+            employeeName: nextVmName || 'Quản lý ảo',
             date: '',
             oldValue: Object.assign({}, vm),
             newValue: Object.assign({}, vm, { name: nextVmName, realName: nextVmName }),
             reason: 'Đổi tên quản lý ảo',
-            description: 'Đổi tên quản lý ảo thành ' + nextVmName,
+            description: nextVmName ? ('Đổi tên quản lý ảo thành ' + nextVmName) : 'Xóa tên phụ quản lý ảo',
             mutate: function (st) {
               const t = (st.employees || []).find(function (x) { return x && x.id === vm.id; });
               if (t) {
@@ -30649,10 +30645,23 @@
               }
             }
           });
-          if (App.supabaseSync && typeof App.supabaseSync.syncStaffAccessEmployeeNames === 'function') {
-            App.supabaseSync.syncStaffAccessEmployeeNames(state.employees);
-          }
-          utils.showToast('✅ Đã lưu tên Quản lý ảo "' + nextVmName + '".', 'success');
+          storage.saveStateRaw(state);
+          (async function () {
+            if (App.supabaseSync) {
+              if (typeof App.supabaseSync.saveUserSettingsNow === 'function') {
+                await App.supabaseSync.saveUserSettingsNow(state);
+              }
+              if (typeof App.supabaseSync.syncStaffAccessEmployeeNames === 'function') {
+                await App.supabaseSync.syncStaffAccessEmployeeNames(state.employees);
+              }
+            }
+          })();
+          utils.showToast(
+            nextVmName
+              ? '✅ Đã lưu tên Quản lý ảo "' + nextVmName + '".'
+              : '✅ Đã xóa tên phụ (hiển thị mặc định Quản lý ảo).',
+            'success'
+          );
           renderEmployees();
           return;
         }

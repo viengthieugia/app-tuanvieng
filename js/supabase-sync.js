@@ -3308,11 +3308,9 @@
       const matchedServerEmp = Array.isArray(base.employees)
         ? base.employees.find(function (e) { return e && String(e.id || '') === String(staffEmpId || ''); })
         : null;
-      const latestEmpName = String(
-        (matchedServerEmp && matchedServerEmp.name) ||
-          (data.access && (data.access.employee_name || data.access.staff_name)) ||
-          ''
-      ).trim();
+      const latestEmpName = matchedServerEmp
+        ? String(matchedServerEmp.name || '').trim()
+        : String((data.access && (data.access.employee_name || data.access.staff_name)) || '').trim();
       if (matchedServerEmp && !String(matchedServerEmp.name || '').trim() && latestEmpName) {
         matchedServerEmp.name = latestEmpName;
       }
@@ -3339,7 +3337,7 @@
           }
         } catch (e) { /* ignore */ }
       }
-      if (authState.staffAccess && latestEmpName) {
+      if (authState.staffAccess) {
         authState.staffAccess.employee_name = latestEmpName;
         authState.staffAccess.staff_name = latestEmpName;
       }
@@ -7299,8 +7297,9 @@
         if (!row || !row.id) continue;
         const empId = String(row.employee_id || '');
         const emp = list.find(function (e) { return e && String(e.id || '') === empId; });
+        const isVmRow = Boolean(emp && (emp.isVirtualManager === true || emp.role === 'virtual_manager' || emp.kind === 'kiosk')) || empId.indexOf('vm_') === 0;
         const nextName = emp && emp.name ? String(emp.name).trim() : '';
-        if (!nextName) continue;
+        if (!nextName && !isVmRow) continue;
         const patch = {};
         let changed = false;
         if ('employee_name' in row && String(row.employee_name || '').trim() !== nextName) {
@@ -7457,16 +7456,31 @@
         scheduleResumeBackgroundSync();
       });
 
+      let lastStaffResumeSyncAt = 0;
+      const triggerStaffResumeRefresh = function () {
+        if (authState.mode !== 'staff') return;
+        const nowTs = Date.now();
+        if (nowTs - lastStaffResumeSyncAt < 2000) return;
+        lastStaffResumeSyncAt = nowTs;
+        loadStaffStateFromServer();
+      };
+
       if (typeof document !== 'undefined') {
         document.addEventListener('visibilitychange', function () {
           if (document.visibilityState === 'visible') {
             scheduleResumeBackgroundSync();
+            triggerStaffResumeRefresh();
           } else if (document.visibilityState === 'hidden') {
             if (authState.pendingSettings || authState.pendingDates.size > 0) {
               clearTimeout(authState.syncTimer);
               flushPendingSync(authState.latestStateToSync || (getStateFn ? getStateFn() : null));
             }
           }
+        });
+      }
+      if (typeof window !== 'undefined') {
+        window.addEventListener('focus', function () {
+          triggerStaffResumeRefresh();
         });
       }
 
