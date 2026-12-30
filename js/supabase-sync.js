@@ -5532,9 +5532,16 @@
     }
   }
 
+  let attendanceRecordInFlight = false;
+  let lastAttendanceRecordMeta = { empId: '', type: '', dateISO: '', ts: 0 };
+
   async function recordAttendanceLog(entry) {
+    if (attendanceRecordInFlight) {
+      return { ok: false, error: 'Đang gửi lượt chấm công trước đó, vui lòng chờ.' };
+    }
     const client = getClient();
     if (!client) return { ok: false, error: 'Supabase SDK chưa sẵn sàng.' };
+    attendanceRecordInFlight = true;
     try {
       const e = entry || {};
       const isStaff = authState.mode === 'staff' && authState.staffAccess;
@@ -5554,6 +5561,19 @@
       );
       if (!ownerId || !empId) {
         return { ok: false, error: 'Thiếu thông tin chủ salon hoặc mã nhân viên.' };
+      }
+
+      const attType = e.type === 'out' ? 'out' : 'in';
+      const attDateISO = String(e.dateISO || '');
+      const dedupMs = Number(e.dedupWindowMs) > 0 ? Number(e.dedupWindowMs) : 60000;
+      const nowMs = Date.now();
+      if (
+        lastAttendanceRecordMeta.empId === empId &&
+        lastAttendanceRecordMeta.type === attType &&
+        lastAttendanceRecordMeta.dateISO === attDateISO &&
+        (nowMs - lastAttendanceRecordMeta.ts) < dedupMs
+      ) {
+        return { ok: false, error: 'Bạn vừa chấm công lượt này trong vòng 60 giây qua.' };
       }
 
       const baseRow = {
@@ -5619,10 +5639,18 @@
           return x && x.id !== normalized.id;
         })
       );
+      lastAttendanceRecordMeta = {
+        empId: empId,
+        type: attType,
+        dateISO: attDateISO,
+        ts: Date.now()
+      };
       return { ok: true, log: normalized };
     } catch (err) {
       console.error('recordAttendanceLog exception:', err);
       return { ok: false, error: (err && err.message) || 'Lỗi lưu chấm công.' };
+    } finally {
+      attendanceRecordInFlight = false;
     }
   }
 
