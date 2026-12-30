@@ -4778,7 +4778,8 @@
         : null;
 
       let list = [];
-      if (metaPayload && Array.isArray(metaPayload.salons) && metaPayload.salons.length > 0) {
+      const hasSavedMeta = Boolean(metaPayload && Array.isArray(metaPayload.salons));
+      if (hasSavedMeta) {
         list = metaPayload.salons
           .slice()
           .sort(function (a, b) { return (Number(a.order) || 0) - (Number(b.order) || 0); })
@@ -4797,21 +4798,18 @@
               order: idx
             };
           });
-      } else {
-        const defaultName = nameBySid[DEFAULT_SALON_ID] || 'Salon 1';
-        list = [{ id: DEFAULT_SALON_ID, name: defaultName, order: 0 }];
+        authState.adminSalons = list;
+        list.forEach(function (s) {
+          if (s && s.id && s.name && s.name !== 'Salon của tôi') {
+            setCachedSalonName(s.id, s.name);
+          }
+        });
+        return list;
       }
 
-      // Ensure list has up to `limit` slots if owner was granted more salons
-      const existingIds = new Set(list.map(function (s) { return s.id; }));
-      let nextNum = 2;
-      while (list.length < limit) {
-        while (existingIds.has('salon_' + nextNum)) nextNum++;
-        const sid = 'salon_' + nextNum;
-        existingIds.add(sid);
-        list.push({ id: sid, name: 'Salon ' + (list.length + 1), order: list.length });
-      }
-
+      // First-time initialization only (no __admin_salons__ record yet)
+      const defaultName = nameBySid[DEFAULT_SALON_ID] || 'Salon 1';
+      list = [{ id: DEFAULT_SALON_ID, name: defaultName, order: 0 }];
       await saveAdminSalons(ownerId, list);
       return authState.adminSalons;
     } catch (err) {
@@ -5511,25 +5509,146 @@
     return saveAdminSalons(adminId, current);
   }
 
+  function clearSalonLocalCaches(ownerId, salonId) {
+    const targetSid = String(salonId || '').trim();
+    if (!targetSid) return;
+    try {
+      const rawNames = localStorage.getItem(SALON_NAME_CACHE_KEY);
+      if (rawNames) {
+        const nameMap = JSON.parse(rawNames);
+        if (nameMap && typeof nameMap === 'object' && targetSid in nameMap) {
+          delete nameMap[targetSid];
+          localStorage.setItem(SALON_NAME_CACHE_KEY, JSON.stringify(nameMap));
+        }
+      }
+    } catch (e) { /* ignore */ }
+    try {
+      const rawLogos = localStorage.getItem('so_luong_salon_logos_cache_v1');
+      if (rawLogos) {
+        const logoMap = JSON.parse(rawLogos);
+        if (logoMap && typeof logoMap === 'object' && targetSid in logoMap) {
+          delete logoMap[targetSid];
+          localStorage.setItem('so_luong_salon_logos_cache_v1', JSON.stringify(logoMap));
+        }
+      }
+    } catch (e) { /* ignore */ }
+    try {
+      localStorage.removeItem('so_luong_service_catalog_cache_v1_' + targetSid);
+      localStorage.removeItem('so_luong_discount_codes_cache_v1_' + targetSid);
+      const keysToRemove = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (
+          k &&
+          (k.indexOf('so_luong_staff_portal_tab_v1_' + targetSid) === 0 ||
+            k.indexOf('so_luong_owner_work_mode_v1_' + targetSid) === 0)
+        ) {
+          keysToRemove.push(k);
+        }
+      }
+      keysToRemove.forEach(function (k) { localStorage.removeItem(k); });
+    } catch (e) { /* ignore */ }
+    try {
+      const queue = readPendingSyncQueue();
+      if (queue.length) {
+        const filtered = queue.filter(function (item) {
+          if (!item) return false;
+          const sameOwner = !ownerId || item.ownerUserId === ownerId;
+          const itemSid = String(item.salonId || '').trim();
+          return !(sameOwner && itemSid === targetSid);
+        });
+        if (filtered.length !== queue.length) {
+          writePendingSyncQueue(filtered);
+        }
+      }
+    } catch (e) { /* ignore */ }
+    if (authState.salonNetIncomes && targetSid in authState.salonNetIncomes) {
+      delete authState.salonNetIncomes[targetSid];
+    }
+    if (authState.salonLogosById && targetSid in authState.salonLogosById) {
+      delete authState.salonLogosById[targetSid];
+    }
+  }
+
   async function deleteAdminSalon(salonId) {
+    if (isReadOnlyInspect()) {
+      return { ok: false, error: 'Đang ở chế độ Chỉ xem.' };
+    }
     const client = getClient();
     const adminId = authState.isAdmin
-      ? getAdminSalonOwnerId()
+      ? getEffectiveOwnerId()
       : (authState.session && authState.session.user ? authState.session.user.id : '');
     if (!client || !adminId || (!authState.isAdmin && !authState.isMultiSalonOwner)) {
       return { ok: false, error: 'Không có quyền xóa salon.' };
     }
+    const targetSalonId = String(salonId || '').trim();
+    if (!targetSalonId || targetSalonId === ADMIN_SALONS_META_ID) {
+      return { ok: false, error: 'ID salon không hợp lệ.' };
+    }
     const current = Array.isArray(authState.adminSalons) ? authState.adminSalons.slice() : [];
-    const next = current.filter(function (s) { return s && s.id !== salonId; });
+    const exists = current.some(function (s) { return s && s.id === targetSalonId; });
+    if (!exists) {
+      return { ok: false, error: 'Không tìm thấy salon cần xóa.' };
+    }
+    const next = current
+      .filter(function (s) { return s && s.id !== targetSalonId; })
+      .map(function (s, idx) {
+        return {
+          id: String(s.id || DEFAULT_SALON_ID),
+          name: String(s.name || 'Salon của tôi').trim() || 'Salon của tôi',
+          order: idx
+        };
+      });
+
     try {
-      await client.from('daily_records').delete().eq('user_id', adminId).eq('salon_id', salonId);
-      await client.from('user_settings').delete().eq('user_id', adminId).eq('salon_id', salonId);
-      await client.from('staff_access').delete().eq('salon_owner_id', adminId).eq('salon_id', salonId);
+      const [drRes, usRes, saRes] = await Promise.all([
+        client.from('daily_records').delete().eq('user_id', adminId).eq('salon_id', targetSalonId),
+        client.from('user_settings').delete().eq('user_id', adminId).eq('salon_id', targetSalonId),
+        client.from('staff_access').delete().eq('salon_owner_id', adminId).eq('salon_id', targetSalonId)
+      ]);
+      const firstErr =
+        (drRes && drRes.error) ||
+        (usRes && usRes.error) ||
+        (saRes && saRes.error) ||
+        null;
+      if (firstErr) {
+        console.error('deleteAdminSalon Supabase delete error:', firstErr);
+        return { ok: false, error: firstErr.message || 'Không thể xóa dữ liệu salon trên Supabase.' };
+      }
+      try {
+        await client.from('attendance_logs').delete().eq('salon_owner_id', adminId).eq('salon_id', targetSalonId);
+      } catch (e) { /* ignore optional cleanup */ }
+      try {
+        await client.from('daily_audit_logs').delete().eq('owner_user_id', adminId).eq('salon_id', targetSalonId);
+      } catch (e) { /* ignore optional cleanup */ }
+      try {
+        await deleteSalonLogo(targetSalonId);
+      } catch (e) { /* ignore optional cleanup */ }
     } catch (delErr) {
       console.error('deleteAdminSalon cleanup error:', delErr);
+      return { ok: false, error: (delErr && delErr.message) || 'Lỗi khi xóa dữ liệu salon trên Supabase.' };
     }
+
     const saveRes = await saveAdminSalons(adminId, next);
-    if (authState.activeSalonId === salonId) {
+    if (!saveRes || !saveRes.ok) {
+      return saveRes || { ok: false, error: 'Không thể cập nhật danh sách salon trên Supabase.' };
+    }
+
+    clearSalonLocalCaches(adminId, targetSalonId);
+
+    if (authState.inspectingOwner && authState.inspectingOwner.ownerId === adminId) {
+      authState.inspectingOwner.salons = next.map(function (s) {
+        return { id: s.id, name: s.name };
+      });
+      saveInspectSession(authState.session && authState.session.user ? authState.session.user.id : adminId, authState.inspectingOwner);
+    }
+    if (authState.ownerSalonMetaMap && authState.ownerSalonMetaMap[adminId]) {
+      authState.ownerSalonMetaMap[adminId].salons = next.map(function (s) {
+        return { id: s.id, name: s.name };
+      });
+    }
+
+    if (authState.activeSalonId === targetSalonId || getActiveSalonId() === targetSalonId) {
       setActiveSalonId('');
       authState.activeSalonId = '';
       authState.adminView = 'dashboard';

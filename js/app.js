@@ -37561,27 +37561,105 @@
         }
         if (action === 'admin-delete-salon') {
           if (!App.supabaseSync) return;
-          const sid = actEl.getAttribute('data-salon-id');
-          const sname = actEl.getAttribute('data-salon-name') || sid;
+          const sid = String(actEl.getAttribute('data-salon-id') || '').trim();
+          const sname = String(actEl.getAttribute('data-salon-name') || sid).trim();
           const prevModal = uiState.adminActiveModal;
+          if (!sid) return;
+          // Bước 1/2: Hỏi xác nhận tên salon và cảnh báo không thể khôi phục
           askConfirm({
-            title: '🗑️ Xóa salon',
-            message: 'Bạn có chắc chắn muốn xóa bỏ salon "' + sname + '" (ID: ' + sid + ') và toàn bộ dữ liệu của salon này trên Supabase?',
-            confirmLabel: 'Xóa salon',
+            title: '🗑️ Xóa salon (Bước 1/2)',
+            message:
+              'Bạn sắp xóa salon "' +
+              sname +
+              '" (ID: ' +
+              sid +
+              '). Toàn bộ dữ liệu chấm công, bảng lương, cài đặt và tài khoản nhân viên thuộc salon này sẽ bị xóa vĩnh viễn và KHÔNG THỂ KHÔI PHỤC. Các salon khác vẫn được giữ nguyên.',
+            confirmLabel: 'Tiếp tục (Bước 2)',
             confirmClass: 'btn-danger'
           }).then(function (ans) {
             if (!ans || !ans.confirmed) {
               if (prevModal === 'salons') openAdminSalonsManageModal();
               return;
             }
-            App.supabaseSync.deleteAdminSalon(sid).then(function (res) {
-              if (res && res.ok) {
-                utils.showToast('Đã xóa salon "' + sname + '".', 'success');
-              } else {
-                utils.showToast((res && res.error) || 'Không thể xóa salon.', 'error');
+            // Bước 2/2: Yêu cầu nhập chữ xác nhận / tên salon và bấm nút xác nhận lần cuối
+            openModal({
+              title: '⚠️ Xác nhận xóa vĩnh viễn (Bước 2/2)',
+              bodyHTML:
+                '<div class="banner banner-danger mb-3">' +
+                '  <span>⚠️ Xác nhận lần cuối: Salon <strong>' +
+                utils.escapeHTML(sname) +
+                '</strong> (<code>' +
+                utils.escapeHTML(sid) +
+                '</code>) sẽ bị xóa vĩnh viễn khỏi Supabase và thiết bị này, không thể khôi phục.</span>' +
+                '</div>' +
+                '<div class="form-group mb-0">' +
+                '  <label class="form-label" for="modal-delete-salon-confirm-input">Nhập chữ <strong>XÓA</strong> hoặc tên salon (<strong>' +
+                utils.escapeHTML(sname) +
+                '</strong>) để xác nhận:</label>' +
+                '  <input id="modal-delete-salon-confirm-input" class="input" type="text" autocomplete="off" placeholder="Nhập XÓA hoặc ' +
+                utils.escapeHTML(sname) +
+                '" />' +
+                '  <div id="modal-delete-salon-confirm-err" class="small text-danger hidden mt-1">Vui lòng nhập đúng chữ XÓA hoặc tên salon để xác nhận xóa.</div>' +
+                '</div>',
+              buttons: [
+                {
+                  label: 'Hủy',
+                  className: 'btn-outline',
+                  onClick: function (close) {
+                    close();
+                    if (prevModal === 'salons') openAdminSalonsManageModal();
+                  }
+                },
+                {
+                  label: 'Xóa vĩnh viễn',
+                  id: 'btn-confirm-delete-salon-final',
+                  className: 'btn-danger',
+                  onClick: function (close, bodyEl) {
+                    const inp = bodyEl.querySelector('#modal-delete-salon-confirm-input');
+                    const errEl = bodyEl.querySelector('#modal-delete-salon-confirm-err');
+                    const typed = inp ? inp.value.trim() : '';
+                    const typedUpper = typed.toUpperCase();
+                    const expectedNameLower = sname.toLowerCase();
+                    const isValidConfirm =
+                      typedUpper === 'XÓA' ||
+                      typedUpper === 'XOA' ||
+                      (expectedNameLower && typed.toLowerCase() === expectedNameLower);
+                    if (!isValidConfirm) {
+                      if (errEl) errEl.classList.remove('hidden');
+                      if (inp) inp.focus();
+                      return;
+                    }
+                    const btnEl = document.getElementById('btn-confirm-delete-salon-final');
+                    if (btnEl) {
+                      btnEl.disabled = true;
+                      btnEl.textContent = 'Đang xóa...';
+                    }
+                    App.supabaseSync.deleteAdminSalon(sid).then(function (res) {
+                      close();
+                      if (res && res.ok) {
+                        utils.showToast('Đã xóa vĩnh viễn salon "' + sname + '".', 'success');
+                      } else {
+                        utils.showToast((res && res.error) || 'Không thể xóa salon.', 'error');
+                      }
+                      renderAdminDashboard();
+                      if (prevModal === 'salons') openAdminSalonsManageModal();
+                    });
+                  }
+                }
+              ],
+              onMount: function (bodyEl) {
+                const inp = bodyEl.querySelector('#modal-delete-salon-confirm-input');
+                if (inp) {
+                  setTimeout(function () { inp.focus(); }, 40);
+                  inp.addEventListener('keydown', function (ev) {
+                    if (ev.key === 'Enter') {
+                      ev.preventDefault();
+                      const btnEl = document.getElementById('btn-confirm-delete-salon-final');
+                      if (btnEl && !btnEl.disabled) btnEl.click();
+                    }
+                  });
+                }
               }
-              renderAdminDashboard();
-              if (prevModal === 'salons') openAdminSalonsManageModal();
             });
           });
           return;
