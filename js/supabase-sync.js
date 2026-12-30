@@ -3145,9 +3145,14 @@
     const eId = emp.id !== undefined && emp.id !== null ? String(emp.id) : '';
     if (ownEmpId && eId === String(ownEmpId)) return emp;
     const safe = {};
-    ['id', 'name', 'isHidden', 'periodStart', 'periodEnd', 'createdAt', 'updatedAt', 'mascot', 'avatar', 'avatarUrl', 'avatar_url'].forEach(function (k) {
+    ['id', 'name', 'booksyName', 'realName', 'role', 'isVirtualManager', 'kind', 'isHidden', 'periodStart', 'periodEnd', 'createdAt', 'updatedAt', 'mascot', 'avatar', 'avatarUrl', 'avatar_url'].forEach(function (k) {
       if (k in emp && emp[k] !== undefined) safe[k] = emp[k];
     });
+    const booksy = String(safe.booksyName || '').trim();
+    const real = String(safe.realName || '').trim();
+    if (booksy || real) {
+      safe.name = booksy || real;
+    }
     return safe;
   }
 
@@ -3517,6 +3522,12 @@
             ? base.closedPeriods.filter(function (cp) { return cp && String(cp.employeeId || '') === ownEmpIdMgr; })
             : [];
           hydrateManagerDailyState(base, mgrEmployees || base.employees, todayKey, mgrTodayData, mgrMonthEntries, mgrRecentStaffDays);
+          // Ensure no emp_default_* placeholders remain if real employees exist
+          if (Array.isArray(base.employees) && base.employees.some(isRealNonVmEmp)) {
+            base.employees = base.employees.filter(function (e) {
+              return e && String(e.id || '').indexOf('emp_default_') !== 0;
+            });
+          }
         } catch (mgrErr) { /* ignore fallback error */ }
       }
 

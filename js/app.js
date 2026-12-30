@@ -9156,7 +9156,8 @@
       emps
         .map(function (e) {
           const isSel = selectedMgrEmpId && String(e.id) === selectedMgrEmpId;
-          return '<option value="' + utils.escapeHTML(e.id) + '"' + (isSel ? ' selected' : '') + '>' + utils.escapeHTML(e.name) + '</option>';
+          const dispName = String(e.booksyName || e.name || e.realName || '').trim() || 'Nhân viên';
+          return '<option value="' + utils.escapeHTML(e.id) + '"' + (isSel ? ' selected' : '') + '>' + utils.escapeHTML(dispName) + '</option>';
         })
         .join('');
 
@@ -9653,6 +9654,13 @@
           fel.disabled = false;
           fel.style.pointerEvents = '';
         }
+      });
+    }
+    const mgrEmpSelEl = document.getElementById('mgr-backup-emp-id');
+    if (mgrEmpSelEl && !mgrEmpSelEl._mgrEmpBound) {
+      mgrEmpSelEl._mgrEmpBound = true;
+      mgrEmpSelEl.addEventListener('change', function () {
+        uiState.mgrBackupEmpId = String(mgrEmpSelEl.value || '').trim();
       });
     }
     const mgrSvcInp = document.getElementById('mgr-backup-service');
