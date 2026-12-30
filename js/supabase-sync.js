@@ -2541,13 +2541,17 @@
             if (row && (row.salon_id || DEFAULT_SALON_ID) !== staffSalonId) return;
             const isMgrLive = Boolean(
               authState.staffAccess &&
-              (authState.staffAccess.is_manager === true || String(authState.staffAccess.role || '').trim().toLowerCase() === 'manager')
+              (authState.staffAccess.is_manager === true ||
+                String(authState.staffAccess.role || '').trim().toLowerCase() === 'manager' ||
+                String(authState.staffAccess.role || '').trim().toLowerCase() === 'virtual_manager')
             );
             if (
               isMgrLive &&
               row &&
               row.work_date === utils.todayISO() &&
-              (authState.managerSaveInFlight || Date.now() - (authState.lastManagerSaveTs || 0) < 2500)
+              (authState.managerSaveInFlight ||
+                Date.now() - (authState.lastManagerSaveTs || 0) < 8000 ||
+                (row.data && authState.lastSyncedDatesJson[utils.todayISO()] === JSON.stringify(row.data)))
             ) {
               return;
             }
@@ -6888,6 +6892,7 @@
     }
     const activeSeq = saveSeq !== undefined ? saveSeq : (authState.managerSaveSeq || 0);
     const affectedEmpIds = consumePendingAffectedEmployees(targetDate);
+    clearTimeout(authState.syncTimer);
     authState.managerSaveInFlight = true;
     authState.lastManagerSaveTs = Date.now();
     authState.lastSavedAtByDate[targetDate] = Date.now();

@@ -2827,7 +2827,12 @@
         (supaAuth.staffAccess && (supaAuth.staffAccess.employee_name || supaAuth.staffAccess.staff_name)) ||
         '';
       const staffRealName = String((staffEmpObj && staffEmpObj.realName) || '').trim();
-      headerDisplayTitle = [headerDisplayTitle, staffEmpName, staffRealName].filter(Boolean).join(' - ');
+      const showRealName =
+        staffRealName &&
+        staffRealName.toLowerCase() !== String(staffEmpName || '').trim().toLowerCase()
+          ? staffRealName
+          : '';
+      headerDisplayTitle = [headerDisplayTitle, staffEmpName, showRealName].filter(Boolean).join(' - ');
     }
     const titleEl = document.getElementById('header-app-name');
     if (titleEl) {
@@ -9293,7 +9298,7 @@
             const remEdits = Math.max(0, maxEdits - editCount);
             const srcLabel = formatStaffLogSourceLabel(it);
             const supaAuthCard = App.supabaseSync ? App.supabaseSync.authState : null;
-            const isOwnerDirectCard = Boolean(supaAuthCard && supaAuthCard.mode === 'owner' && !isStaffManagerMode());
+            const isOwnerDirectCard = Boolean(supaAuthCard && supaAuthCard.mode === 'owner');
             const isEditDisabled = !isOwnerDirectCard && (row.isClosed || remEdits <= 0);
             return (
               '<div class="summary-line" style="padding:8px 0;border-bottom:1px dashed var(--border);gap:8px;flex-wrap:wrap;align-items:center">' +
@@ -9481,6 +9486,26 @@
       ? 'Nhập dữ liệu ngày'
       : (currentSalonName ? 'Nhập dữ liệu ' + currentSalonName : 'Nhập dữ liệu');
 
+    let preservedMgrDraft = null;
+    if (uiState._mgrBackupJustSavedReset) {
+      uiState._mgrBackupJustSavedReset = false;
+    } else if (document.getElementById('mgr-backup-staff-log-section')) {
+      const prevEmpEl = document.getElementById('mgr-backup-emp-id');
+      const prevSvcEl = document.getElementById('mgr-backup-service');
+      const prevAmtEl = document.getElementById('mgr-backup-amount');
+      const prevCustEl = document.getElementById('mgr-backup-customer-type');
+      const prevDiscEl = document.getElementById('mgr-backup-discount');
+      const prevTipEl = document.getElementById('mgr-backup-tip');
+      preservedMgrDraft = {
+        empId: prevEmpEl ? String(prevEmpEl.value || '') : '',
+        service: prevSvcEl ? String(prevSvcEl.value || '') : '',
+        amount: prevAmtEl ? String(prevAmtEl.value || '') : '',
+        customerType: prevCustEl ? String(prevCustEl.value || '') : '',
+        discountId: prevDiscEl ? String(prevDiscEl.value || '') : '',
+        tip: prevTipEl ? String(prevTipEl.value || '') : ''
+      };
+    }
+
     rootEl.innerHTML =
       (!isMgrDaily
         ? '<details class="card payroll-accordion mb-3" id="daily-payroll-accordion"' +
@@ -9663,6 +9688,20 @@
           fel.style.pointerEvents = '';
         }
       });
+      if (preservedMgrDraft) {
+        const nextEmpEl = document.getElementById('mgr-backup-emp-id');
+        const nextSvcEl = document.getElementById('mgr-backup-service');
+        const nextAmtEl = document.getElementById('mgr-backup-amount');
+        const nextCustEl = document.getElementById('mgr-backup-customer-type');
+        const nextDiscEl = document.getElementById('mgr-backup-discount');
+        const nextTipEl = document.getElementById('mgr-backup-tip');
+        if (nextEmpEl && preservedMgrDraft.empId) nextEmpEl.value = preservedMgrDraft.empId;
+        if (nextSvcEl && preservedMgrDraft.service) nextSvcEl.value = preservedMgrDraft.service;
+        if (nextAmtEl && preservedMgrDraft.amount) nextAmtEl.value = preservedMgrDraft.amount;
+        if (nextCustEl && preservedMgrDraft.customerType) nextCustEl.value = preservedMgrDraft.customerType;
+        if (nextDiscEl && preservedMgrDraft.discountId) nextDiscEl.value = preservedMgrDraft.discountId;
+        if (nextTipEl && preservedMgrDraft.tip) nextTipEl.value = preservedMgrDraft.tip;
+      }
     }
     const mgrEmpSelEl = document.getElementById('mgr-backup-emp-id');
     if (mgrEmpSelEl && !mgrEmpSelEl._mgrEmpBound) {
@@ -9700,10 +9739,12 @@
           orderedServices: allSvcs,
           selectedName: mgrSvcInp.value,
           onSelect: function (picked) {
-            mgrSvcInp.value = picked.name || '';
+            const liveSvcInp = document.getElementById('mgr-backup-service');
+            const liveAmtInp = document.getElementById('mgr-backup-amount');
+            if (liveSvcInp) liveSvcInp.value = picked.name || '';
             const sPrice = Math.max(0, Math.trunc(Number(picked.defaultPrice) || 0));
-            if (mgrSvcAmtInp && sPrice > 0) {
-              mgrSvcAmtInp.value = String(Math.min(9999, sPrice)).slice(0, 4);
+            if (liveAmtInp && sPrice > 0) {
+              liveAmtInp.value = String(Math.min(9999, sPrice)).slice(0, 4);
             }
             updateMgrBackupDiscountPreview();
           }
@@ -23965,7 +24006,7 @@
                 }) +
                 '    <div class="emp-portal-avatar-meta">' +
                 '      <div class="emp-portal-avatar-name">' +
-                '        <span>' + utils.escapeHTML(String(emp.realName || '').trim() ? (resolvedEmpName + ' - ' + String(emp.realName || '').trim()) : resolvedEmpName) + '</span>' +
+                '        <span>' + utils.escapeHTML((String(emp.realName || '').trim() && String(emp.realName || '').trim().toLowerCase() !== String(resolvedEmpName || '').trim().toLowerCase()) ? (resolvedEmpName + ' - ' + String(emp.realName || '').trim()) : resolvedEmpName) + '</span>' +
                 (renderEmployeeRoleBadgeHTML(emp) || (isStaffManagerMode() ? '<span class="emp-manager-badge" title="Quản lý" aria-label="Quản lý">👑</span>' : '')) +
                 ((supaAuthAtt && supaAuthAtt.mode === 'staff') || isOwnerSelfMode
                   ? '<button type="button" class="btn btn-xs btn-outline" data-action="edit-portal-real-name" title="Sửa tên thật" aria-label="Sửa tên thật">✏️</button>'
@@ -33752,6 +33793,7 @@
                       }
                     }
                     utils.showToast('Đã ghi sổ dự phòng cho ' + emp.name + ' (' + utils.formatPLN(finalAmt, true) + ').', 'success');
+                    uiState._mgrBackupJustSavedReset = true;
                     refreshAfterManagerBackupLogChange();
                   } finally {
                     forceClearModalAndLocks();
@@ -33783,7 +33825,7 @@
         }
         if (action === 'mgr-backup-delete-item') {
           const supaAuthOwnerDel = App.supabaseSync ? App.supabaseSync.authState : null;
-          const isOwnerDirectDel = Boolean(supaAuthOwnerDel && supaAuthOwnerDel.mode === 'owner' && !isStaffManagerMode());
+          const isOwnerDirectDel = Boolean(supaAuthOwnerDel && supaAuthOwnerDel.mode === 'owner');
           if (!isOwnerDirectDel && !canUseManagerBackupStaffLog()) return;
           const empId = String(actEl.getAttribute('data-emp-id') || '').trim();
           const itemId = String(actEl.getAttribute('data-item-id') || '').trim();
@@ -33818,8 +33860,8 @@
           recalcDailyEntryFromStaffDayRecord(emp.id, todayISO);
           syncSalonFinanceFromDailyEntries(state, todayISO);
           storage.saveStateRaw(state);
-          if (isOwnerDirectDel && App.supabaseSync && typeof App.supabaseSync.saveDayNow === 'function') {
-            await App.supabaseSync.saveDayNow(todayISO, state);
+          if (isOwnerDirectDel && App.supabaseSync && typeof App.supabaseSync.flushPendingSync === 'function') {
+            await App.supabaseSync.flushPendingSync(state);
           }
           utils.showToast('Đã xóa phiếu khỏi Lịch sử hôm nay.', 'success');
           refreshAfterManagerBackupLogChange();
@@ -33834,7 +33876,7 @@
           const todayISO = utils.todayISO();
           const rec = getStaffDayRecord(emp.id, todayISO);
           const supaAuthOwnerEdit = App.supabaseSync ? App.supabaseSync.authState : null;
-          const isOwnerDirectEdit = Boolean(supaAuthOwnerEdit && supaAuthOwnerEdit.mode === 'owner' && !isStaffManagerMode());
+          const isOwnerDirectEdit = Boolean(supaAuthOwnerEdit && supaAuthOwnerEdit.mode === 'owner');
           if (!rec || (!isOwnerDirectEdit && rec.isClosed)) {
             if (rec && rec.isClosed) {
               utils.showToast('Sổ ngày hôm nay đã chốt, không thể chỉnh sửa.', 'warning');
@@ -33949,7 +33991,7 @@
                 confirmDelBtn.addEventListener('click', async function () {
                   const latestRec = getStaffDayRecord(emp.id, todayISO);
                   const supaAuthDel = App.supabaseSync ? App.supabaseSync.authState : null;
-                  const isOwnerDirectDelModal = Boolean(supaAuthDel && supaAuthDel.mode === 'owner' && !isStaffManagerMode());
+                  const isOwnerDirectDelModal = Boolean(supaAuthDel && supaAuthDel.mode === 'owner');
                   if (!latestRec || (!isOwnerDirectDelModal && latestRec.isClosed)) {
                     utils.showToast('Sổ ngày hôm nay đã chốt, không thể xóa phiếu.', 'warning');
                     close();
@@ -33992,8 +34034,8 @@
                       renderDaily();
                       return;
                     }
-                  } else if (isOwnerDirectDelModal && App.supabaseSync && typeof App.supabaseSync.saveDayNow === 'function') {
-                    await App.supabaseSync.saveDayNow(todayISO, state);
+                  } else if (isOwnerDirectDelModal && App.supabaseSync && typeof App.supabaseSync.flushPendingSync === 'function') {
+                    await App.supabaseSync.flushPendingSync(state);
                   }
                   close();
                   utils.showToast('Đã xóa phiếu khỏi Lịch sử hôm nay.', 'success');
