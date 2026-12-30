@@ -151,6 +151,8 @@
     } catch (e) { /* ignore */ }
   }
 
+  let lastAttendanceRecordMeta = { empId: '', type: '', dateISO: '', ts: 0 };
+
   function clearLocalAccountData(opts) {
     const o = opts || {};
     clearTimeout(authState.syncTimer);
@@ -158,6 +160,9 @@
     authState.pendingSettings = false;
     authState.lastSyncedDatesJson = {};
     authState.lastSyncedSettingsJson = '';
+    authState.attendanceLogs = [];
+    authState.ownerSelfAttendanceLogs = [];
+    lastAttendanceRecordMeta = { empId: '', type: '', dateISO: '', ts: 0 };
 
     clearStoragePreservingSupabaseAuth({
       clearSalonNames: Boolean(o.clearLastUid),
@@ -5820,7 +5825,6 @@
   }
 
   let attendanceRecordInFlight = false;
-  let lastAttendanceRecordMeta = { empId: '', type: '', dateISO: '', ts: 0 };
 
   async function recordAttendanceLog(entry) {
     if (attendanceRecordInFlight) {

@@ -371,6 +371,144 @@
     }
 
     /* Modal Popup */
+    .step-progress {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 6px 4px 2px;
+    }
+
+    .step-progress-label {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text-light);
+    }
+
+    .step-dots {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .step-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--border-strong);
+      transition: width 0.2s ease, background-color 0.2s ease;
+    }
+
+    .step-dot.active {
+      width: 22px;
+      background: var(--primary);
+    }
+
+    .step-dot.done {
+      background: #5eead4;
+    }
+
+    .notice-highlight-box {
+      margin-top: 14px;
+      padding: 16px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+      border: 1.5px solid #fcd34d;
+      color: #78350f;
+      font-size: 15.5px;
+      line-height: 1.62;
+    }
+
+    .notice-highlight-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #fef3c7;
+      border: 1px solid #fde68a;
+      color: #92400e;
+      font-size: 12.5px;
+      font-weight: 800;
+      margin-bottom: 10px;
+    }
+
+    .feature-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .feature-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 12px 13px;
+      border-radius: 13px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+    }
+
+    .feature-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: var(--primary-soft);
+      color: var(--primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 19px;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .feature-body {
+      flex: 1;
+      min-width: 0;
+      font-size: 14.5px;
+      line-height: 1.48;
+      color: var(--text-muted);
+    }
+
+    .feature-body strong {
+      display: block;
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--text);
+      margin-bottom: 2px;
+    }
+
+    .nav-actions {
+      display: flex;
+      gap: 10px;
+      margin-top: 4px;
+    }
+
+    .btn-secondary-lg {
+      min-height: 52px;
+      padding: 14px 16px;
+      border: 1.5px solid var(--border-strong);
+      border-radius: 14px;
+      background: var(--surface);
+      color: var(--text-muted);
+      font-size: 15.5px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .btn-secondary-lg:active { transform: scale(0.99); }
+    .btn-secondary-lg:hover {
+      background: var(--surface-alt);
+      color: var(--text);
+    }
+
+    .nav-actions .btn-primary-lg {
+      flex: 1;
+    }
+
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -442,10 +580,93 @@
       <span class="demo-pill">DEMO UI</span>
     </header>
 
-    <!-- MÀN HÌNH 1: CHỌN THIẾT BỊ -->
-    <section id="screen-device" class="screen active" aria-label="Chọn điện thoại">
+    <div class="step-progress" aria-label="Tiến trình hướng dẫn">
+      <span class="step-progress-label" id="step-progress-label">Bước 1 / 3</span>
+      <div class="step-dots" aria-hidden="true">
+        <span class="step-dot active" data-step-dot="1"></span>
+        <span class="step-dot" data-step-dot="2"></span>
+        <span class="step-dot" data-step-dot="3"></span>
+      </div>
+    </div>
+
+    <!-- TRANG 1: LƯU Ý VỀ KỲ LƯƠNG & TIỀN CUỐI THÁNG -->
+    <section id="screen-payroll-note" class="screen active" aria-label="Lưu ý về kỳ lương và tiền cuối tháng">
       <div class="card">
-        <h1 class="hero-title">Bạn đang dùng điện thoại nào?</h1>
+        <div class="notice-highlight-badge">💡 Quan trọng trước khi bắt đầu</div>
+        <h1 class="hero-title" style="font-size:22px;">Lưu ý về kỳ lương &amp; tiền cuối tháng</h1>
+        <div class="notice-highlight-box">
+          <ul style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:10px;">
+            <li><strong>Kỳ tính lương:</strong> App tính doanh thu và lương từ mùng 1 đến cuối tháng. Để số liệu khớp 100%, tiệm nên trả lương theo đúng tháng. Nếu trả lệch kỳ (ví dụ ngày 5 tháng sau mới trả), số cuối tháng sẽ không trùng với app.</li>
+            <li><strong>Cuối tháng hiện tại:</strong> Tiền mặt thực tế bạn cầm về thường nhiều hơn trên app, vì app đã trừ sẵn tiền lương của tháng trong khi bạn chưa rút tiền trả cho nhân viên.</li>
+            <li><strong>Đầu tháng sau:</strong> Khi tới ngày trả lương cũ (ví dụ ngày 5), bạn rút tiền ra chi nên tiền thực tế tháng mới sẽ có cảm giác bị hụt hơn so với app.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="nav-actions">
+        <button type="button" class="btn-primary-lg" data-go="screen-features">Tiếp tục →</button>
+      </div>
+    </section>
+
+    <!-- TRANG 2: SỔ LƯƠNG — CHỨC NĂNG CHÍNH -->
+    <section id="screen-features" class="screen" aria-label="Sổ Lương — Chức năng chính">
+      <div class="card">
+        <h1 class="hero-title" style="font-size:22px;">Sổ Lương — Chức năng chính</h1>
+        <p class="hero-sub">Những điểm nổi bật giúp tiệm vận hành gọn gàng và minh bạch mỗi ngày.</p>
+
+        <div class="feature-list">
+          <div class="feature-item">
+            <div class="feature-icon">🧾</div>
+            <div class="feature-body">
+              <strong>Ghi sổ &amp; tính lương tự động</strong>
+              Nhân viên tự ghi phiếu dịch vụ và chốt sổ cuối ngày. App tự tổng hợp doanh thu, tính lương chính xác theo tháng và hiển thị minh bạch ngay trên máy của từng nhân viên.
+            </div>
+          </div>
+
+          <div class="feature-item">
+            <div class="feature-icon">💰</div>
+            <div class="feature-body">
+              <strong>Theo dõi doanh thu &amp; tài chính chi tiết</strong>
+              Nắm bắt rõ doanh thu, chi phí và lãi ròng qua từng tháng; tự động tách riêng tiền mặt, tiền thẻ, tiền tip và tiền ứng lương của nhân viên.
+            </div>
+          </div>
+
+          <div class="feature-item">
+            <div class="feature-icon">👥</div>
+            <div class="feature-body">
+              <strong>Quản lý nhân viên hiệu quả</strong>
+              Theo dõi sát doanh thu từng người, ngày nghỉ, giờ làm thêm cũng như ghi nhận khi có đánh giá chưa tốt từ khách.
+            </div>
+          </div>
+
+          <div class="feature-item">
+            <div class="feature-icon">📲</div>
+            <div class="feature-body">
+              <strong>Chấm công QR / NFC tiện lợi</strong>
+              Ghi nhận giờ vào – ra nhanh chóng, giúp quản lý giờ làm của nhân viên rõ ràng và chính xác.
+            </div>
+          </div>
+
+          <div class="feature-item">
+            <div class="feature-icon">🇵🇱</div>
+            <div class="feature-body">
+              <strong>Tự động cập nhật lịch nghỉ lễ Ba Lan</strong>
+              Đồng bộ sẵn các ngày nghỉ lễ (ngày đỏ) tại Ba Lan để tiện xếp ca và tính công.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="nav-actions">
+        <button type="button" class="btn-secondary-lg" data-go="screen-payroll-note">← Quay lại</button>
+        <button type="button" class="btn-primary-lg" data-go="screen-device">Tiếp tục →</button>
+      </div>
+    </section>
+
+    <!-- TRANG 3: CHỌN THIẾT BỊ -->
+    <section id="screen-device" class="screen" aria-label="Chọn điện thoại">
+      <div class="card">
+        <h1 class="hero-title">Bạn đang dùng iPhone hay Android?</h1>
         <p class="hero-sub">Chọn loại điện thoại để xem đúng hình hướng dẫn thêm icon <strong>Sổ Lương</strong> ra màn hình chính.</p>
 
         <div class="choice-grid">
@@ -473,6 +694,10 @@
             <span class="choice-arrow">›</span>
           </button>
         </div>
+      </div>
+
+      <div class="nav-actions">
+        <button type="button" class="btn-secondary-lg" data-go="screen-features">← Quay lại</button>
       </div>
     </section>
 
@@ -695,9 +920,25 @@
     (function () {
       let deferredInstallPrompt = null;
 
+      const STEP_BY_SCREEN = {
+        'screen-payroll-note': 1,
+        'screen-features': 2,
+        'screen-device': 3,
+        'screen-ios': 3,
+        'screen-android': 3
+      };
+
       function showScreen(id) {
         document.querySelectorAll('.screen').forEach(function (el) {
           el.classList.toggle('active', el.id === id);
+        });
+        const stepNum = STEP_BY_SCREEN[id] || 1;
+        const labelEl = document.getElementById('step-progress-label');
+        if (labelEl) labelEl.textContent = 'Bước ' + stepNum + ' / 3';
+        document.querySelectorAll('[data-step-dot]').forEach(function (dot) {
+          const n = Number(dot.getAttribute('data-step-dot')) || 1;
+          dot.classList.toggle('active', n === stepNum);
+          dot.classList.toggle('done', n < stepNum);
         });
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
@@ -776,7 +1017,7 @@
 
       document.getElementById('btn-demo-modal-restart').addEventListener('click', function () {
         modalBackdrop.classList.remove('open');
-        showScreen('screen-device');
+        showScreen('screen-payroll-note');
       });
 
       modalBackdrop.addEventListener('click', function (e) {
