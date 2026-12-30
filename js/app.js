@@ -24258,12 +24258,26 @@
       }
     }
 
-    const myTodayLogs = currentLogs.filter(function (x) {
-      return x && (!empId || !x.employeeId || x.employeeId === empId) && x.dateISO === todayISO;
-    });
+    const myTodayLogs = currentLogs
+      .filter(function (x) {
+        return x && (!empId || !x.employeeId || x.employeeId === empId) && x.dateISO === todayISO;
+      })
+      .slice()
+      .sort(function (a, b) {
+        const ta = a && a.createdAt ? Date.parse(a.createdAt) : 0;
+        const tb = b && b.createdAt ? Date.parse(b.createdAt) : 0;
+        if (Number.isFinite(tb) && Number.isFinite(ta) && tb !== ta) return tb - ta;
+        return String((b && b.timeText) || '').localeCompare(String((a && a.timeText) || ''));
+      });
+    const hasInToday = myTodayLogs.some(function (x) { return x && x.type === 'in'; });
+    const hasOutToday = myTodayLogs.some(function (x) { return x && x.type === 'out'; });
     const lastLog = myTodayLogs.length ? myTodayLogs[0] : null;
+    let nextType = lastLog && lastLog.type === 'in' ? 'out' : 'in';
+    if (hasInToday && !hasOutToday && typeof isTodayStaffDayClosed === 'function' && isTodayStaffDayClosed(empId, todayISO)) {
+      nextType = 'out';
+    }
     return {
-      type: lastLog && lastLog.type === 'in' ? 'out' : 'in',
+      type: nextType,
       dateISO: todayISO,
       timeText: timeText
     };
@@ -24309,6 +24323,13 @@
       const dedupWindowMs = Number(o.dedupWindowMs) > 0 ? Number(o.dedupWindowMs) : ATTENDANCE_DEDUP_WINDOW_MS;
       const supaSync = App.supabaseSync || null;
       const supaAuth = supaSync && supaSync.authState ? supaSync.authState : null;
+      if (supaSync && typeof supaSync.loadAttendanceLogs === 'function') {
+        try {
+          await supaSync.loadAttendanceLogs({});
+        } catch (loadAttErr) {
+          console.warn('submitUnifiedEmployeeAttendance loadAttendanceLogs error:', loadAttErr);
+        }
+      }
       const currentLogs = (supaAuth && Array.isArray(supaAuth.attendanceLogs) && supaAuth.attendanceLogs.length)
         ? supaAuth.attendanceLogs
         : (Array.isArray(state && state.attendanceLogs) ? state.attendanceLogs : []);
@@ -25235,13 +25256,14 @@
   function renderStaffDailyLogTabHTML(emp) {
     if (!emp || !emp.id) return '';
     const todayISO = utils.todayISO();
-    const dateISO = todayISO;
-    uiState.empPortalLogDate = todayISO;
+    const rawLogDate = String(uiState.empPortalLogDate || '').trim();
+    const dateISO = utils.parseISODate(rawLogDate) ? rawLogDate : todayISO;
+    uiState.empPortalLogDate = dateISO;
     uiState.empPortalLogDatePickerOpen = false;
-    const isToday = true;
-    const isPast = false;
-    const isFuture = false;
-    const todayDateObj = utils.parseISODate(todayISO) || new Date();
+    const isToday = dateISO === todayISO;
+    const isPast = dateISO < todayISO;
+    const isFuture = dateISO > todayISO;
+    const todayDateObj = utils.parseISODate(dateISO) || new Date();
     const todayDow = todayDateObj.getDay();
     const todayDowLabel = todayDow === 0 ? 'Chủ nhật' : 'Thứ ' + (todayDow + 1);
     const todayDd = String(todayDateObj.getDate()).padStart(2, '0');
@@ -32647,7 +32669,8 @@
           return;
         }
         if (action === 'emp-log-select-date') {
-          uiState.empPortalLogDate = utils.todayISO();
+          const targetDate = String(actEl.getAttribute('data-date') || '').trim();
+          uiState.empPortalLogDate = utils.parseISODate(targetDate) ? targetDate : utils.todayISO();
           uiState.empPortalLogDatePickerOpen = false;
           renderEmployeePortal();
           return;
@@ -33217,7 +33240,10 @@
                   });
                   const okClosed = await saveStaffDayRecordAndSync(emp, dateISO, nextRec, '');
                   if (okClosed) {
-                    utils.showToast('Đã chốt sổ thành công! Khi về nhớ chấm công.', 'success', 7000);
+                    if (dateISO < utils.todayISO()) {
+                      uiState.empPortalLogDate = utils.todayISO();
+                    }
+                    utils.showToast('Đã chốt sổ thành công!' + (dateISO === utils.todayISO() ? ' Khi về nhớ chấm công.' : ''), 'success', 7000);
                     const curSnapshot = {
                       closedAt: nextRec.closedAt,
                       itemCount: Array.isArray(nextRec.items) ? nextRec.items.length : 0,
