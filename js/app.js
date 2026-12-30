@@ -33857,8 +33857,14 @@
               return !(x && String(x.employeeId || '') === String(emp.id) && String(x.date || '') === todayISO);
             })
             .concat([nextRecDel]);
+          state.deletedStaffItemIds = state.deletedStaffItemIds && typeof state.deletedStaffItemIds === 'object' ? state.deletedStaffItemIds : {};
+          state.deletedStaffItemIds[todayISO] = state.deletedStaffItemIds[todayISO] && typeof state.deletedStaffItemIds[todayISO] === 'object' ? state.deletedStaffItemIds[todayISO] : {};
+          state.deletedStaffItemIds[todayISO][itemId] = Date.now();
           recalcDailyEntryFromStaffDayRecord(emp.id, todayISO);
           syncSalonFinanceFromDailyEntries(state, todayISO);
+          if (App.supabaseSync && typeof App.supabaseSync.markPendingAffectedEmployee === 'function') {
+            App.supabaseSync.markPendingAffectedEmployee(todayISO, emp.id);
+          }
           storage.saveStateRaw(state);
           if (isOwnerDirectDel && App.supabaseSync && typeof App.supabaseSync.flushPendingSync === 'function') {
             await App.supabaseSync.flushPendingSync(state);
@@ -34011,6 +34017,9 @@
                       return !(x && String(x.employeeId || '') === String(emp.id) && String(x.date || '') === todayISO);
                     })
                     .concat([nextRecDel]);
+                  state.deletedStaffItemIds = state.deletedStaffItemIds && typeof state.deletedStaffItemIds === 'object' ? state.deletedStaffItemIds : {};
+                  state.deletedStaffItemIds[todayISO] = state.deletedStaffItemIds[todayISO] && typeof state.deletedStaffItemIds[todayISO] === 'object' ? state.deletedStaffItemIds[todayISO] : {};
+                  state.deletedStaffItemIds[todayISO][item.id] = Date.now();
 
                   recalcDailyEntryFromStaffDayRecord(emp.id, todayISO);
                   syncSalonFinanceFromDailyEntries(state, todayISO);
@@ -39565,7 +39574,8 @@
               if (incMeta && curScope.ownerId) {
                 if (
                   (incMeta.storageOwnerId && String(incMeta.storageOwnerId) !== String(curScope.ownerId)) ||
-                  (incMeta.storageSalonId && String(incMeta.storageSalonId) !== String(curScope.salonId))
+                  (incMeta.storageSalonId && String(incMeta.storageSalonId) !== String(curScope.salonId)) ||
+                  (incMeta.storageActorKey && curScope.actorKey && String(incMeta.storageActorKey) !== String(curScope.actorKey))
                 ) {
                   return;
                 }

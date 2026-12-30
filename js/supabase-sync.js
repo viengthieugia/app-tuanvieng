@@ -554,8 +554,26 @@
       salonDayNote:
         st.salonDayNotes && typeof st.salonDayNotes[workDate] === 'string' && st.salonDayNotes[workDate].trim() !== ''
           ? st.salonDayNotes[workDate]
+          : null,
+      deletedStaffItemIds:
+        st.deletedStaffItemIds && st.deletedStaffItemIds[workDate] && typeof st.deletedStaffItemIds[workDate] === 'object'
+          ? st.deletedStaffItemIds[workDate]
           : null
     };
+  }
+
+  function filterDeletedStaffItemsFromEntries(entries, deletedMap) {
+    if (!Array.isArray(entries) || !deletedMap || typeof deletedMap !== 'object') return entries;
+    const keys = Object.keys(deletedMap);
+    if (!keys.length) return entries;
+    return entries.map(function (rec) {
+      if (!rec || !Array.isArray(rec.items)) return rec;
+      const nextItems = rec.items.filter(function (it) {
+        return it && (!it.id || !deletedMap[it.id]);
+      });
+      if (nextItems.length === rec.items.length) return rec;
+      return Object.assign({}, rec, { items: nextItems });
+    });
   }
 
   function applyDayPayloadToState(st, workDate, payload) {
@@ -566,11 +584,17 @@
       });
     };
     const p = payload && typeof payload === 'object' ? payload : {};
+    if (p.deletedStaffItemIds && typeof p.deletedStaffItemIds === 'object') {
+      st.deletedStaffItemIds = st.deletedStaffItemIds && typeof st.deletedStaffItemIds === 'object' ? st.deletedStaffItemIds : {};
+      st.deletedStaffItemIds[workDate] = Object.assign({}, st.deletedStaffItemIds[workDate] || {}, p.deletedStaffItemIds);
+    }
+    const deletedForDate = st.deletedStaffItemIds && st.deletedStaffItemIds[workDate] ? st.deletedStaffItemIds[workDate] : null;
     if (Array.isArray(p.dailyEntries)) {
       st.dailyEntries = stripDate(st.dailyEntries).concat(p.dailyEntries);
     }
     if (Array.isArray(p.staffDayEntries)) {
-      st.staffDayEntries = stripDate(st.staffDayEntries).concat(p.staffDayEntries);
+      const cleanedIncomingStaff = filterDeletedStaffItemsFromEntries(p.staffDayEntries, deletedForDate);
+      st.staffDayEntries = stripDate(st.staffDayEntries).concat(cleanedIncomingStaff);
     }
     if (Array.isArray(p.bonuses)) {
       st.bonuses = stripDate(st.bonuses).concat(p.bonuses);
@@ -877,6 +901,15 @@
         merged[dk] = incoming[dk];
       }
     });
+    const mergedDeleted = Object.assign(
+      {},
+      (existing.deletedStaffItemIds && typeof existing.deletedStaffItemIds === 'object') ? existing.deletedStaffItemIds : {},
+      (incoming.deletedStaffItemIds && typeof incoming.deletedStaffItemIds === 'object') ? incoming.deletedStaffItemIds : {}
+    );
+    if (Object.keys(mergedDeleted).length > 0) {
+      merged.deletedStaffItemIds = mergedDeleted;
+      merged.staffDayEntries = filterDeletedStaffItemsFromEntries(merged.staffDayEntries, mergedDeleted);
+    }
     return merged;
   }
 
@@ -2158,6 +2191,9 @@
       .on('broadcast', { event: 'manager_daily_updated' }, function (msg) {
         const pl = msg && msg.payload ? msg.payload : null;
         if (!pl || !pl.workDate || !pl.data) return;
+        if (authState.pushInFlight || authState.syncInFlight || (authState.pendingDates && authState.pendingDates.has(pl.workDate))) return;
+        const lastSavedBc = (authState.lastSavedAtByDate && authState.lastSavedAtByDate[pl.workDate]) || 0;
+        if (Date.now() - lastSavedBc < 2500) return;
         const incomingTs = Number(pl.ts) || 0;
         const prevTs = (authState.lastBroadcastTsByDate && authState.lastBroadcastTsByDate[pl.workDate]) || 0;
         if (incomingTs && prevTs && incomingTs < prevTs) return;
@@ -2337,6 +2373,9 @@
       .on('broadcast', { event: 'manager_daily_updated' }, function (msg) {
         const pl = msg && msg.payload ? msg.payload : null;
         if (!pl || !pl.workDate || !pl.data) return;
+        if (authState.pushInFlight || authState.syncInFlight || (authState.pendingDates && authState.pendingDates.has(pl.workDate))) return;
+        const lastSavedBc = (authState.lastSavedAtByDate && authState.lastSavedAtByDate[pl.workDate]) || 0;
+        if (Date.now() - lastSavedBc < 2500) return;
         const incomingTs = Number(pl.ts) || 0;
         const prevTs = (authState.lastBroadcastTsByDate && authState.lastBroadcastTsByDate[pl.workDate]) || 0;
         if (incomingTs && prevTs && incomingTs < prevTs) return;
@@ -2488,6 +2527,33 @@
             updatedRole === 'virtual_manager' ||
             String(updated.employee_id || updated.staff_id || '').trim().indexOf('vm_') === 0
           );
+          if (authState.staffAccess) {
+            if (updated.employee_name !== undefined) {
+              authState.staffAccess.employee_name = String(updated.employee_name || '').trim();
+            }
+            if (updated.staff_name !== undefined) {
+              authState.staffAccess.staff_name = String(updated.staff_name || '').trim();
+            }
+            const curSt = resolveState();
+            const ownId = String(authState.staffAccess.employee_id || '').trim();
+            const nextNm = String(authState.staffAccess.employee_name || authState.staffAccess.staff_name || '').trim();
+            if (curSt && Array.isArray(curSt.employees) && ownId) {
+              const targetEmp = curSt.employees.find(function (e) { return e && String(e.id || '') === ownId; });
+              if (targetEmp && (targetEmp.name !== nextNm || targetEmp.realName !== nextNm)) {
+                targetEmp.name = nextNm;
+                targetEmp.realName = nextNm;
+                authState.applyingRemote = true;
+                try {
+                  storage.saveStateRaw(curSt);
+                  if (typeof authState.onStateReplaced === 'function') {
+                    authState.onStateReplaced(curSt);
+                  }
+                } finally {
+                  authState.applyingRemote = false;
+                }
+              }
+            }
+          }
           applyRealtimeStaffManagerState(nextMgr);
         }
       );
@@ -2561,6 +2627,9 @@
         .on('broadcast', { event: 'manager_daily_updated' }, function (msg) {
         const pl = msg && msg.payload ? msg.payload : null;
         if (!pl || !pl.workDate || !pl.data) return;
+        if (authState.pushInFlight || authState.syncInFlight || (authState.pendingDates && authState.pendingDates.has(pl.workDate))) return;
+        const lastSavedBc = (authState.lastSavedAtByDate && authState.lastSavedAtByDate[pl.workDate]) || 0;
+        if (Date.now() - lastSavedBc < 2500) return;
         const incomingTs = Number(pl.ts) || 0;
         const prevTs = (authState.lastBroadcastTsByDate && authState.lastBroadcastTsByDate[pl.workDate]) || 0;
         if (incomingTs && prevTs && incomingTs < prevTs) return;
@@ -3550,6 +3619,18 @@
         }
       }
 
+      if (authState.staffAccess) {
+        const ownIdSync = String(authState.staffAccess.employee_id || '').trim();
+        const matchedOwnEmp = ownIdSync && Array.isArray(base.employees)
+          ? base.employees.find(function (e) { return e && String(e.id || '') === ownIdSync; })
+          : null;
+        if (matchedOwnEmp) {
+          const freshOwnName = String(matchedOwnEmp.name || '').trim();
+          authState.staffAccess.employee_name = freshOwnName;
+          authState.staffAccess.staff_name = freshOwnName;
+        }
+      }
+
       authState.applyingRemote = true;
       try {
         storage.saveStateRaw(base);
@@ -3638,10 +3719,10 @@
     try {
       let res = await client
         .from('staff_access')
-        .select('code_version, is_manager, role, session_token')
+        .select('code_version, is_manager, role, session_token, employee_name')
         .eq('email', normalizeEmail(authState.staffAccess.email))
         .maybeSingle();
-      if (res && res.error && /is_manager|role|session_token/i.test(res.error.message || '')) {
+      if (res && res.error && /is_manager|role|session_token|employee_name/i.test(res.error.message || '')) {
         res = await client
           .from('staff_access')
           .select('code_version')
@@ -3649,6 +3730,15 @@
           .maybeSingle();
       }
       if (res && res.data) {
+        if (res.data.employee_name !== undefined) {
+          const serverEmpName = String(res.data.employee_name || '').trim();
+          const curEmpName = String(authState.staffAccess.employee_name || '').trim();
+          if (serverEmpName !== curEmpName) {
+            authState.staffAccess.employee_name = serverEmpName;
+            authState.staffAccess.staff_name = serverEmpName;
+            await loadStaffStateFromServer();
+          }
+        }
         const serverSessTok = String(res.data.session_token || '').trim();
         const localSessTok = getStoredStaffSessionToken();
         if (serverSessTok && localSessTok && serverSessTok !== localSessTok) {

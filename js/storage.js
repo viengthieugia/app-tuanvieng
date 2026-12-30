@@ -178,12 +178,15 @@
   function getCurrentTabStorageScope() {
     let ownerId = '';
     let salonId = '';
+    let actorKey = '';
     try {
       const supaAuth = root.App && root.App.supabaseSync ? root.App.supabaseSync.authState : null;
       if (supaAuth) {
         if (supaAuth.mode === 'staff' && supaAuth.staffAccess) {
           ownerId = String(supaAuth.staffAccess.salon_owner_id || '').trim();
           salonId = String(supaAuth.staffAccess.salon_id || supaAuth.activeSalonId || 'default').trim() || 'default';
+          const staffActorId = String(supaAuth.staffAccess.employee_id || supaAuth.staffAccess.staff_id || supaAuth.staffAccess.email || 'staff').trim();
+          actorKey = 'staff_' + staffActorId;
         } else if (supaAuth.mode === 'owner') {
           ownerId = String(
             supaAuth.effectiveOwnerId ||
@@ -192,6 +195,7 @@
             ''
           ).trim();
           salonId = String(supaAuth.activeSalonId || 'default').trim() || 'default';
+          actorKey = 'owner';
         }
       }
       if (!ownerId) {
@@ -201,13 +205,13 @@
         salonId = String(localStorage.getItem('active_salon_id') || 'default').trim() || 'default';
       }
     } catch (e) { /* ignore */ }
-    return { ownerId: ownerId, salonId: salonId || 'default' };
+    return { ownerId: ownerId, salonId: salonId || 'default', actorKey: actorKey };
   }
 
   function getActiveStorageKey() {
     const scope = getCurrentTabStorageScope();
     if (scope.ownerId) {
-      return STORAGE_KEY + '__' + scope.ownerId + '__' + scope.salonId;
+      return STORAGE_KEY + '__' + scope.ownerId + '__' + scope.salonId + (scope.actorKey ? '__' + scope.actorKey : '');
     }
     return STORAGE_KEY;
   }
@@ -497,6 +501,7 @@
         state.meta = state.meta && typeof state.meta === 'object' ? state.meta : {};
         state.meta.storageOwnerId = scope.ownerId;
         state.meta.storageSalonId = scope.salonId;
+        state.meta.storageActorKey = scope.actorKey || '';
       }
       const serialized = JSON.stringify(state);
       localStorage.setItem(getActiveStorageKey(), serialized);
