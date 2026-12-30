@@ -2398,7 +2398,12 @@
     if (overlay) {
       overlay.classList.add('hidden');
       overlay.classList.remove('modal-overlay-flex-list');
+      overlay.style.pointerEvents = '';
     }
+    const advOv = document.getElementById('adv-pin-overlay');
+    if (advOv) advOv.remove();
+    document.body.style.pointerEvents = '';
+    document.body.style.overflow = '';
   }
 
   function openModal(opts) {
@@ -9443,7 +9448,11 @@
         Promise.resolve(supaSyncDaily.loadAttendanceLogs({})).then(function () {
           uiState.ownerAttLoading = false;
           if (uiState.activeTab === 'daily') {
-            renderDaily();
+            if (isUserInteractingWithFormOrModal()) {
+              scheduleDeferredRender(false);
+            } else {
+              renderDaily();
+            }
           }
         }).catch(function () {
           uiState.ownerAttLoading = false;
@@ -9678,16 +9687,28 @@
       }
     }
     const mgrCardEl = document.getElementById('mgr-backup-staff-log-section');
+    const ovCheck = document.getElementById('modal-overlay');
+    if (!ovCheck || ovCheck.classList.contains('hidden')) {
+      if (ovCheck) ovCheck.style.pointerEvents = '';
+      document.body.style.pointerEvents = '';
+      document.body.style.overflow = '';
+      uiState.modalPreventDismiss = false;
+    }
+    if (isMgrDaily) {
+      document.body.classList.remove('is-cal-inspect-overlay');
+    }
     if (mgrCardEl) {
       mgrCardEl.style.pointerEvents = '';
       mgrCardEl.removeAttribute('inert');
-      ['mgr-backup-emp-id', 'mgr-backup-service', 'mgr-backup-amount', 'mgr-backup-customer-type', 'mgr-backup-discount', 'mgr-backup-tip'].forEach(function (fid) {
-        const fel = document.getElementById(fid);
-        if (fel) {
-          fel.disabled = false;
-          fel.style.pointerEvents = '';
-        }
+      const catalogLen = typeof getSalonServiceCatalog === 'function' ? getSalonServiceCatalog().length : 0;
+      mgrCardEl.querySelectorAll('select, input, button').forEach(function (fel) {
+        if (!fel) return;
+        if (fel.id === 'mgr-backup-open-svc-order-btn' && catalogLen <= 1) return;
+        fel.disabled = false;
+        fel.style.pointerEvents = '';
       });
+      const mgrTipEl = document.getElementById('mgr-backup-tip');
+      if (mgrTipEl) attachStaffInt4Behavior(mgrTipEl);
       if (preservedMgrDraft) {
         const nextEmpEl = document.getElementById('mgr-backup-emp-id');
         const nextSvcEl = document.getElementById('mgr-backup-service');
@@ -11183,7 +11204,8 @@
         Promise.resolve(supaSyncPayroll.loadAttendanceLogs({})).then(function () {
           uiState.ownerAttLoading = false;
           if (uiState.activeTab === 'payroll' || (uiState.activeTab === 'daily' && uiState.dailyPayrollOpen)) {
-            renderPayroll();
+            if (isUserInteractingWithFormOrModal()) scheduleDeferredRender(false);
+            else renderPayroll();
           }
         }).catch(function () {
           uiState.ownerAttLoading = false;
@@ -13874,7 +13896,10 @@
           })() +
           '  </div>' +
           '</div>' +
-          '<div class="card mb-3">' +
+          '<div class="card mb-3" id="settings-attendance-card">' +
+          '  <div class="card-header" style="margin-bottom:10px">' +
+          '    <h3 class="card-title">⏱️ Cài đặt chấm công</h3>' +
+          '  </div>' +
           '  <div class="icon-pack-accordion-btn" style="cursor:default;flex-wrap:wrap;gap:8px">' +
           '    <span class="icon-pack-acc-left">' +
           '      <span class="fw-bold">🔐 Mật khẩu máy chấm công</span>' +
@@ -13885,7 +13910,6 @@
           '      <button type="button" class="btn btn-outline btn-xs" data-action="kiosk-reset-pin"' + (isLockedInspectView ? ' disabled' : '') + '>Reset mật khẩu</button>' +
           '    </div>' +
           '  </div>' +
-          '</div>' +
           (supaAuthTab &&
            supaAuthTab.mode === 'owner' &&
            !isStaffManagerMode() &&
@@ -13898,47 +13922,56 @@
                   ? (window.location.origin + '/?nfc=' + encodeURIComponent(curNfcToken))
                   : '';
                 const hasWebNfc = typeof window !== 'undefined' && 'NDEFReader' in window;
+                const nfcOpen = Boolean(uiState.settingsNfcOpen);
                 return (
-                  '<div class="card mb-3" id="owner-nfc-settings-card">' +
-                  '  <div class="card-header" style="margin-bottom:8px">' +
-                  '    <div>' +
-                  '      <h3 class="card-title">📶 Cài đặt thẻ NFC chấm công</h3>' +
-                  '      <div class="small text-muted">Chỉ Chủ salon mới thấy mục này. Dùng song song với mã QR trên iPhone &amp; Android.</div>' +
-                  '    </div>' +
+                  '  <div id="owner-nfc-settings-card" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border)">' +
+                  '    <div class="icon-pack-accordion-btn" data-action="toggle-settings-nfc" role="button" tabindex="0" aria-expanded="' + (nfcOpen ? 'true' : 'false') + '" style="cursor:pointer;flex-wrap:wrap;gap:8px;width:100%;margin-bottom:' + (nfcOpen ? '10px' : '0') + '">' +
+                  '      <span class="icon-pack-acc-left">' +
+                  '        <span class="fw-bold">📶 Cài đặt thẻ NFC chấm công</span>' +
+                  (nfcOpen
+                    ? '        <span class="small text-muted">Chỉ Chủ salon mới thấy mục này. Dùng song song với mã QR trên iPhone &amp; Android.</span>'
+                    : '') +
+                  '      </span>' +
+                  '      <div class="btn-group" style="align-items:center">' +
                   (curNfcToken
                     ? '<span class="badge badge-success">Đang bật</span>'
                     : '<span class="badge badge-neutral">Chưa cài đặt</span>') +
-                  '  </div>' +
-                  '  <div class="form-group mb-2">' +
-                  '    <label class="form-label" for="settings-nfc-label">Vị trí / Ghi chú thẻ NFC</label>' +
-                  '    <input id="settings-nfc-label" class="input" type="text" maxlength="60" value="' + utils.escapeHTML(curNfcLabel) + '" placeholder="VD: Quầy lễ tân"' + (isLockedInspectView ? ' disabled' : '') + ' />' +
-                  '  </div>' +
-                  '  <div class="form-group mb-2">' +
-                  '    <label class="form-label" for="settings-nfc-token">Mã thẻ NFC của salon hiện tại</label>' +
-                  '    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
-                  '      <input id="settings-nfc-token" class="input" type="text" maxlength="64" style="flex:1;min-width:180px;font-family:monospace;font-weight:700;" value="' + utils.escapeHTML(curNfcToken) + '" placeholder="Bấm Tạo mã NFC..."' + (isLockedInspectView ? ' disabled' : '') + ' />' +
-                  (!isLockedInspectView
-                    ? '      <button type="button" class="btn btn-outline btn-sm" data-action="generate-salon-nfc-token">' + (curNfcToken ? '🔄 Tạo lại mã mới' : '➕ Tạo mã NFC') + '</button>' +
-                      '      <button type="button" class="btn btn-primary btn-sm" data-action="save-salon-nfc-token">💾 Lưu thẻ NFC</button>'
-                    : '') +
+                  '        <span class="btn btn-outline btn-xs">' + (nfcOpen ? '▲ Thu gọn' : '▼ Mở rộng') + '</span>' +
+                  '      </div>' +
                   '    </div>' +
-                  '  </div>' +
-                  (nfcUrlPreview
-                    ? '  <div class="small text-muted mb-2" style="word-break:break-all;">Link ghi lên thẻ NFC: <strong id="settings-nfc-link-preview">' + utils.escapeHTML(nfcUrlPreview) + '</strong></div>'
+                  (nfcOpen
+                    ? '    <div class="form-group mb-2">' +
+                      '      <label class="form-label" for="settings-nfc-label">Vị trí / Ghi chú thẻ NFC</label>' +
+                      '      <input id="settings-nfc-label" class="input" type="text" maxlength="60" value="' + utils.escapeHTML(curNfcLabel) + '" placeholder="VD: Quầy lễ tân"' + (isLockedInspectView ? ' disabled' : '') + ' />' +
+                      '    </div>' +
+                      '    <div class="form-group mb-2">' +
+                      '      <label class="form-label" for="settings-nfc-token">Mã thẻ NFC của salon hiện tại</label>' +
+                      '      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
+                      '        <input id="settings-nfc-token" class="input" type="text" maxlength="64" style="flex:1;min-width:180px;font-family:monospace;font-weight:700;" value="' + utils.escapeHTML(curNfcToken) + '" placeholder="Bấm Tạo mã NFC..."' + (isLockedInspectView ? ' disabled' : '') + ' />' +
+                      (!isLockedInspectView
+                        ? '        <button type="button" class="btn btn-outline btn-sm" data-action="generate-salon-nfc-token">' + (curNfcToken ? '🔄 Tạo lại mã mới' : '➕ Tạo mã NFC') + '</button>' +
+                          '        <button type="button" class="btn btn-primary btn-sm" data-action="save-salon-nfc-token">💾 Lưu thẻ NFC</button>'
+                        : '') +
+                      '      </div>' +
+                      '    </div>' +
+                      (nfcUrlPreview
+                        ? '    <div class="small text-muted mb-2" style="word-break:break-all;">Link ghi lên thẻ NFC: <strong id="settings-nfc-link-preview">' + utils.escapeHTML(nfcUrlPreview) + '</strong></div>'
+                        : '') +
+                      '    <div class="btn-group" style="flex-wrap:wrap;">' +
+                      '      <button type="button" class="btn btn-outline btn-xs" data-action="copy-salon-nfc-link"' + (curNfcToken ? '' : ' disabled') + '>📋 Copy link NFC</button>' +
+                      (hasWebNfc && !isLockedInspectView
+                        ? '      <button type="button" class="btn btn-outline btn-xs" data-action="write-salon-nfc-tag"' + (curNfcToken ? '' : ' disabled') + '>📱 Ghi lên thẻ NFC</button>'
+                        : '') +
+                      (curNfcToken && !isLockedInspectView
+                        ? '      <button type="button" class="btn btn-danger btn-xs" data-action="delete-salon-nfc-token">🗑️ Xóa thẻ NFC</button>'
+                        : '') +
+                      '    </div>'
                     : '') +
-                  '  <div class="btn-group" style="flex-wrap:wrap;">' +
-                  '    <button type="button" class="btn btn-outline btn-xs" data-action="copy-salon-nfc-link"' + (curNfcToken ? '' : ' disabled') + '>📋 Copy link NFC</button>' +
-                  (hasWebNfc && !isLockedInspectView
-                    ? '    <button type="button" class="btn btn-outline btn-xs" data-action="write-salon-nfc-tag"' + (curNfcToken ? '' : ' disabled') + '>📱 Ghi lên thẻ NFC</button>'
-                    : '') +
-                  (curNfcToken && !isLockedInspectView
-                    ? '    <button type="button" class="btn btn-danger btn-xs" data-action="delete-salon-nfc-token">🗑️ Xóa thẻ NFC</button>'
-                    : '') +
-                  '  </div>' +
-                  '</div>'
+                  '  </div>'
                 );
               })()
-            : '')
+            : '') +
+          '</div>'
         );
       })() +
 
@@ -13992,6 +14025,13 @@
           '    <div class="review-mode1-list' + (!mode1.enabled ? ' is-disabled' : '') + '">' +
           mode1OptionsHTML +
           '    </div>' +
+          '    <div class="review-star-rules-head" style="margin-top:12px">' +
+          '      <span class="form-label" style="margin:0">Cấu hình mức thưởng / phạt theo từng mức sao (áp dụng cho Chế độ 1)</span>' +
+          '      <span class="small text-muted">VD: 1★ phạt 200, 2★ phạt 100, 5★ thưởng 100</span>' +
+          '    </div>' +
+          '    <div class="star-rule-list' + (!mode1.enabled ? ' is-disabled' : '') + '">' +
+          starRuleRowsHTML +
+          '    </div>' +
           '  </div>' +
 
           '  <div class="review-mode-box mb-3">' +
@@ -14035,13 +14075,6 @@
           '</p>' +
           '  </div>' +
 
-          '  <div class="review-star-rules-head">' +
-          '    <span class="form-label" style="margin:0">Cấu hình mức thưởng / phạt theo từng mức sao (áp dụng cho Chế độ 1)</span>' +
-          '    <span class="small text-muted">VD: 1★ phạt 200, 2★ phạt 100, 5★ thưởng 100</span>' +
-          '  </div>' +
-          '  <div class="star-rule-list' + (!mode1.enabled ? ' is-disabled' : '') + '">' +
-          starRuleRowsHTML +
-          '  </div>' +
           '  <div class="review-settings-footer">' +
           '    <p class="small text-muted" style="margin:0">Các mức sao chọn <strong>Phạt (-)</strong> hoặc <strong>Thưởng (+)</strong> sẽ được tính theo Chế độ 1 đã chọn (1 lần hay đầy đủ các lần). Chế độ 2 tính độc lập theo dải sao xấu đã cấu hình.</p>' +
           '    <div class="btn-group" style="flex-shrink:0">' +
@@ -14774,6 +14807,7 @@
   }
 
   async function handleSaveDailyRevenue(empId) {
+    if (typeof clearDeferredRender === 'function') clearDeferredRender();
     const card = document.querySelector('[data-emp-card="' + empId + '"]');
     if (!card) return;
     const cashInput = card.querySelector('[data-cash-input]');
@@ -22905,7 +22939,7 @@
         {
           appName: 'Salon của tôi',
           roundingMode: 'floor',
-          reviewBonusEnabled: true,
+          reviewBonusEnabled: false,
           reviewPenaltyCountMode: 'all',
           reviewBonusCountMode: 'all',
           reviewMode2Enabled: true,
@@ -23854,13 +23888,15 @@
               uiState.empAttError = (res && res.error) || 'Không tải được lịch sử chấm công từ cloud.';
             }
             if (uiState.employeePortalMode && uiState.empPortalTab === 'attendance') {
-              renderEmployeePortal();
+              if (isUserInteractingWithFormOrModal()) scheduleDeferredRender(false);
+              else renderEmployeePortal();
             }
           }).catch(function (err) {
             uiState.empAttLoading = false;
             uiState.empAttError = (err && err.message) || 'Lỗi tải lịch sử chấm công.';
             if (uiState.employeePortalMode && uiState.empPortalTab === 'attendance') {
-              renderEmployeePortal();
+              if (isUserInteractingWithFormOrModal()) scheduleDeferredRender(false);
+              else renderEmployeePortal();
             }
           });
         }
@@ -23949,6 +23985,24 @@
         '</div>';
 
       const empDailyLogHTML = portalTab === 'daily_log' ? renderStaffDailyLogTabHTML(emp) : '';
+
+      let preservedEmpLogDraft = null;
+      if (uiState._empLogJustSavedReset) {
+        uiState._empLogJustSavedReset = false;
+      } else if (portalTab === 'daily_log' && portalEl.querySelector('#emp-log-service')) {
+        const pSvc = portalEl.querySelector('#emp-log-service');
+        const pAmt = portalEl.querySelector('#emp-log-amount');
+        const pCust = portalEl.querySelector('#emp-log-customer-type');
+        const pDisc = portalEl.querySelector('#emp-log-discount');
+        const pTip = portalEl.querySelector('#emp-log-tip');
+        preservedEmpLogDraft = {
+          service: pSvc ? String(pSvc.value || '') : '',
+          amount: pAmt ? String(pAmt.value || '') : '',
+          customerType: pCust ? String(pCust.value || '') : '',
+          discountId: pDisc ? String(pDisc.value || '') : '',
+          tip: pTip ? String(pTip.value || '') : ''
+        };
+      }
 
       const isMgrPortalLayout = isStaffManagerMode();
       portalEl.innerHTML =
@@ -24076,6 +24130,15 @@
       const svcInp = portalEl.querySelector('#emp-log-service');
       const svcAmtInp = portalEl.querySelector('#emp-log-amount');
       const empDiscSel = portalEl.querySelector('#emp-log-discount');
+      if (preservedEmpLogDraft) {
+        const empCustSel = portalEl.querySelector('#emp-log-customer-type');
+        const empTipInp = portalEl.querySelector('#emp-log-tip');
+        if (svcInp && preservedEmpLogDraft.service) svcInp.value = preservedEmpLogDraft.service;
+        if (svcAmtInp && preservedEmpLogDraft.amount) svcAmtInp.value = preservedEmpLogDraft.amount;
+        if (empCustSel && preservedEmpLogDraft.customerType) empCustSel.value = preservedEmpLogDraft.customerType;
+        if (empDiscSel && preservedEmpLogDraft.discountId) empDiscSel.value = preservedEmpLogDraft.discountId;
+        if (empTipInp && preservedEmpLogDraft.tip) empTipInp.value = preservedEmpLogDraft.tip;
+      }
       if (svcAmtInp && !svcAmtInp._empDiscountPreviewBound) {
         svcAmtInp._empDiscountPreviewBound = true;
         svcAmtInp.addEventListener('input', updateEmpLogDiscountPreview);
@@ -24299,7 +24362,7 @@
 
   function resolveAttendanceActionForNow(empId, nowDate) {
     const now = nowDate instanceof Date ? nowDate : new Date();
-    const todayISO = utils.todayISO();
+    const todayISO = typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO();
     const hh = now.getHours();
     const mm = now.getMinutes();
     const timeText = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
@@ -24691,8 +24754,20 @@
         ? state.attendanceLogs
         : [];
     return currentLogs.some(function (x) {
-      return x && (!x.employeeId || x.employeeId === empId) && x.dateISO === dateISO && x.type === 'in';
+      return x && String(x.employeeId || '') === String(empId) && x.dateISO === dateISO && x.type === 'in';
     });
+  }
+
+  async function ensureEmployeeCheckedInOnDate(empId, dateISO) {
+    if (!empId || !dateISO) return false;
+    if (hasEmployeeCheckedInOnDate(empId, dateISO)) return true;
+    const supaSync = App.supabaseSync || null;
+    if (supaSync && typeof supaSync.loadAttendanceLogs === 'function') {
+      try {
+        await supaSync.loadAttendanceLogs({});
+      } catch (e) { /* ignore */ }
+    }
+    return hasEmployeeCheckedInOnDate(empId, dateISO);
   }
 
   function getStaffDayRecord(empId, dateISO) {
@@ -24890,10 +24965,11 @@
       const empId = String(sa.employee_id || sa.staff_id || uiState.employeePortalEmpId || '').trim();
       const empObj = empId ? getEmployee(empId) : null;
       const rawMgrName = String((empObj && empObj.name) || sa.employee_name || sa.staff_name || '').trim();
-      const mgrName = rawMgrName || (isVirtualManagerSession() ? 'Quản lý ảo' : '');
-      return { savedByRole: 'manager', savedByName: mgrName, addedByManager: true };
+      const isVmActor = Boolean(isVirtualManagerSession());
+      const mgrName = rawMgrName || (isVmActor ? 'Quản lý ảo' : '');
+      return { savedByRole: 'manager', savedByName: mgrName, addedByManager: true, isVirtualManager: isVmActor };
     }
-    return { savedByRole: '', savedByName: '', addedByManager: false };
+    return { savedByRole: '', savedByName: '', addedByManager: false, isVirtualManager: false };
   }
 
   function canChangeEmployeeOnLogItem(it) {
@@ -24914,10 +24990,13 @@
   function refreshAfterManagerBackupLogChange() {
     renderDaily();
     if (typeof renderEmployees === 'function') renderEmployees();
-    if (!isStaffManagerMode()) {
+    const supaAuthRef = App.supabaseSync ? App.supabaseSync.authState : null;
+    const isOwnerActor = Boolean(supaAuthRef && supaAuthRef.mode === 'owner');
+    if (isOwnerActor || !isStaffManagerMode()) {
       if (typeof renderPayroll === 'function') renderPayroll();
       if (typeof renderPayslips === 'function') renderPayslips();
-    } else if (uiState.employeePortalMode && typeof renderEmployeePortal === 'function') {
+    }
+    if (uiState.employeePortalMode && typeof renderEmployeePortal === 'function') {
       renderEmployeePortal();
     }
   }
@@ -24949,13 +25028,24 @@
     staffRecs.forEach(function (rec) {
       if (!rec || !rec.employeeId || !rec.date) return;
       if (targetDateISO && rec.date !== targetDateISO) return;
-      if (!Array.isArray(rec.items) || rec.items.length === 0) return;
-      const totals = computeStaffDayTotals(rec);
+      const itemsArr = Array.isArray(rec.items) ? rec.items : [];
       const empId = String(rec.employeeId);
       const dateISO = String(rec.date);
       const existingDe = (st.dailyEntries || []).find(function (de) {
         return de && String(de.employeeId || '') === empId && String(de.date || '') === dateISO;
       });
+      if (itemsArr.length === 0) {
+        const hasDeletedForDate = Boolean(
+          st.deletedStaffItemIds &&
+          st.deletedStaffItemIds[dateISO] &&
+          Object.keys(st.deletedStaffItemIds[dateISO]).length > 0
+        );
+        const isRecNewer = Boolean(
+          rec.updatedAt && (!existingDe || !existingDe.updatedAt || String(rec.updatedAt) >= String(existingDe.updatedAt))
+        );
+        if (!existingDe || existingDe.isOffDay || (!hasDeletedForDate && !isRecNewer)) return;
+      }
+      const totals = computeStaffDayTotals(rec);
       const exCash = existingDe && !existingDe.isOffDay ? Math.max(0, Math.trunc(Number(existingDe.cash) || 0)) : -1;
       const exCard = existingDe && !existingDe.isOffDay ? Math.max(0, Math.trunc(Number(existingDe.card) || 0)) : -1;
       const exRev = existingDe && !existingDe.isOffDay ? Math.max(0, Math.trunc(Number(existingDe.revenue) || 0)) : -1;
@@ -28525,13 +28615,15 @@
               uiState.ownerAttError = (res && res.error) || 'Không tải được lượt chấm công từ Supabase.';
             }
             if ((uiState.activeTab === 'attendance' || (uiState.activeTab === 'salon' && uiState.salonAttendanceOpen)) && !uiState.employeePortalMode && !isAdminDashboardActive()) {
-              renderAttendance();
+              if (isUserInteractingWithFormOrModal()) scheduleDeferredRender(false);
+              else renderAttendance();
             }
           }).catch(function (err) {
             uiState.ownerAttLoading = false;
             uiState.ownerAttError = (err && err.message) || 'Lỗi tải lượt chấm công.';
             if ((uiState.activeTab === 'attendance' || (uiState.activeTab === 'salon' && uiState.salonAttendanceOpen)) && !uiState.employeePortalMode && !isAdminDashboardActive()) {
-              renderAttendance();
+              if (isUserInteractingWithFormOrModal()) scheduleDeferredRender(false);
+              else renderAttendance();
             }
           });
         }
@@ -29186,11 +29278,79 @@
     } catch (e) { /* ignore */ }
   }
 
-  function renderAll() {
-    if (typeof reconcileDailyEntriesFromStaffDay === 'function' && state) {
-      if (reconcileDailyEntriesFromStaffDay(state) && typeof storage !== 'undefined' && typeof storage.saveStateRaw === 'function') {
-        storage.saveStateRaw(state);
+  let _deferredRenderTimer = null;
+
+  function isUserInteractingWithFormOrModal() {
+    try {
+      const ov = document.getElementById('modal-overlay');
+      if (ov && !ov.classList.contains('hidden')) return true;
+      if (document.getElementById('adv-pin-overlay')) return true;
+      const active = document.activeElement;
+      if (active && active.isConnected) {
+        const tag = String(active.tagName || '').toUpperCase();
+        if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+        if (tag === 'INPUT') {
+          const inpType = String(active.type || 'text').toLowerCase();
+          if (
+            inpType !== 'button' &&
+            inpType !== 'submit' &&
+            inpType !== 'reset' &&
+            inpType !== 'checkbox' &&
+            inpType !== 'radio'
+          ) {
+            return true;
+          }
+        }
+        if (active.isContentEditable) return true;
       }
+    } catch (e) { /* ignore */ }
+    return false;
+  }
+
+  function clearDeferredRender() {
+    if (_deferredRenderTimer) {
+      clearTimeout(_deferredRenderTimer);
+      _deferredRenderTimer = null;
+    }
+    uiState._deferredRenderPending = false;
+    uiState._deferredRenderAll = false;
+  }
+
+  function hasUnsavedFormDraft() {
+    try {
+      const draftIds = ['emp-log-service', 'emp-log-amount', 'mgr-backup-service', 'mgr-backup-amount'];
+      for (let i = 0; i < draftIds.length; i++) {
+        const el = document.getElementById(draftIds[i]);
+        if (el && String(el.value || '').trim() !== '') return true;
+      }
+    } catch (e) { /* ignore */ }
+    return false;
+  }
+
+  function scheduleDeferredRender(fullAll) {
+    uiState._deferredRenderPending = true;
+    if (fullAll) uiState._deferredRenderAll = true;
+  }
+
+  function flushDeferredRenderIfReady() {
+    if (!uiState._deferredRenderPending) return;
+    if (_deferredRenderTimer) clearTimeout(_deferredRenderTimer);
+    _deferredRenderTimer = setTimeout(function () {
+      _deferredRenderTimer = null;
+      if (!uiState._deferredRenderPending) return;
+      if (isUserInteractingWithFormOrModal() || hasUnsavedFormDraft()) return;
+      const doAll = Boolean(uiState._deferredRenderAll);
+      uiState._deferredRenderPending = false;
+      uiState._deferredRenderAll = false;
+      if (doAll) renderAll();
+      else renderActiveTab();
+    }, 120);
+  }
+
+  function renderAll() {
+    clearDeferredRender();
+    if (typeof reconcileDailyEntriesFromStaffDay === 'function' && state) {
+      reconcileDailyEntriesFromStaffDay(state);
     }
     const supaAuthAll = App.supabaseSync ? App.supabaseSync.authState : null;
     if (supaAuthAll && supaAuthAll.mode === 'owner' && !isAdminDashboardActive()) {
@@ -29243,14 +29403,27 @@
       document.addEventListener('touchend', function (e) {
         const nowTs = Date.now();
         if (nowTs - lastTouchEndAt <= 300) {
-          const tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '';
-          if (tag !== 'input' && tag !== 'textarea' && tag !== 'select') {
+          const t = e.target;
+          const tag = t && t.tagName ? t.tagName.toLowerCase() : '';
+          const isInteractive = Boolean(
+            tag === 'input' ||
+            tag === 'textarea' ||
+            tag === 'select' ||
+            (t && t.closest && t.closest('button, a, label, [data-action], [role="button"], .btn, summary, input, textarea, select, .quick-tab-btn, .emp-cal-cell, .svc-picker-card'))
+          );
+          if (!isInteractive) {
             e.preventDefault();
           }
         }
         lastTouchEndAt = nowTs;
       }, { passive: false });
     }
+    document.addEventListener('focusout', function (e) {
+      if (!uiState._deferredRenderPending) return;
+      const rel = e && e.relatedTarget;
+      if (rel && rel.closest && rel.closest('button, [data-action]')) return;
+      flushDeferredRenderIfReady();
+    });
 
     document.getElementById('modal-close-x').addEventListener('click', closeModal);
     document.getElementById('modal-overlay').addEventListener('click', function (e) {
@@ -30637,7 +30810,7 @@
         if (action === 'collapse-emp-info-profile') {
           uiState.employeesSelectedInfoId = '';
           uiState.empInfoExpandedPastKey = '';
-          closeActiveModal();
+          closeModal(true);
           renderEmployees();
           return;
         }
@@ -32861,7 +33034,7 @@
           if (
             isStaffAccountMode &&
             dateISO === todayISO &&
-            !hasEmployeeCheckedInOnDate(emp.id, dateISO)
+            !(await ensureEmployeeCheckedInOnDate(emp.id, dateISO))
           ) {
             openModal({
               title: '⏱️ Yêu cầu chấm công vào',
@@ -32920,6 +33093,8 @@
           });
           const okSaved = await saveStaffDayRecordAndSync(emp, dateISO, nextRec, 'Đã xác nhận phiếu & đồng bộ!');
           if (okSaved) {
+            clearDeferredRender();
+            uiState._empLogJustSavedReset = true;
             uiState.empPortalLogPayMethod = '';
             uiState.empPortalLogTipPayMethod = '';
             uiState.empPortalLogDiscountId = '';
@@ -33257,10 +33432,11 @@
           if (rec.isClosed) return;
           const supaAuthCloseCheck = App.supabaseSync ? App.supabaseSync.authState : null;
           const isStaffCloseMode = Boolean(supaAuthCloseCheck && supaAuthCloseCheck.mode === 'staff');
+          const salonTodayForClose = typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO();
           if (
             isStaffCloseMode &&
-            dateISO === utils.todayISO() &&
-            !hasEmployeeCheckedInOnDate(emp.id, dateISO)
+            dateISO === salonTodayForClose &&
+            !(await ensureEmployeeCheckedInOnDate(emp.id, dateISO))
           ) {
             openModal({
               title: '⏱️ Yêu cầu chấm công vào',
@@ -33696,8 +33872,12 @@
                     const ov = document.getElementById('modal-overlay');
                     if (ov) {
                       ov.classList.add('hidden');
+                      ov.classList.remove('modal-overlay-flex-list');
                       ov.style.pointerEvents = '';
                     }
+                    const advOv = document.getElementById('adv-pin-overlay');
+                    if (advOv) advOv.remove();
+                    document.body.classList.remove('is-cal-inspect-overlay');
                     document.body.style.pointerEvents = '';
                     document.body.style.overflow = '';
                   };
@@ -33792,6 +33972,7 @@
                         return;
                       }
                     }
+                    clearDeferredRender();
                     utils.showToast('Đã ghi sổ dự phòng cho ' + emp.name + ' (' + utils.formatPLN(finalAmt, true) + ').', 'success');
                     uiState._mgrBackupJustSavedReset = true;
                     refreshAfterManagerBackupLogChange();
@@ -33847,30 +34028,42 @@
             confirmClass: 'btn-danger'
           });
           if (!conf || !conf.confirmed) return;
-          const nextItemsDel = rec.items.filter(function (x) { return x && x.id !== itemId; });
-          const nextRecDel = Object.assign({}, rec, {
-            items: nextItemsDel,
-            updatedAt: new Date().toISOString()
-          });
-          state.staffDayEntries = (Array.isArray(state.staffDayEntries) ? state.staffDayEntries : [])
-            .filter(function (x) {
-              return !(x && String(x.employeeId || '') === String(emp.id) && String(x.date || '') === todayISO);
-            })
-            .concat([nextRecDel]);
-          state.deletedStaffItemIds = state.deletedStaffItemIds && typeof state.deletedStaffItemIds === 'object' ? state.deletedStaffItemIds : {};
-          state.deletedStaffItemIds[todayISO] = state.deletedStaffItemIds[todayISO] && typeof state.deletedStaffItemIds[todayISO] === 'object' ? state.deletedStaffItemIds[todayISO] : {};
-          state.deletedStaffItemIds[todayISO][itemId] = Date.now();
-          recalcDailyEntryFromStaffDayRecord(emp.id, todayISO);
-          syncSalonFinanceFromDailyEntries(state, todayISO);
-          if (App.supabaseSync && typeof App.supabaseSync.markPendingAffectedEmployee === 'function') {
-            App.supabaseSync.markPendingAffectedEmployee(todayISO, emp.id);
+          try {
+            const nextItemsDel = rec.items.filter(function (x) { return x && x.id !== itemId; });
+            const nextRecDel = Object.assign({}, rec, {
+              items: nextItemsDel,
+              updatedAt: new Date().toISOString()
+            });
+            state.staffDayEntries = (Array.isArray(state.staffDayEntries) ? state.staffDayEntries : [])
+              .filter(function (x) {
+                return !(x && String(x.employeeId || '') === String(emp.id) && String(x.date || '') === todayISO);
+              })
+              .concat([nextRecDel]);
+            state.deletedStaffItemIds = state.deletedStaffItemIds && typeof state.deletedStaffItemIds === 'object' ? state.deletedStaffItemIds : {};
+            state.deletedStaffItemIds[todayISO] = state.deletedStaffItemIds[todayISO] && typeof state.deletedStaffItemIds[todayISO] === 'object' ? state.deletedStaffItemIds[todayISO] : {};
+            state.deletedStaffItemIds[todayISO][itemId] = Date.now();
+            recalcDailyEntryFromStaffDayRecord(emp.id, todayISO);
+            syncSalonFinanceFromDailyEntries(state, todayISO);
+            if (App.supabaseSync && typeof App.supabaseSync.markPendingAffectedEmployee === 'function') {
+              App.supabaseSync.markPendingAffectedEmployee(todayISO, emp.id);
+            }
+            storage.saveStateRaw(state);
+            refreshAfterManagerBackupLogChange();
+            if (isOwnerDirectDel && App.supabaseSync && typeof App.supabaseSync.flushPendingSync === 'function') {
+              await App.supabaseSync.flushPendingSync(state);
+            }
+            utils.showToast('Đã xóa phiếu khỏi Lịch sử hôm nay.', 'success');
+            refreshAfterManagerBackupLogChange();
+          } finally {
+            uiState.mgrBackupSavingInFlight = false;
+            uiState.modalPreventDismiss = false;
+            const ovDel = document.getElementById('modal-overlay');
+            if (ovDel && ovDel.classList.contains('hidden')) {
+              ovDel.style.pointerEvents = '';
+            }
+            document.body.style.pointerEvents = '';
+            document.body.style.overflow = '';
           }
-          storage.saveStateRaw(state);
-          if (isOwnerDirectDel && App.supabaseSync && typeof App.supabaseSync.flushPendingSync === 'function') {
-            await App.supabaseSync.flushPendingSync(state);
-          }
-          utils.showToast('Đã xóa phiếu khỏi Lịch sử hôm nay.', 'success');
-          refreshAfterManagerBackupLogChange();
           return;
         }
         if (action === 'mgr-backup-edit-item') {
@@ -33995,60 +34188,67 @@
               }
               if (confirmDelBtn) {
                 confirmDelBtn.addEventListener('click', async function () {
-                  const latestRec = getStaffDayRecord(emp.id, todayISO);
-                  const supaAuthDel = App.supabaseSync ? App.supabaseSync.authState : null;
-                  const isOwnerDirectDelModal = Boolean(supaAuthDel && supaAuthDel.mode === 'owner');
-                  if (!latestRec || (!isOwnerDirectDelModal && latestRec.isClosed)) {
-                    utils.showToast('Sổ ngày hôm nay đã chốt, không thể xóa phiếu.', 'warning');
-                    close();
-                    return;
-                  }
-                  const oldAmtDel = Math.max(0, Math.trunc(Number(item.amount) || 0));
-                  const oldTipDel = Math.max(0, Math.trunc(Number(item.tip) || 0));
-                  const nextItemsDel = (latestRec.items || []).filter(function (x) {
-                    return x && x.id !== item.id;
-                  });
-                  const nextRecDel = Object.assign({}, latestRec, {
-                    items: nextItemsDel,
-                    updatedAt: new Date().toISOString()
-                  });
-                  state.staffDayEntries = (Array.isArray(state.staffDayEntries) ? state.staffDayEntries : [])
-                    .filter(function (x) {
-                      return !(x && String(x.employeeId || '') === String(emp.id) && String(x.date || '') === todayISO);
-                    })
-                    .concat([nextRecDel]);
-                  state.deletedStaffItemIds = state.deletedStaffItemIds && typeof state.deletedStaffItemIds === 'object' ? state.deletedStaffItemIds : {};
-                  state.deletedStaffItemIds[todayISO] = state.deletedStaffItemIds[todayISO] && typeof state.deletedStaffItemIds[todayISO] === 'object' ? state.deletedStaffItemIds[todayISO] : {};
-                  state.deletedStaffItemIds[todayISO][item.id] = Date.now();
-
-                  recalcDailyEntryFromStaffDayRecord(emp.id, todayISO);
-                  syncSalonFinanceFromDailyEntries(state, todayISO);
-                  if (App.supabaseSync && typeof App.supabaseSync.markPendingAffectedEmployee === 'function') {
-                    App.supabaseSync.markPendingAffectedEmployee(todayISO, emp.id);
-                  }
-                  storage.saveStateRaw(state);
-                  if (
-                    supaAuthDel &&
-                    supaAuthDel.mode === 'staff' &&
-                    supaAuthDel.staffAccess &&
-                    supaAuthDel.staffAccess.is_manager &&
-                    App.supabaseSync &&
-                    typeof App.supabaseSync.saveManagerTodayDaily === 'function' &&
-                    typeof App.supabaseSync.extractDayPayload === 'function'
-                  ) {
-                    const dayPayload = App.supabaseSync.extractDayPayload(state, todayISO);
-                    const saveRes = await App.supabaseSync.saveManagerTodayDaily(todayISO, dayPayload);
-                    if (!saveRes || !saveRes.ok) {
-                      utils.showToast((saveRes && saveRes.error) || 'Không đồng bộ được việc xóa phiếu lên máy chủ.', 'error', 6000);
-                      renderDaily();
+                  if (uiState.mgrBackupSavingInFlight) return;
+                  uiState.mgrBackupSavingInFlight = true;
+                  try {
+                    const latestRec = getStaffDayRecord(emp.id, todayISO);
+                    const supaAuthDel = App.supabaseSync ? App.supabaseSync.authState : null;
+                    const isOwnerDirectDelModal = Boolean(supaAuthDel && supaAuthDel.mode === 'owner');
+                    if (!latestRec || (!isOwnerDirectDelModal && latestRec.isClosed)) {
+                      utils.showToast('Sổ ngày hôm nay đã chốt, không thể xóa phiếu.', 'warning');
+                      close(true);
                       return;
                     }
-                  } else if (isOwnerDirectDelModal && App.supabaseSync && typeof App.supabaseSync.flushPendingSync === 'function') {
-                    await App.supabaseSync.flushPendingSync(state);
+                    const nextItemsDel = (latestRec.items || []).filter(function (x) {
+                      return x && x.id !== item.id;
+                    });
+                    const nextRecDel = Object.assign({}, latestRec, {
+                      items: nextItemsDel,
+                      updatedAt: new Date().toISOString()
+                    });
+                    state.staffDayEntries = (Array.isArray(state.staffDayEntries) ? state.staffDayEntries : [])
+                      .filter(function (x) {
+                        return !(x && String(x.employeeId || '') === String(emp.id) && String(x.date || '') === todayISO);
+                      })
+                      .concat([nextRecDel]);
+                    state.deletedStaffItemIds = state.deletedStaffItemIds && typeof state.deletedStaffItemIds === 'object' ? state.deletedStaffItemIds : {};
+                    state.deletedStaffItemIds[todayISO] = state.deletedStaffItemIds[todayISO] && typeof state.deletedStaffItemIds[todayISO] === 'object' ? state.deletedStaffItemIds[todayISO] : {};
+                    state.deletedStaffItemIds[todayISO][item.id] = Date.now();
+
+                    recalcDailyEntryFromStaffDayRecord(emp.id, todayISO);
+                    syncSalonFinanceFromDailyEntries(state, todayISO);
+                    if (App.supabaseSync && typeof App.supabaseSync.markPendingAffectedEmployee === 'function') {
+                      App.supabaseSync.markPendingAffectedEmployee(todayISO, emp.id);
+                    }
+                    storage.saveStateRaw(state);
+                    close(true);
+                    refreshAfterManagerBackupLogChange();
+                    if (
+                      supaAuthDel &&
+                      supaAuthDel.mode === 'staff' &&
+                      supaAuthDel.staffAccess &&
+                      supaAuthDel.staffAccess.is_manager &&
+                      App.supabaseSync &&
+                      typeof App.supabaseSync.saveManagerTodayDaily === 'function' &&
+                      typeof App.supabaseSync.extractDayPayload === 'function'
+                    ) {
+                      const dayPayload = App.supabaseSync.extractDayPayload(state, todayISO);
+                      const saveRes = await App.supabaseSync.saveManagerTodayDaily(todayISO, dayPayload);
+                      if (!saveRes || !saveRes.ok) {
+                        utils.showToast((saveRes && saveRes.error) || 'Không đồng bộ được việc xóa phiếu lên máy chủ.', 'error', 6000);
+                        renderDaily();
+                        return;
+                      }
+                    } else if (isOwnerDirectDelModal && App.supabaseSync && typeof App.supabaseSync.flushPendingSync === 'function') {
+                      await App.supabaseSync.flushPendingSync(state);
+                    }
+                    utils.showToast('Đã xóa phiếu khỏi Lịch sử hôm nay.', 'success');
+                    refreshAfterManagerBackupLogChange();
+                  } finally {
+                    uiState.mgrBackupSavingInFlight = false;
+                    uiState.modalPreventDismiss = false;
+                    closeModal(true);
                   }
-                  close();
-                  utils.showToast('Đã xóa phiếu khỏi Lịch sử hôm nay.', 'success');
-                  refreshAfterManagerBackupLogChange();
                 });
               }
             },
@@ -34409,6 +34609,11 @@
           })();
           return;
         }
+        if (action === 'toggle-settings-nfc') {
+          uiState.settingsNfcOpen = !Boolean(uiState.settingsNfcOpen);
+          renderSettings();
+          return;
+        }
         if (action === 'generate-salon-nfc-token') {
           const supaA = App.supabaseSync ? App.supabaseSync.authState : null;
           if (!supaA || supaA.mode !== 'owner' || isStaffManagerMode() || isVirtualManagerSession()) return;
@@ -34693,7 +34898,7 @@
                   now: now,
                   onBlocked: function () {
                     cleanupScanner();
-                    closeActiveModal();
+                    closeModal(true);
                   }
                 });
                 if (!attRes || !attRes.ok) {
@@ -39536,7 +39741,11 @@
           uiState.pasteJsonOpen = false;
           uiState.geminiKeyError = false;
           uiState.geminiKeyEditing = false;
-          renderAll();
+          if (isUserInteractingWithFormOrModal()) {
+            scheduleDeferredRender(true);
+          } else {
+            renderAll();
+          }
         },
         onAuthChanged: handleSupabaseAuthChanged,
         onPendingQueueChanged: function (summary) {
@@ -39582,7 +39791,11 @@
               }
             }
             state = storage.loadState();
-            renderAll();
+            if (isUserInteractingWithFormOrModal()) {
+              scheduleDeferredRender(true);
+            } else {
+              renderAll();
+            }
             utils.showToast('Dữ liệu vừa được cập nhật từ tab khác — đã tự đồng bộ.', 'info');
           } catch (err) { /* ignore */ }
           return;

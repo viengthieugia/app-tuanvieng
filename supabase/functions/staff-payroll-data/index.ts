@@ -607,15 +607,35 @@ Deno.serve(async (req: Request) => {
         const unlockedIncoming = inArr.filter((it) => !it || typeof it !== 'object' || !lockedEmpIds.has(String(it.employeeId ?? '')));
         return [...preservedLocked, ...unlockedIncoming];
       };
+      const mergedDeleted: Json = {
+        ...(existingPayload.deletedStaffItemIds && typeof existingPayload.deletedStaffItemIds === 'object'
+          ? (existingPayload.deletedStaffItemIds as Json)
+          : {}),
+        ...(incoming.deletedStaffItemIds && typeof incoming.deletedStaffItemIds === 'object'
+          ? (incoming.deletedStaffItemIds as Json)
+          : {})
+      };
+      const rawMergedStaff = mergeByEmp('staffDayEntries');
+      const filteredMergedStaff =
+        Object.keys(mergedDeleted).length > 0
+          ? rawMergedStaff.map((rec) => {
+              if (!rec || typeof rec !== 'object' || !Array.isArray(rec.items)) return rec;
+              return {
+                ...rec,
+                items: (rec.items as Json[]).filter((it) => !it || !mergedDeleted[String(it.id ?? '')])
+              };
+            })
+          : rawMergedStaff;
       const nextPayload: Json = {
         ...existingPayload,
         dailyEntries: mergeByEmp('dailyEntries'),
-        staffDayEntries: mergeByEmp('staffDayEntries'),
+        staffDayEntries: filteredMergedStaff,
         bonuses: mergeByEmp('bonuses'),
         penalties: mergeByEmp('penalties'),
         advances: mergeByEmp('advances'),
         zus: mergeByEmp('zus'),
         ratings: mergeByEmp('ratings'),
+        ...(Object.keys(mergedDeleted).length > 0 ? { deletedStaffItemIds: mergedDeleted } : {}),
         isSalonClosed: typeof incoming.isSalonClosed === 'boolean' ? incoming.isSalonClosed : Boolean(existingPayload.isSalonClosed),
         salonClosedOverrides: incoming.salonClosedOverrides !== undefined ? incoming.salonClosedOverrides : (existingPayload.salonClosedOverrides ?? null),
         salonDailyFinance: existingPayload.salonDailyFinance ?? null,
@@ -809,6 +829,25 @@ Deno.serve(async (req: Request) => {
         : null) as Json | null;
       if (!/^\d{4}-\d{2}-\d{2}$/.test(workDate) || !rawEntry) {
         return reply(400, { error: 'Dữ liệu ngày ghi sổ không hợp lệ.' });
+      }
+
+      if (workDate === getTodayWarsawISO()) {
+        const attCheckRes = await adminClient
+          .from('attendance_logs')
+          .select('id')
+          .eq('salon_owner_id', ownerId)
+          .eq('salon_id', salonId)
+          .eq('employee_id', empId)
+          .eq('work_date', workDate)
+          .eq('type', 'in')
+          .limit(1);
+        if (attCheckRes.error) throw attCheckRes.error;
+        if (!Array.isArray(attCheckRes.data) || attCheckRes.data.length === 0) {
+          return reply(403, {
+            error: 'Bạn chưa chấm công vào hôm nay. Vui lòng chấm công vào trước khi ghi phiếu hoặc chốt sổ.',
+            reason: 'missing_checkin_in'
+          });
+        }
       }
 
       // Check locked/paid payroll period

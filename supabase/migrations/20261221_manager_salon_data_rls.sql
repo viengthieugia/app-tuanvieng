@@ -1,3 +1,8 @@
+-- DEPRECATED: Policy `user_settings_manager_select` and RPCs (`get_manager_salon_snapshot`, `save_manager_today_daily`,
+-- `save_manager_tip_payments`) in this file have been superseded by newer migrations:
+-- `20261223_manager_security_and_close_history.sql` and `20261230_fix_manager_rls_and_tombstone_merge.sql`.
+-- Do NOT re-run this file manually out of order.
+--
 -- Migration: Fix column references (use .data only), add Manager tip payment RPC, and full salon snapshot
 -- Date: 2026-12-21
 

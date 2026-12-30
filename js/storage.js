@@ -15,7 +15,7 @@
       utils && typeof utils.getDefaultMonthPeriod === 'function'
         ? utils.getDefaultMonthPeriod(1)
         : { startDate: '2026-12-01', endDate: '2026-12-31' };
-    return [1, 2, 3].map(function (idx) {
+    return [1, 2].map(function (idx) {
       return {
         id: 'emp_default_' + idx,
         name: 'Nhân viên ' + idx,
@@ -48,7 +48,7 @@
         attendanceDefaultOpen: '09:00',
         attendanceDefaultClose: '20:00',
         attendanceWeekdayHours: {},
-        reviewBonusEnabled: true,
+        reviewBonusEnabled: false,
         reviewMode1Enabled: true,
         reviewPenaltyCountMode: 'all',
         reviewBonusCountMode: 'all',
@@ -64,7 +64,10 @@
           '5': { type: 'bonus', amount: 0 }
         },
         bonusSlotLabels: ['CN 1', 'CN 2', 'CN 3'],
-        supportLabel: 'Hỗ trợ ăn nhậu'
+        supportLabel: 'Hỗ trợ ăn nhậu',
+        serviceCatalog: [],
+        discountCodes: [],
+        salonServices: []
       },
       employees: employees,
       dailyEntries: [],
@@ -259,7 +262,7 @@
       }
       if (!parsed.settings.roundingMode) parsed.settings.roundingMode = 'floor';
       if (typeof parsed.settings.reviewBonusEnabled !== 'boolean') {
-        parsed.settings.reviewBonusEnabled = true;
+        parsed.settings.reviewBonusEnabled = false;
       }
       if (
         parsed.settings.reviewPenaltyCountMode !== 'once' &&

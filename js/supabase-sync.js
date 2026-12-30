@@ -896,11 +896,47 @@
       });
       merged[k] = kept.concat(added);
     });
-    ['salonDailyFinance', 'salonCashCollections', 'salonDailyExpenses', 'salonDayNotes', 'isSalonClosed', 'salonClosedOverrides'].forEach(function (dk) {
+    ['salonCashCollections', 'salonDailyExpenses', 'salonDayNotes', 'isSalonClosed', 'salonClosedOverrides'].forEach(function (dk) {
       if (incoming[dk] !== undefined && incoming[dk] !== null) {
         merged[dk] = incoming[dk];
       }
     });
+    if (incoming.salonDailyFinance !== undefined) {
+      const mergedDaily = Array.isArray(merged.dailyEntries) ? merged.dailyEntries : [];
+      let totalCash = 0;
+      let totalCard = 0;
+      let totalTipCard = 0;
+      let hasAnySplit = false;
+      mergedDaily.forEach(function (e) {
+        if (!e || e.isOffDay) return;
+        if (e.cash !== undefined && e.cash !== null) {
+          hasAnySplit = true;
+          totalCash += Math.max(0, Math.trunc(Number(e.cash) || 0));
+        }
+        if (e.card !== undefined && e.card !== null) {
+          hasAnySplit = true;
+          totalCard += Math.max(0, Math.trunc(Number(e.card) || 0));
+        }
+        if (e.tipCard !== undefined && e.tipCard !== null) {
+          totalTipCard += Math.max(0, Math.trunc(Number(e.tipCard) || 0));
+        }
+      });
+      const baseFin = (incoming.salonDailyFinance && typeof incoming.salonDailyFinance === 'object')
+        ? incoming.salonDailyFinance
+        : ((existing.salonDailyFinance && typeof existing.salonDailyFinance === 'object') ? existing.salonDailyFinance : null);
+      const keepCollected = Boolean(baseFin && baseFin.cashCollected && totalCash > 0);
+      if (!hasAnySplit && totalCash === 0 && totalCard === 0 && totalTipCard === 0 && !keepCollected) {
+        merged.salonDailyFinance = null;
+      } else {
+        merged.salonDailyFinance = {
+          cash: totalCash > 0 ? totalCash : null,
+          card: totalCard > 0 ? totalCard : null,
+          tipCard: totalTipCard > 0 ? totalTipCard : 0,
+          cashCollected: keepCollected,
+          cashCollectionId: keepCollected && baseFin ? (baseFin.cashCollectionId || null) : null
+        };
+      }
+    }
     const mergedDeleted = Object.assign(
       {},
       (existing.deletedStaffItemIds && typeof existing.deletedStaffItemIds === 'object') ? existing.deletedStaffItemIds : {},
@@ -959,7 +995,13 @@
         } catch (mergeErr) { /* fallback to payload */ }
       }
 
-      if (isDayPayloadEmpty(payloadToSave)) {
+      const hasDeletedTombstones = Boolean(
+        payloadToSave &&
+        payloadToSave.deletedStaffItemIds &&
+        typeof payloadToSave.deletedStaffItemIds === 'object' &&
+        Object.keys(payloadToSave.deletedStaffItemIds).length > 0
+      );
+      if (isDayPayloadEmpty(payloadToSave) && !hasDeletedTombstones) {
         const delRes = await client
           .from('daily_records')
           .delete()
@@ -1419,7 +1461,7 @@
   function scheduleSyncFromLocalSave(st) {
     if (authState.applyingRemote || authState.cloudLoadFailed || isReadOnlyInspect()) return;
     if (authState.mode === 'staff' && authState.staffAccess && authState.staffAccess.is_manager === true) {
-      const todayKey = utils.todayISO();
+      const todayKey = typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO();
       const todayPayload = extractDayPayload(st, todayKey);
       const todayStr = JSON.stringify(todayPayload);
       const tipStr = JSON.stringify((st && st.empTipPayments) || {});
@@ -1916,6 +1958,12 @@
       }
       try { localStorage.removeItem('so_luong_staff_mascots_cache_v1'); } catch (e) { /* ignore */ }
       try {
+        localStorage.removeItem('so_luong_service_catalog_cache_v1_' + salonId);
+        localStorage.removeItem('so_luong_discount_codes_cache_v1_' + salonId);
+        localStorage.removeItem('so_luong_service_catalog_cache_v1_default');
+        localStorage.removeItem('so_luong_discount_codes_cache_v1_default');
+      } catch (e) { /* ignore */ }
+      try {
         await deleteSalonLogo(salonId);
       } catch (delLogoErr) { /* ignore */ }
       authState.salonLogosById = authState.salonLogosById || {};
@@ -1936,6 +1984,9 @@
       base.settings.appName = 'Salon của tôi';
       base.settings.salonLogo = '';
       base.settings.salonLogoCleared = true;
+      base.settings.serviceCatalog = [];
+      base.settings.discountCodes = [];
+      base.settings.salonServices = [];
       if ('name' in base.settings) delete base.settings.name;
       base.meta = base.meta || {};
       base.meta.cleanResetVersion = CLEAN_RESET_VERSION;
@@ -2611,13 +2662,17 @@
                 String(authState.staffAccess.role || '').trim().toLowerCase() === 'manager' ||
                 String(authState.staffAccess.role || '').trim().toLowerCase() === 'virtual_manager')
             );
+            const salonTodayRt = typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO();
+            const incomingTodayStr = row && row.data ? JSON.stringify(row.data) : '';
+            const isOwnEcho = Boolean(
+              incomingTodayStr &&
+              authState.lastSyncedDatesJson[salonTodayRt] === incomingTodayStr
+            );
             if (
               isMgrLive &&
               row &&
-              row.work_date === utils.todayISO() &&
-              (authState.managerSaveInFlight ||
-                Date.now() - (authState.lastManagerSaveTs || 0) < 8000 ||
-                (row.data && authState.lastSyncedDatesJson[utils.todayISO()] === JSON.stringify(row.data)))
+              row.work_date === salonTodayRt &&
+              (authState.managerSaveInFlight || isOwnEcho)
             ) {
               return;
             }
@@ -3466,10 +3521,18 @@
         const eid = String(e.id || '');
         if (eid.indexOf('emp_default_') === 0 || eid.indexOf('vm_') === 0) return false;
         if (e.isVirtualManager === true || e.role === 'virtual_manager' || e.kind === 'kiosk') return false;
+        if (e.isOwner === true || eid === 'emp_owner') return false;
+        return true;
+      };
+      const hasAnyDisplayableEmp = function (e) {
+        if (!e || e.isHidden) return false;
+        const eid = String(e.id || '');
+        if (eid.indexOf('vm_') === 0) return false;
+        if (e.isVirtualManager === true || e.role === 'virtual_manager' || e.kind === 'kiosk') return false;
         return true;
       };
       const nonVmEmployees = Array.isArray(base.employees)
-        ? base.employees.filter(isRealNonVmEmp)
+        ? base.employees.filter(hasAnyDisplayableEmp)
         : [];
       if (isMgr && nonVmEmployees.length === 0 && staffOwnerId) {
         try {
@@ -3487,7 +3550,7 @@
           }
         } catch (e) { /* ignore RLS fallback */ }
 
-        const stillNoNonVm = !Array.isArray(base.employees) || base.employees.filter(isRealNonVmEmp).length === 0;
+        const stillNoNonVm = !Array.isArray(base.employees) || base.employees.filter(hasAnyDisplayableEmp).length === 0;
         if (stillNoNonVm) {
           try {
             const saRes = await client
@@ -3522,7 +3585,11 @@
           } catch (e) { /* ignore */ }
         }
       }
+      const todayResetKey = typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO();
       base.dailyEntries = [];
+      base.staffDayEntries = (Array.isArray(base.staffDayEntries) ? base.staffDayEntries : []).filter(function (r) {
+        return r && r.date && r.date !== todayResetKey;
+      });
       base.bonuses = [];
       base.penalties = [];
       base.advances = [];
@@ -3602,11 +3669,25 @@
             ? base.closedPeriods.filter(function (cp) { return cp && String(cp.employeeId || '') === ownEmpIdMgr; })
             : [];
           hydrateManagerDailyState(base, mgrEmployees || base.employees, todayKey, mgrTodayData, mgrMonthEntries, mgrRecentStaffDays);
-          // Ensure no emp_default_* placeholders remain if real employees exist
-          if (Array.isArray(base.employees) && base.employees.some(isRealNonVmEmp)) {
+          // Only strip emp_default_* placeholders when real non-owner staff exist AND no emp_default_* came from server settings
+          if (
+            Array.isArray(base.employees) &&
+            base.employees.some(isRealNonVmEmp) &&
+            !(data && data.settings && Array.isArray(data.settings.employees) && data.settings.employees.some(function (e) {
+              return e && String(e.id || '').indexOf('emp_default_') === 0;
+            })) &&
+            !(mgrEmployees && Array.isArray(mgrEmployees) && mgrEmployees.some(function (e) {
+              return e && String(e.id || '').indexOf('emp_default_') === 0;
+            }))
+          ) {
             base.employees = base.employees.filter(function (e) {
               return e && String(e.id || '').indexOf('emp_default_') !== 0;
             });
+          }
+          if (!Array.isArray(base.employees) || base.employees.filter(hasAnyDisplayableEmp).length === 0) {
+            if (typeof storage.createDefaultEmployees === 'function') {
+              base.employees = storage.createDefaultEmployees();
+            }
           }
         } catch (mgrErr) { /* ignore fallback error */ }
       }
@@ -3631,11 +3712,34 @@
         }
       }
 
-      authState.applyingRemote = true;
-      try {
-        storage.saveStateRaw(base);
-      } finally {
-        authState.applyingRemote = false;
+      const staffSnapJson = JSON.stringify({
+        employees: base.employees || [],
+        settings: base.settings || {},
+        dailyEntries: base.dailyEntries || [],
+        staffDayEntries: base.staffDayEntries || [],
+        deletedStaffItemIds: base.deletedStaffItemIds || {},
+        bonuses: base.bonuses || [],
+        penalties: base.penalties || [],
+        advances: base.advances || [],
+        zus: base.zus || [],
+        ratings: base.ratings || [],
+        salonClosedDays: base.salonClosedDays || [],
+        salonDailyFinance: base.salonDailyFinance || {},
+        salonDailyExpenses: base.salonDailyExpenses || {},
+        salonDayNotes: base.salonDayNotes || {},
+        empTipPayments: base.empTipPayments || {},
+        closedPeriods: base.closedPeriods || [],
+        salonCashCollections: base.salonCashCollections || {}
+      });
+      const staffDataChanged = authState.lastStaffRenderedSnapshotJson !== staffSnapJson;
+      if (staffDataChanged) {
+        authState.lastStaffRenderedSnapshotJson = staffSnapJson;
+        authState.applyingRemote = true;
+        try {
+          storage.saveStateRaw(base);
+        } finally {
+          authState.applyingRemote = false;
+        }
       }
       if (uid) setDataOwnerUserId(uid);
       if (uid && authState.staffAccess) {
@@ -3653,7 +3757,10 @@
             code_version: Number(sa.code_version) || 1
           }
         });
-      }      if (typeof authState.onStateReplaced === 'function') authState.onStateReplaced(base);
+      }
+      if (staffDataChanged && typeof authState.onStateReplaced === 'function') {
+        authState.onStateReplaced(base);
+      }
       authState.lastStaffSyncAt = Date.now();
       return true;
     } catch (err) {
@@ -4181,6 +4288,14 @@
               : storage.loadState();
           cleanState.meta = cleanState.meta || {};
           cleanState.meta.cleanResetVersion = CLEAN_RESET_VERSION;
+          cleanState.settings = cleanState.settings || {};
+          cleanState.settings.serviceCatalog = [];
+          cleanState.settings.discountCodes = [];
+          cleanState.settings.salonServices = [];
+          try {
+            localStorage.removeItem('so_luong_service_catalog_cache_v1_' + DEFAULT_SALON_ID);
+            localStorage.removeItem('so_luong_discount_codes_cache_v1_' + DEFAULT_SALON_ID);
+          } catch (e) { /* ignore */ }
           if (
             cloudRes.state &&
             cloudRes.state.settings &&
@@ -5761,7 +5876,7 @@
         employee_name: String(e.employeeName || 'Nhân viên'),
         staff_email: staffEmail,
         type: e.type === 'out' ? 'out' : 'in',
-        work_date: String(e.dateISO || utils.todayISO()),
+        work_date: String(e.dateISO || (typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO())),
         time_text: String(e.timeText || ''),
         qr_token: String(e.qrToken || '')
       };
@@ -7602,8 +7717,12 @@
       }
     });
 
+    let lastResumeSyncAt = 0;
     const scheduleResumeBackgroundSync = function () {
       if (authState.mode !== 'owner' && authState.mode !== 'staff') return;
+      const nowResumeTs = Date.now();
+      if (nowResumeTs - lastResumeSyncAt < 10000) return;
+      lastResumeSyncAt = nowResumeTs;
       clearTimeout(authState.resumeSyncTimer);
       authState.resumeSyncTimer = setTimeout(function () {
         if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
@@ -7645,7 +7764,7 @@
       const triggerStaffResumeRefresh = function () {
         if (authState.mode !== 'staff') return;
         const nowTs = Date.now();
-        if (nowTs - lastStaffResumeSyncAt < 2000) return;
+        if (nowTs - lastStaffResumeSyncAt < 15000) return;
         lastStaffResumeSyncAt = nowTs;
         loadStaffStateFromServer();
       };
@@ -7663,12 +7782,11 @@
           }
         });
       }
-    if (typeof window !== 'undefined') {
+      if (typeof window !== 'undefined') {
         window.addEventListener('focus', function () {
           if (authState.mode === 'staff') {
             verifyStaffCodeVersionOnResume();
           }
-          triggerStaffResumeRefresh();
         });
       }
 
