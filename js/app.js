@@ -24269,6 +24269,235 @@
     };
   }
 
+  function generateRandomNfcToken() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let out = 'nfc_';
+    for (let i = 0; i < 16; i++) {
+      out += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    return out;
+  }
+
+  function extractNfcTokenFromRaw(rawText) {
+    const s = String(rawText || '').trim();
+    if (!s) return '';
+    try {
+      if (/^https?:\/\//i.test(s) || s.indexOf('?nfc=') !== -1 || s.indexOf('&nfc=') !== -1) {
+        const u = new URL(s, window.location.origin);
+        return String(u.searchParams.get('nfc') || '').trim();
+      }
+    } catch (e) { /* ignore */ }
+    return s;
+  }
+
+  async function submitUnifiedEmployeeAttendance(opts) {
+    const o = opts || {};
+    const method = o.method === 'nfc' ? 'nfc' : 'qr';
+    const token = String(o.token || '').trim();
+    const now = o.now instanceof Date ? o.now : new Date();
+    const empId = String(o.empId || uiState.employeePortalEmpId || '').trim();
+    const supaSync = App.supabaseSync || null;
+    const supaAuth = supaSync && supaSync.authState ? supaSync.authState : null;
+    const currentLogs = (supaAuth && Array.isArray(supaAuth.attendanceLogs) && supaAuth.attendanceLogs.length)
+      ? supaAuth.attendanceLogs
+      : (Array.isArray(state && state.attendanceLogs) ? state.attendanceLogs : []);
+    const attResolved = resolveAttendanceActionForNow(empId, now);
+    const todayISO = attResolved.dateISO;
+    const timeText = attResolved.timeText;
+    const dateText = utils.formatDateVN(todayISO);
+    const nextType = attResolved.type;
+
+    if (nextType === 'out') {
+      if (!hasEmployeeCheckedInOnDate(empId, todayISO)) {
+        if (typeof o.onBlocked === 'function') o.onBlocked();
+        utils.showToast('Bạn chưa chấm công vào ngày ' + dateText + '. Vui lòng chấm công vào trước.', 'warning', 5000);
+        return { ok: false, blocked: true, reason: 'missing_in' };
+      }
+      if (!isTodayStaffDayClosed(empId, todayISO)) {
+        if (typeof o.onBlocked === 'function') o.onBlocked();
+        utils.showToast('Bạn cần chốt sổ ngày ' + dateText + ' trước khi chấm công về', 'warning', 5000);
+        openModal({
+          title: '⚠️ Chưa chốt sổ ngày ' + dateText,
+          bodyHTML: '<p class="mb-0">Bạn cần <strong>chốt sổ ngày ' + dateText + '</strong> trước khi chấm công về (OUT).</p>',
+          buttons: [{ label: 'Đã hiểu', className: 'btn-primary' }]
+        });
+        return { ok: false, blocked: true, reason: 'day_not_closed' };
+      }
+    }
+
+    const empObj = (Array.isArray(state && state.employees) ? state.employees : []).find(function (e) {
+      return e && e.id === empId;
+    });
+    const empName = (empObj && empObj.name) || (supaAuth && supaAuth.staffAccess && (supaAuth.staffAccess.employee_name || supaAuth.staffAccess.staff_name)) || 'Nhân viên';
+    const staffEmail = (supaAuth && supaAuth.session && supaAuth.session.user && supaAuth.session.user.email) || '';
+
+    if (!supaSync || typeof supaSync.recordAttendanceLog !== 'function') {
+      throw new Error('Không tìm thấy module đồng bộ Supabase (recordAttendanceLog).');
+    }
+
+    let scanEval = { ok: true };
+    try {
+      scanEval = evaluateAttendanceLog({
+        employeeId: empId,
+        type: nextType,
+        dateISO: todayISO,
+        timeText: timeText
+      });
+    } catch (evalErr) {
+      console.warn('evaluateAttendanceLog pre-save error:', evalErr);
+    }
+
+    let salonTodayRows = [];
+    if (typeof supaSync.loadSalonDailyAttendanceQuotes === 'function') {
+      try {
+        const qRes = await supaSync.loadSalonDailyAttendanceQuotes(todayISO);
+        if (qRes && Array.isArray(qRes.rows)) {
+          salonTodayRows = qRes.rows;
+        }
+      } catch (qErr) {
+        console.warn('loadSalonDailyAttendanceQuotes error:', qErr);
+      }
+    }
+    if (!salonTodayRows.length) {
+      salonTodayRows = currentLogs
+        .filter(function (x) { return x && x.dateISO === todayISO; })
+        .map(function (x) {
+          return {
+            employee_id: x.employeeId || '',
+            type: x.type || 'in',
+            time_text: x.timeText || '',
+            quote_key: x.quoteKey || ''
+          };
+        });
+    }
+
+    const quoteResult = selectAttendanceQuoteAndRecord({
+      type: nextType,
+      dateISO: todayISO,
+      timeText: timeText,
+      empId: empId,
+      scanEval: scanEval,
+      salonTodayRows: salonTodayRows,
+      empLogs: currentLogs
+    });
+
+    const saveRes = await supaSync.recordAttendanceLog({
+      employeeId: empId,
+      employeeName: empName,
+      staffEmail: staffEmail,
+      type: nextType,
+      dateISO: todayISO,
+      timeText: timeText,
+      method: method,
+      qrToken: token,
+      quoteCategory: quoteResult.quoteCategory,
+      quoteKey: quoteResult.quoteKey,
+      quoteText: quoteResult.quoteText,
+      dailyRecordType: quoteResult.dailyRecordType,
+      dailyRecordText: quoteResult.dailyRecordText
+    });
+    if (!saveRes || !saveRes.ok) {
+      const errMsg = (saveRes && saveRes.error) || 'Không lưu được lượt chấm công lên Supabase.';
+      return { ok: false, error: errMsg };
+    }
+
+    const savedLog = saveRes.log || {
+      id: 'att_' + Date.now(),
+      employeeId: empId,
+      employeeName: empName,
+      type: nextType,
+      dateISO: todayISO,
+      dateText: dateText,
+      timeText: timeText,
+      method: method,
+      salonId: o.salonId || ((supaAuth && supaAuth.activeSalonId) || 'default'),
+      quoteCategory: quoteResult.quoteCategory,
+      quoteKey: quoteResult.quoteKey,
+      quoteText: quoteResult.quoteText,
+      dailyRecordType: '',
+      dailyRecordText: '',
+      createdAt: now.toISOString()
+    };
+    state.attendanceLogs = Array.isArray(state.attendanceLogs) ? state.attendanceLogs : [];
+    state.attendanceLogs.unshift(savedLog);
+    storage.saveStateRaw(state);
+    uiState.empAttLoadedKey = '';
+
+    const isScanOk = Boolean(scanEval && scanEval.ok);
+    const scanStatusText = isScanOk
+      ? 'Chuẩn không cần chỉnh'
+      : nextType === 'out'
+        ? 'Hôm nay có việc gì mà về sớm thế?'
+        : 'Hôm nay bạn đi làm muộn rồi đấy';
+
+    uiState.empLastScanNotice = {
+      ok: isScanOk,
+      text: scanStatusText,
+      timeText: savedLog.timeText || timeText,
+      diffLabel: scanEval && scanEval.label ? scanEval.label : '',
+      type: nextType,
+      method: method,
+      quoteText: savedLog.quoteText || quoteResult.quoteText || '',
+      dailyRecordText: ''
+    };
+    return { ok: true, log: savedLog, type: nextType, method: method, timeText: savedLog.timeText || timeText };
+  }
+
+  async function processNfcAttendanceToken(rawToken) {
+    const token = extractNfcTokenFromRaw(rawToken);
+    if (!token) {
+      utils.showToast('Thẻ NFC không có mã chấm công hợp lệ.', 'warning');
+      return { ok: false, error: 'empty_token' };
+    }
+    const expectedToken = String((state && state.settings && state.settings.nfcToken) || '').trim();
+    if (!expectedToken) {
+      utils.showToast('Salon chưa cài đặt mã thẻ NFC chấm công.', 'warning', 5000);
+      return { ok: false, error: 'salon_nfc_not_configured' };
+    }
+    if (token !== expectedToken) {
+      utils.showToast('Thẻ NFC không hợp lệ hoặc không thuộc salon này.', 'error', 5000);
+      return { ok: false, error: 'token_mismatch' };
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      utils.showToast('Cần có mạng để chấm công', 'warning');
+      return { ok: false, error: 'offline' };
+    }
+    const empId = uiState.employeePortalEmpId || '';
+    const res = await submitUnifiedEmployeeAttendance({
+      empId: empId,
+      method: 'nfc',
+      token: token,
+      now: new Date()
+    });
+    if (res && res.ok) {
+      utils.showToast(
+        '📶 Chấm công NFC (' + (res.type === 'out' ? 'Ra về' : 'Đi làm') + ') thành công lúc ' + res.timeText + '!',
+        'success',
+        5000
+      );
+      if (uiState.employeePortalMode || uiState.activeTab === 'employee-portal') {
+        renderEmployeePortal();
+      }
+    } else if (res && res.error) {
+      utils.showToast('Lỗi lưu Supabase: ' + res.error, 'error', 6000);
+    }
+    return res;
+  }
+
+  async function processPendingNfcCheckInIfReady() {
+    try {
+      const pendingToken = sessionStorage.getItem(PENDING_NFC_STORAGE_KEY) || '';
+      if (!pendingToken) return;
+      const supaAuth = App.supabaseSync ? App.supabaseSync.authState : null;
+      if (!supaAuth || supaAuth.mode !== 'staff' || isVirtualManagerSession()) return;
+      sessionStorage.removeItem(PENDING_NFC_STORAGE_KEY);
+      uiState.employeePortalMode = true;
+      uiState.activeTab = 'employee-portal';
+      uiState.empPortalTab = 'attendance';
+      await processNfcAttendanceToken(pendingToken);
+    } catch (e) { /* ignore */ }
+  }
+
   function renderYellowWarningTriangleSVG(titleText) {
     const safeTitle = utils.escapeHTML(titleText || 'Cảnh báo chấm công');
     return (
@@ -33963,9 +34192,14 @@
         if (action === 'generate-salon-nfc-token') {
           const supaA = App.supabaseSync ? App.supabaseSync.authState : null;
           if (!supaA || supaA.mode !== 'owner' || isStaffManagerMode() || isVirtualManagerSession()) return;
-          const inp = document.getElementById('settings-nfc-token');
+          const lblInp = document.getElementById('settings-nfc-label');
           const nextTok = generateRandomNfcToken();
-          if (inp) inp.value = nextTok;
+          state.settings = state.settings || {};
+          state.settings.nfcToken = nextTok;
+          if (lblInp) state.settings.nfcTagLabel = String(lblInp.value || '').trim();
+          storage.saveStateRaw(state);
+          renderSettings();
+          utils.showToast('Đã tạo mã NFC mới. Bấm "💾 Lưu thẻ NFC" để đồng bộ lên Supabase.', 'info', 4000);
           return;
         }
         if (action === 'save-salon-nfc-token') {
@@ -34223,237 +34457,6 @@
                   statusEl.textContent = '⏳ Đang xử lý chấm công...';
                   statusEl.className = 'small text-primary fw-600';
                 }
-
-  function generateRandomNfcToken() {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    let out = 'nfc_';
-    for (let i = 0; i < 16; i++) {
-      out += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-    return out;
-  }
-
-  function extractNfcTokenFromRaw(rawText) {
-    const s = String(rawText || '').trim();
-    if (!s) return '';
-    try {
-      if (/^https?:\/\//i.test(s) || s.indexOf('?nfc=') !== -1 || s.indexOf('&nfc=') !== -1) {
-        const u = new URL(s, window.location.origin);
-        return String(u.searchParams.get('nfc') || '').trim();
-      }
-    } catch (e) { /* ignore */ }
-    return s;
-  }
-
-  async function submitUnifiedEmployeeAttendance(opts) {
-    const o = opts || {};
-    const method = o.method === 'nfc' ? 'nfc' : 'qr';
-    const token = String(o.token || '').trim();
-    const now = o.now instanceof Date ? o.now : new Date();
-    const empId = String(o.empId || uiState.employeePortalEmpId || '').trim();
-    const supaSync = App.supabaseSync || null;
-    const supaAuth = supaSync && supaSync.authState ? supaSync.authState : null;
-    const currentLogs = (supaAuth && Array.isArray(supaAuth.attendanceLogs) && supaAuth.attendanceLogs.length)
-      ? supaAuth.attendanceLogs
-      : (Array.isArray(state && state.attendanceLogs) ? state.attendanceLogs : []);
-    const attResolved = resolveAttendanceActionForNow(empId, now);
-    const todayISO = attResolved.dateISO;
-    const timeText = attResolved.timeText;
-    const dateText = utils.formatDateVN(todayISO);
-    const nextType = attResolved.type;
-
-    if (nextType === 'out') {
-      if (!hasEmployeeCheckedInOnDate(empId, todayISO)) {
-        if (typeof o.onBlocked === 'function') o.onBlocked();
-        utils.showToast('Bạn chưa chấm công vào ngày ' + dateText + '. Vui lòng chấm công vào trước.', 'warning', 5000);
-        return { ok: false, blocked: true, reason: 'missing_in' };
-      }
-      if (!isTodayStaffDayClosed(empId, todayISO)) {
-        if (typeof o.onBlocked === 'function') o.onBlocked();
-        utils.showToast('Bạn cần chốt sổ ngày ' + dateText + ' trước khi chấm công về', 'warning', 5000);
-        openModal({
-          title: '⚠️ Chưa chốt sổ ngày ' + dateText,
-          bodyHTML: '<p class="mb-0">Bạn cần <strong>chốt sổ ngày ' + dateText + '</strong> trước khi chấm công về (OUT).</p>',
-          buttons: [{ label: 'Đã hiểu', className: 'btn-primary' }]
-        });
-        return { ok: false, blocked: true, reason: 'day_not_closed' };
-      }
-    }
-
-    const empObj = (Array.isArray(state && state.employees) ? state.employees : []).find(function (e) {
-      return e && e.id === empId;
-    });
-    const empName = (empObj && empObj.name) || (supaAuth && supaAuth.staffAccess && (supaAuth.staffAccess.employee_name || supaAuth.staffAccess.staff_name)) || 'Nhân viên';
-    const staffEmail = (supaAuth && supaAuth.session && supaAuth.session.user && supaAuth.session.user.email) || '';
-
-    if (!supaSync || typeof supaSync.recordAttendanceLog !== 'function') {
-      throw new Error('Không tìm thấy module đồng bộ Supabase (recordAttendanceLog).');
-    }
-
-    let scanEval = { ok: true };
-    try {
-      scanEval = evaluateAttendanceLog({
-        employeeId: empId,
-        type: nextType,
-        dateISO: todayISO,
-        timeText: timeText
-      });
-    } catch (evalErr) {
-      console.warn('evaluateAttendanceLog pre-save error:', evalErr);
-    }
-
-    let salonTodayRows = [];
-    if (typeof supaSync.loadSalonDailyAttendanceQuotes === 'function') {
-      try {
-        const qRes = await supaSync.loadSalonDailyAttendanceQuotes(todayISO);
-        if (qRes && Array.isArray(qRes.rows)) {
-          salonTodayRows = qRes.rows;
-        }
-      } catch (qErr) {
-        console.warn('loadSalonDailyAttendanceQuotes error:', qErr);
-      }
-    }
-    if (!salonTodayRows.length) {
-      salonTodayRows = currentLogs
-        .filter(function (x) { return x && x.dateISO === todayISO; })
-        .map(function (x) {
-          return {
-            employee_id: x.employeeId || '',
-            type: x.type || 'in',
-            time_text: x.timeText || '',
-            quote_key: x.quoteKey || ''
-          };
-        });
-    }
-
-    const quoteResult = selectAttendanceQuoteAndRecord({
-      type: nextType,
-      dateISO: todayISO,
-      timeText: timeText,
-      empId: empId,
-      scanEval: scanEval,
-      salonTodayRows: salonTodayRows,
-      empLogs: currentLogs
-    });
-
-    const saveRes = await supaSync.recordAttendanceLog({
-      employeeId: empId,
-      employeeName: empName,
-      staffEmail: staffEmail,
-      type: nextType,
-      dateISO: todayISO,
-      timeText: timeText,
-      method: method,
-      qrToken: token,
-      quoteCategory: quoteResult.quoteCategory,
-      quoteKey: quoteResult.quoteKey,
-      quoteText: quoteResult.quoteText,
-      dailyRecordType: quoteResult.dailyRecordType,
-      dailyRecordText: quoteResult.dailyRecordText
-    });
-    if (!saveRes || !saveRes.ok) {
-      const errMsg = (saveRes && saveRes.error) || 'Không lưu được lượt chấm công lên Supabase.';
-      return { ok: false, error: errMsg };
-    }
-
-    const savedLog = saveRes.log || {
-      id: 'att_' + Date.now(),
-      employeeId: empId,
-      employeeName: empName,
-      type: nextType,
-      dateISO: todayISO,
-      dateText: dateText,
-      timeText: timeText,
-      method: method,
-      salonId: o.salonId || ((supaAuth && supaAuth.activeSalonId) || 'default'),
-      quoteCategory: quoteResult.quoteCategory,
-      quoteKey: quoteResult.quoteKey,
-      quoteText: quoteResult.quoteText,
-      dailyRecordType: '',
-      dailyRecordText: '',
-      createdAt: now.toISOString()
-    };
-    state.attendanceLogs = Array.isArray(state.attendanceLogs) ? state.attendanceLogs : [];
-    state.attendanceLogs.unshift(savedLog);
-    storage.saveStateRaw(state);
-    uiState.empAttLoadedKey = '';
-
-    const isScanOk = Boolean(scanEval && scanEval.ok);
-    const scanStatusText = isScanOk
-      ? 'Chuẩn không cần chỉnh'
-      : nextType === 'out'
-        ? 'Hôm nay có việc gì mà về sớm thế?'
-        : 'Hôm nay bạn đi làm muộn rồi đấy';
-
-    uiState.empLastScanNotice = {
-      ok: isScanOk,
-      text: scanStatusText,
-      timeText: savedLog.timeText || timeText,
-      diffLabel: scanEval && scanEval.label ? scanEval.label : '',
-      type: nextType,
-      method: method,
-      quoteText: savedLog.quoteText || quoteResult.quoteText || '',
-      dailyRecordText: ''
-    };
-    return { ok: true, log: savedLog, type: nextType, method: method, timeText: savedLog.timeText || timeText };
-  }
-
-  async function processNfcAttendanceToken(rawToken) {
-    const token = extractNfcTokenFromRaw(rawToken);
-    if (!token) {
-      utils.showToast('Thẻ NFC không có mã chấm công hợp lệ.', 'warning');
-      return { ok: false, error: 'empty_token' };
-    }
-    const expectedToken = String((state && state.settings && state.settings.nfcToken) || '').trim();
-    if (!expectedToken) {
-      utils.showToast('Salon chưa cài đặt mã thẻ NFC chấm công.', 'warning', 5000);
-      return { ok: false, error: 'salon_nfc_not_configured' };
-    }
-    if (token !== expectedToken) {
-      utils.showToast('Thẻ NFC không hợp lệ hoặc không thuộc salon này.', 'error', 5000);
-      return { ok: false, error: 'token_mismatch' };
-    }
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      utils.showToast('Cần có mạng để chấm công', 'warning');
-      return { ok: false, error: 'offline' };
-    }
-    const empId = uiState.employeePortalEmpId || '';
-    const res = await submitUnifiedEmployeeAttendance({
-      empId: empId,
-      method: 'nfc',
-      token: token,
-      now: new Date()
-    });
-    if (res && res.ok) {
-      utils.showToast(
-        '📶 Chấm công NFC (' + (res.type === 'out' ? 'Ra về' : 'Đi làm') + ') thành công lúc ' + res.timeText + '!',
-        'success',
-        5000
-      );
-      if (uiState.employeePortalMode || uiState.activeTab === 'employee-portal') {
-        renderEmployeePortal();
-      }
-    } else if (res && res.error) {
-      utils.showToast('Lỗi lưu Supabase: ' + res.error, 'error', 6000);
-    }
-    return res;
-  }
-
-  async function processPendingNfcCheckInIfReady() {
-    try {
-      const pendingToken = sessionStorage.getItem(PENDING_NFC_STORAGE_KEY) || '';
-      if (!pendingToken) return;
-      const supaAuth = App.supabaseSync ? App.supabaseSync.authState : null;
-      if (!supaAuth || supaAuth.mode !== 'staff' || isVirtualManagerSession()) return;
-      sessionStorage.removeItem(PENDING_NFC_STORAGE_KEY);
-      uiState.employeePortalMode = true;
-      uiState.activeTab = 'employee-portal';
-      uiState.empPortalTab = 'attendance';
-      await processNfcAttendanceToken(pendingToken);
-    } catch (e) { /* ignore */ }
-  }
-
-  function handleQrScanOrNfcTriggerCheck() {}
 
                 const empId = uiState.employeePortalEmpId || '';
                 const attRes = await submitUnifiedEmployeeAttendance({
