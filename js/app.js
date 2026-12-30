@@ -9292,6 +9292,9 @@
             const editCount = Math.trunc(Number(it.editCount) || 0);
             const remEdits = Math.max(0, maxEdits - editCount);
             const srcLabel = formatStaffLogSourceLabel(it);
+            const supaAuthCard = App.supabaseSync ? App.supabaseSync.authState : null;
+            const isOwnerDirectCard = Boolean(supaAuthCard && supaAuthCard.mode === 'owner' && !isStaffManagerMode());
+            const isEditDisabled = !isOwnerDirectCard && (row.isClosed || remEdits <= 0);
             return (
               '<div class="summary-line" style="padding:8px 0;border-bottom:1px dashed var(--border);gap:8px;flex-wrap:wrap;align-items:center">' +
               '  <div style="min-width:0;flex:1 1 210px">' +
@@ -9315,7 +9318,12 @@
               '    </div>' +
               (srcLabel ? '<div class="small text-muted" style="margin-top:2px">' + utils.escapeHTML(srcLabel) + '</div>' : '') +
               '  </div>' +
-              '  <button type="button" class="btn btn-xs btn-outline" data-action="mgr-backup-edit-item" data-emp-id="' + utils.escapeHTML(emp.id) + '" data-item-id="' + utils.escapeHTML(it.id) + '"' + (row.isClosed || remEdits <= 0 ? ' disabled' : '') + '>✏️ Chỉnh sửa</button>' +
+              '  <div class="btn-group" style="flex-shrink:0">' +
+              '    <button type="button" class="btn btn-xs btn-outline" data-action="mgr-backup-edit-item" data-emp-id="' + utils.escapeHTML(emp.id) + '" data-item-id="' + utils.escapeHTML(it.id) + '"' + (isEditDisabled ? ' disabled' : '') + '>✏️ Chỉnh sửa</button>' +
+              (isOwnerDirectCard
+                ? '    <button type="button" class="btn btn-xs btn-danger" data-action="mgr-backup-delete-item" data-emp-id="' + utils.escapeHTML(emp.id) + '" data-item-id="' + utils.escapeHTML(it.id) + '">🗑️ Xóa</button>'
+                : '') +
+              '  </div>' +
               '</div>'
             );
           })
@@ -33773,6 +33781,50 @@
           renderEmployeePortal();
           return;
         }
+        if (action === 'mgr-backup-delete-item') {
+          const supaAuthOwnerDel = App.supabaseSync ? App.supabaseSync.authState : null;
+          const isOwnerDirectDel = Boolean(supaAuthOwnerDel && supaAuthOwnerDel.mode === 'owner' && !isStaffManagerMode());
+          if (!isOwnerDirectDel && !canUseManagerBackupStaffLog()) return;
+          const empId = String(actEl.getAttribute('data-emp-id') || '').trim();
+          const itemId = String(actEl.getAttribute('data-item-id') || '').trim();
+          const emp = getEmployee(empId);
+          if (!emp || !itemId) return;
+          const todayISO = utils.todayISO();
+          const rec = getStaffDayRecord(emp.id, todayISO);
+          if (!rec || !Array.isArray(rec.items)) return;
+          const targetItem = rec.items.find(function (x) { return x && x.id === itemId; });
+          if (!targetItem) return;
+          if (!isOwnerDirectDel && rec.isClosed) {
+            utils.showToast('Sổ ngày hôm nay đã chốt, không thể xóa phiếu.', 'warning');
+            return;
+          }
+          const conf = await askConfirm({
+            title: '🗑️ Xác nhận xóa phiếu',
+            message: 'Xóa phiếu "' + (targetItem.service || 'Dịch vụ') + '" (' + utils.formatPLN(targetItem.amount || 0, true) + ') của ' + (emp.name || 'nhân viên') + '?',
+            confirmLabel: '🗑️ Xóa phiếu',
+            confirmClass: 'btn-danger'
+          });
+          if (!conf || !conf.confirmed) return;
+          const nextItemsDel = rec.items.filter(function (x) { return x && x.id !== itemId; });
+          const nextRecDel = Object.assign({}, rec, {
+            items: nextItemsDel,
+            updatedAt: new Date().toISOString()
+          });
+          state.staffDayEntries = (Array.isArray(state.staffDayEntries) ? state.staffDayEntries : [])
+            .filter(function (x) {
+              return !(x && String(x.employeeId || '') === String(emp.id) && String(x.date || '') === todayISO);
+            })
+            .concat([nextRecDel]);
+          recalcDailyEntryFromStaffDayRecord(emp.id, todayISO);
+          syncSalonFinanceFromDailyEntries(state, todayISO);
+          storage.saveStateRaw(state);
+          if (isOwnerDirectDel && App.supabaseSync && typeof App.supabaseSync.saveDayNow === 'function') {
+            await App.supabaseSync.saveDayNow(todayISO, state);
+          }
+          utils.showToast('Đã xóa phiếu khỏi Lịch sử hôm nay.', 'success');
+          refreshAfterManagerBackupLogChange();
+          return;
+        }
         if (action === 'mgr-backup-edit-item') {
           if (!canUseManagerBackupStaffLog()) return;
           const empId = String(actEl.getAttribute('data-emp-id') || '').trim();
@@ -33781,7 +33833,9 @@
           if (!emp || !itemId) return;
           const todayISO = utils.todayISO();
           const rec = getStaffDayRecord(emp.id, todayISO);
-          if (!rec || rec.isClosed) {
+          const supaAuthOwnerEdit = App.supabaseSync ? App.supabaseSync.authState : null;
+          const isOwnerDirectEdit = Boolean(supaAuthOwnerEdit && supaAuthOwnerEdit.mode === 'owner' && !isStaffManagerMode());
+          if (!rec || (!isOwnerDirectEdit && rec.isClosed)) {
             if (rec && rec.isClosed) {
               utils.showToast('Sổ ngày hôm nay đã chốt, không thể chỉnh sửa.', 'warning');
             }
@@ -33791,7 +33845,7 @@
           if (!item) return;
           const maxEdits = Math.max(1, Math.trunc(Number(item.maxEdits) || 10));
           const editCount = Math.trunc(Number(item.editCount) || 0);
-          if (editCount >= maxEdits) {
+          if (!isOwnerDirectEdit && editCount >= maxEdits) {
             utils.showToast('Phiếu này đã hết ' + maxEdits + ' lần sửa.', 'warning');
             return;
           }
@@ -33894,7 +33948,9 @@
               if (confirmDelBtn) {
                 confirmDelBtn.addEventListener('click', async function () {
                   const latestRec = getStaffDayRecord(emp.id, todayISO);
-                  if (!latestRec || latestRec.isClosed) {
+                  const supaAuthDel = App.supabaseSync ? App.supabaseSync.authState : null;
+                  const isOwnerDirectDelModal = Boolean(supaAuthDel && supaAuthDel.mode === 'owner' && !isStaffManagerMode());
+                  if (!latestRec || (!isOwnerDirectDelModal && latestRec.isClosed)) {
                     utils.showToast('Sổ ngày hôm nay đã chốt, không thể xóa phiếu.', 'warning');
                     close();
                     return;
@@ -33920,7 +33976,6 @@
                     App.supabaseSync.markPendingAffectedEmployee(todayISO, emp.id);
                   }
                   storage.saveStateRaw(state);
-                  const supaAuthDel = App.supabaseSync ? App.supabaseSync.authState : null;
                   if (
                     supaAuthDel &&
                     supaAuthDel.mode === 'staff' &&
@@ -33937,6 +33992,8 @@
                       renderDaily();
                       return;
                     }
+                  } else if (isOwnerDirectDelModal && App.supabaseSync && typeof App.supabaseSync.saveDayNow === 'function') {
+                    await App.supabaseSync.saveDayNow(todayISO, state);
                   }
                   close();
                   utils.showToast('Đã xóa phiếu khỏi Lịch sử hôm nay.', 'success');

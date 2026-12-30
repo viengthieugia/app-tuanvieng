@@ -2474,6 +2474,13 @@
             handleStaffCodeVersionChanged();
             return;
           }
+          if (updated.session_token) {
+            const localTok = getStoredStaffSessionToken();
+            if (localTok && String(updated.session_token).trim() !== localTok) {
+              handleStaffSessionReplaced();
+              return;
+            }
+          }
           const updatedRole = String(updated.role || '').trim().toLowerCase();
           const nextMgr = Boolean(
             updated.is_manager === true ||
@@ -3575,6 +3582,51 @@
     return runPromise;
   }
 
+  const STAFF_SESSION_TOKEN_KEY = 'so_luong_staff_session_token_v1';
+
+  function getStoredStaffSessionToken() {
+    try {
+      return String(authState.staffSessionToken || sessionStorage.getItem(STAFF_SESSION_TOKEN_KEY) || '').trim();
+    } catch (e) {
+      return String(authState.staffSessionToken || '').trim();
+    }
+  }
+
+  function setStoredStaffSessionToken(tok) {
+    const clean = String(tok || '').trim();
+    authState.staffSessionToken = clean;
+    try {
+      if (clean) sessionStorage.setItem(STAFF_SESSION_TOKEN_KEY, clean);
+      else sessionStorage.removeItem(STAFF_SESSION_TOKEN_KEY);
+    } catch (e) { /* ignore */ }
+  }
+
+  async function handleStaffSessionReplaced() {
+    setStoredStaffSessionToken('');
+    await forceSignOutWithMessage('Tài khoản này đã được đăng nhập ở một trình duyệt/thiết bị khác.');
+  }
+
+  async function checkStaffSessionTokenValid(client) {
+    try {
+      if (!client || authState.mode !== 'staff' || !authState.staffAccess) return true;
+      const localTok = getStoredStaffSessionToken();
+      if (!localTok) return true;
+      const res = await client
+        .from('staff_access')
+        .select('session_token')
+        .eq('email', normalizeEmail(authState.staffAccess.email))
+        .maybeSingle();
+      if (res && !res.error && res.data && res.data.session_token) {
+        const serverTok = String(res.data.session_token || '').trim();
+        if (serverTok && serverTok !== localTok) {
+          await handleStaffSessionReplaced();
+          return false;
+        }
+      }
+    } catch (e) { /* ignore if column not migrated yet */ }
+    return true;
+  }
+
   async function verifyStaffCodeVersionOnResume() {
     if (authState.mode !== 'staff' || !authState.staffAccess) return;
     const client = getClient();
@@ -3582,10 +3634,10 @@
     try {
       let res = await client
         .from('staff_access')
-        .select('code_version, is_manager, role')
+        .select('code_version, is_manager, role, session_token')
         .eq('email', normalizeEmail(authState.staffAccess.email))
         .maybeSingle();
-      if (res && res.error && /is_manager|role/i.test(res.error.message || '')) {
+      if (res && res.error && /is_manager|role|session_token/i.test(res.error.message || '')) {
         res = await client
           .from('staff_access')
           .select('code_version')
@@ -3593,6 +3645,12 @@
           .maybeSingle();
       }
       if (res && res.data) {
+        const serverSessTok = String(res.data.session_token || '').trim();
+        const localSessTok = getStoredStaffSessionToken();
+        if (serverSessTok && localSessTok && serverSessTok !== localSessTok) {
+          await handleStaffSessionReplaced();
+          return;
+        }
         const serverVer = Number(res.data.code_version) || 0;
         if (authState.initialCodeVersion > 0 && serverVer > authState.initialCodeVersion) {
           await handleStaffCodeVersionChanged();
@@ -4191,6 +4249,11 @@
         if (sessRes && sessRes.error) {
           return { error: sessRes.error };
         }
+        const newSessionTok = 'st_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
+        setStoredStaffSessionToken(newSessionTok);
+        try {
+          await client.rpc('claim_staff_session_token', { p_session_token: newSessionTok });
+        } catch (claimErr) { /* ignore if migration not applied yet */ }
         return { data: sessRes ? sessRes.data : data, error: null };
       } catch (err) {
         return { error: { message: (err && err.message) || 'Lỗi đăng nhập bằng mã 10 chữ cái.' } };
@@ -5556,6 +5619,12 @@
     }
     const client = getClient();
     if (!client) return { ok: false, error: 'Supabase SDK chưa sẵn sàng.' };
+    if (authState.mode === 'staff') {
+      const sessOk = await checkStaffSessionTokenValid(client);
+      if (!sessOk) {
+        return { ok: false, error: 'Tài khoản này đã được đăng nhập ở một trình duyệt/thiết bị khác.' };
+      }
+    }
     attendanceRecordInFlight = true;
     try {
       const e = entry || {};
@@ -6808,6 +6877,10 @@
     if (!client || authState.mode !== 'staff' || !authState.staffAccess || !authState.staffAccess.is_manager) {
       return { ok: false, error: 'Không có quyền Quản lý.' };
     }
+    const sessOk = await checkStaffSessionTokenValid(client);
+    if (!sessOk) {
+      return { ok: false, error: 'Tài khoản này đã được đăng nhập ở một trình duyệt/thiết bị khác.' };
+    }
     const salonToday = typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO();
     const targetDate = String(workDate || salonToday);
     if (targetDate !== salonToday && targetDate !== utils.todayISO()) {
@@ -7495,8 +7568,11 @@
           }
         });
       }
-      if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined') {
         window.addEventListener('focus', function () {
+          if (authState.mode === 'staff') {
+            verifyStaffCodeVersionOnResume();
+          }
           triggerStaffResumeRefresh();
         });
       }
