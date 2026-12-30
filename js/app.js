@@ -24892,10 +24892,61 @@
         quoteText: savedLog.quoteText || quoteResult.quoteText || '',
         dailyRecordText: ''
       };
-      return { ok: true, log: savedLog, type: nextType, method: method, timeText: savedLog.timeText || timeText };
+      return {
+        ok: true,
+        log: savedLog,
+        type: nextType,
+        nextType: nextType,
+        method: method,
+        timeText: savedLog.timeText || timeText,
+        isScanOk: isScanOk,
+        scanStatusText: scanStatusText,
+        notice: uiState.empLastScanNotice
+      };
     } finally {
       attendanceSubmitInFlight = false;
     }
+  }
+
+  function showAttendanceScanResultModal(attRes) {
+    const res = attRes || {};
+    const notice = res.notice || uiState.empLastScanNotice || {};
+    const isScanOk = res.isScanOk !== undefined ? Boolean(res.isScanOk) : Boolean(notice.ok);
+    const nextType = res.nextType || res.type || notice.type || 'in';
+    const scanStatusText =
+      res.scanStatusText ||
+      notice.text ||
+      (isScanOk
+        ? 'Chuẩn không cần chỉnh'
+        : nextType === 'out'
+          ? 'Hôm nay có việc gì mà về sớm thế?'
+          : 'Hôm nay bạn đi làm muộn rồi đấy');
+    const timeText = notice.timeText || res.timeText || '';
+    const diffLabel = notice.diffLabel || '';
+    const quoteText = notice.quoteText || (res.log && res.log.quoteText) || '';
+
+    openModal({
+      title: isScanOk ? '👍 Chấm công thành công' : '⏰ Thông báo chấm công',
+      bodyHTML:
+        '<div class="banner ' + (isScanOk ? 'banner-success' : 'banner-danger') + ' mb-0">' +
+        '  <div style="width:100%;">' +
+        '    <div style="font-size:1.05rem;font-weight:700;">' +
+        (isScanOk ? '👍 ' : '👎 ') + utils.escapeHTML(scanStatusText) +
+        '    </div>' +
+        '    <div class="small fw-600 mt-1">' +
+        (nextType === 'out' ? 'Ra về' : 'Đi làm') +
+        (timeText ? ' · ' + utils.escapeHTML(timeText) : '') +
+        (diffLabel ? ' · ' + utils.escapeHTML(diffLabel) : '') +
+        '    </div>' +
+        (quoteText
+          ? '<div class="small mt-2" style="font-weight:500;">💬 ' + utils.escapeHTML(quoteText) + '</div>'
+          : '') +
+        '  </div>' +
+        '</div>',
+      buttons: [
+        { label: 'Đóng', className: 'btn-primary' }
+      ]
+    });
   }
 
   async function processNfcAttendanceToken(rawToken) {
@@ -24925,14 +24976,10 @@
       now: new Date()
     });
     if (res && res.ok) {
-      utils.showToast(
-        '📶 Chấm công NFC (' + (res.type === 'out' ? 'Ra về' : 'Đi làm') + ') thành công lúc ' + res.timeText + '!',
-        'success',
-        5000
-      );
       if (uiState.employeePortalMode || uiState.activeTab === 'employee-portal') {
         renderEmployeePortal();
       }
+      showAttendanceScanResultModal(res);
     } else if (res && res.error) {
       utils.showToast('Lỗi lưu Supabase: ' + res.error, 'error', 6000);
     }
@@ -35603,28 +35650,7 @@
                 cleanupScanner();
                 closeModal();
                 renderEmployeePortal();
-                openModal({
-                  title: isScanOk ? '👍 Chấm công thành công' : '⏰ Thông báo chấm công',
-                  bodyHTML:
-                    '<div class="banner ' + (isScanOk ? 'banner-success' : 'banner-danger') + ' mb-0">' +
-                    '  <div style="width:100%;">' +
-                    '    <div style="font-size:1.05rem;font-weight:700;">' +
-                    (isScanOk ? '👍 ' : '👎 ') + utils.escapeHTML(scanStatusText) +
-                    '    </div>' +
-                    '    <div class="small fw-600 mt-1">' +
-                    (nextType === 'out' ? 'Ra về' : 'Đi làm') +
-                    ' · ' + utils.escapeHTML(uiState.empLastScanNotice.timeText || '') +
-                    (uiState.empLastScanNotice.diffLabel ? ' · ' + utils.escapeHTML(uiState.empLastScanNotice.diffLabel) : '') +
-                    '    </div>' +
-                    (uiState.empLastScanNotice.quoteText
-                      ? '<div class="small mt-2" style="font-weight:500;">💬 ' + utils.escapeHTML(uiState.empLastScanNotice.quoteText) + '</div>'
-                      : '') +
-                    '  </div>' +
-                    '</div>',
-                  buttons: [
-                    { label: 'Đóng', className: 'btn-primary' }
-                  ]
-                });
+                showAttendanceScanResultModal(attRes);
               } catch (err) {
                 console.error('processDecodedQr error:', err);
                 const msg = (err && err.message) || 'Lỗi xử lý chấm công.';
@@ -39665,6 +39691,216 @@
     } catch (e) { /* ignore */ }
   }
 
+  const PWA_ONBOARDING_DONE_KEY = 'so_luong_onboarding_done';
+  let deferredPwaInstallPrompt = null;
+  if (typeof window !== 'undefined') {
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      deferredPwaInstallPrompt = e;
+    });
+  }
+
+  function isPwaOnboardingForceParam() {
+    try {
+      const qs = new URLSearchParams(window.location.search || '');
+      return qs.get('onboarding') === '1';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function shouldShowPwaOnboarding(authState) {
+    if (uiState && uiState.onboardingDismissedThisSession) return false;
+    if (isPwaOnboardingForceParam()) return true;
+
+    const mode = authState ? authState.mode : 'offline';
+    const hasValidSession = Boolean(mode && mode !== 'anonymous' && mode !== 'offline');
+    if (hasValidSession) return false;
+    if (mode !== 'anonymous') return false;
+
+    const isStandalone = Boolean(
+      (typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(display-mode: standalone)').matches) ||
+      (typeof window !== 'undefined' && window.navigator && window.navigator.standalone === true)
+    );
+    if (isStandalone) return false;
+
+    try {
+      if (localStorage.getItem(PWA_ONBOARDING_DONE_KEY) === '1') return false;
+    } catch (e) { /* ignore */ }
+
+    return true;
+  }
+
+  function markPwaOnboardingDoneAndContinue() {
+    try {
+      localStorage.setItem(PWA_ONBOARDING_DONE_KEY, '1');
+    } catch (e) { /* ignore */ }
+    uiState.onboardingDismissedThisSession = true;
+    uiState.pwaOnboardingStep = 'device';
+    const curAuth = App.supabaseSync ? App.supabaseSync.authState : { mode: 'anonymous' };
+    renderAuthGateScreen(curAuth);
+  }
+
+  function renderPwaOnboardingScreen(gateEl) {
+    const ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+    const isIOS = /iPhone|iPad|iPod/i.test(ua);
+    const isAndroid = /Android/i.test(ua);
+    const isInApp = /Zalo|FBAN|FBAV|Messenger|Instagram|Line/i.test(ua);
+    const step = uiState.pwaOnboardingStep || 'device';
+
+    if (step === 'ios') {
+      gateEl.innerHTML =
+        '<div class="auth-gate-card pwa-onboard-card">' +
+        '  <button type="button" class="btn btn-outline btn-xs" style="align-self:flex-start" id="pwa-onboard-back-device">← Chọn lại điện thoại</button>' +
+        '  <div class="auth-gate-brand" style="margin-bottom:4px">' +
+        '    <div class="brand-logo has-custom-logo" aria-hidden="true"><img class="header-salon-logo-img" src="/icons/logo-v4.svg?v=15" alt="Sổ Lương" /></div>' +
+        '    <h2 style="font-size:19px">🍎 Thêm Sổ Lương trên iPhone (Safari)</h2>' +
+        '    <p class="small text-muted mb-0">Làm theo 3 bước dưới đây để mở app nhanh như ứng dụng thật.</p>' +
+        '  </div>' +
+        '  <div class="pwa-onboard-inapp-warn' + (isInApp ? ' is-detected' : '') + '">' +
+        '    <span>⚠️</span>' +
+        '    <span>Nếu đang mở trong Zalo / Facebook / Messenger, hãy bấm nút <strong>3 chấm</strong> và chọn <strong>Mở bằng Safari</strong> trước.</span>' +
+        '  </div>' +
+        '  <div class="pwa-onboard-step">' +
+        '    <div class="pwa-onboard-step-head"><div class="pwa-onboard-step-num">1</div><div>Mở link bằng <strong>Safari</strong>, nhìn xuống thanh dưới cùng và bấm biểu tượng <strong>Chia sẻ</strong> (hình vuông có mũi tên chỉ lên ↑).</div></div>' +
+        '    <div class="pwa-onboard-svg"><svg viewBox="0 0 360 140" xmlns="http://www.w3.org/2000/svg"><rect x="8" y="6" width="344" height="128" rx="16" fill="#fff" stroke="#cbd5e1" stroke-width="2"/><rect x="24" y="18" width="312" height="48" rx="10" fill="#f1f5f9"/><text x="180" y="47" text-anchor="middle" font-size="13.5" font-weight="700" fill="#475569" font-family="sans-serif">soluong.netlify.app</text><rect x="10" y="84" width="340" height="48" rx="12" fill="#f8fafc" stroke="#e2e8f0"/><rect x="169" y="99" width="22" height="19" rx="3" fill="none" stroke="#0f766e" stroke-width="2.5"/><path d="M180 108 L180 92 M174 98 L180 92 L186 98" stroke="#0f766e" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="180" cy="104" r="22" fill="none" stroke="#dc2626" stroke-width="3"/><path d="M228 66 L199 86" stroke="#dc2626" stroke-width="3" stroke-linecap="round"/><rect x="220" y="46" width="110" height="24" rx="8" fill="#dc2626"/><text x="275" y="62" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" font-family="sans-serif">Bấm Chia sẻ</text></svg></div>' +
+        '  </div>' +
+        '  <div class="pwa-onboard-step">' +
+        '    <div class="pwa-onboard-step-head"><div class="pwa-onboard-step-num">2</div><div>Cuộn danh sách xuống dưới, chọn <strong>"Thêm vào MH chính"</strong> (biểu tượng dấu cộng trong ô vuông).</div></div>' +
+        '    <div class="pwa-onboard-svg"><svg viewBox="0 0 360 156" xmlns="http://www.w3.org/2000/svg"><rect x="14" y="6" width="332" height="144" rx="14" fill="#fff" stroke="#cbd5e1" stroke-width="2"/><rect x="28" y="18" width="304" height="32" rx="8" fill="#f8fafc"/><text x="44" y="38" font-size="13" fill="#64748b" font-family="sans-serif">Sao chép đường liên kết</text><rect x="28" y="58" width="304" height="48" rx="10" fill="#f0fdfa" stroke="#dc2626" stroke-width="3"/><text x="44" y="87" font-size="15" font-weight="800" fill="#0f172a" font-family="sans-serif">Thêm vào MH chính</text><rect x="292" y="70" width="24" height="24" rx="5" fill="none" stroke="#0f766e" stroke-width="2.4"/><path d="M304 76 L304 88 M298 82 L310 82" stroke="#0f766e" stroke-width="2.4" stroke-linecap="round"/><rect x="28" y="114" width="304" height="26" rx="8" fill="#f8fafc"/><text x="44" y="131" font-size="12.5" fill="#94a3b8" font-family="sans-serif">Thêm dấu trang...</text></svg></div>' +
+        '  </div>' +
+        '  <div class="pwa-onboard-step">' +
+        '    <div class="pwa-onboard-step-head"><div class="pwa-onboard-step-num">3</div><div>Giữ nguyên tên <strong>"Sổ Lương"</strong> rồi bấm <strong>"Thêm"</strong> (Add) ở góc trên bên phải.</div></div>' +
+        '    <div class="pwa-onboard-svg"><svg viewBox="0 0 360 140" xmlns="http://www.w3.org/2000/svg"><rect x="12" y="6" width="336" height="128" rx="14" fill="#fff" stroke="#cbd5e1" stroke-width="2"/><text x="30" y="34" font-size="13.5" fill="#64748b" font-family="sans-serif">Hủy</text><text x="172" y="34" text-anchor="middle" font-size="14" font-weight="800" fill="#0f172a" font-family="sans-serif">Thêm vào MH chính</text><rect x="274" y="13" width="60" height="30" rx="9" fill="#eff6ff" stroke="#dc2626" stroke-width="3"/><text x="304" y="33" text-anchor="middle" font-size="14" font-weight="800" fill="#2563eb" font-family="sans-serif">Thêm</text><rect x="26" y="58" width="220" height="58" rx="10" fill="#f8fafc" stroke="#e2e8f0"/><rect x="38" y="68" width="38" height="38" rx="9" fill="#0f766e"/><text x="57" y="92" text-anchor="middle" font-size="15" font-weight="800" fill="#fff" font-family="sans-serif">SL</text><text x="88" y="85" font-size="14.5" font-weight="800" fill="#0f172a" font-family="sans-serif">Sổ Lương</text><text x="88" y="103" font-size="12" fill="#64748b" font-family="sans-serif">soluong.netlify.app</text></svg></div>' +
+        '  </div>' +
+        '  <button type="button" class="btn btn-primary" style="width:100%;min-height:48px;font-size:15.5px" id="pwa-onboard-confirm-btn" data-browser="Safari">Tôi đã thêm ra màn hình chính</button>' +
+        '  <button type="button" class="btn btn-outline btn-sm" style="width:100%" id="pwa-onboard-skip-btn">Bỏ qua, vào đăng nhập ngay</button>' +
+        '</div>';
+    } else if (step === 'android') {
+      gateEl.innerHTML =
+        '<div class="auth-gate-card pwa-onboard-card">' +
+        '  <button type="button" class="btn btn-outline btn-xs" style="align-self:flex-start" id="pwa-onboard-back-device">← Chọn lại điện thoại</button>' +
+        '  <div class="auth-gate-brand" style="margin-bottom:4px">' +
+        '    <div class="brand-logo has-custom-logo" aria-hidden="true"><img class="header-salon-logo-img" src="/icons/logo-v4.svg?v=15" alt="Sổ Lương" /></div>' +
+        '    <h2 style="font-size:19px">🤖 Thêm Sổ Lương trên Android (Chrome)</h2>' +
+        '    <p class="small text-muted mb-0">Làm theo 3 bước dưới đây để cài icon Sổ Lương lên màn hình chính.</p>' +
+        '  </div>' +
+        '  <div class="pwa-onboard-inapp-warn' + (isInApp ? ' is-detected' : '') + '">' +
+        '    <span>⚠️</span>' +
+        '    <span>Nếu đang mở trong Zalo / Facebook / Messenger, hãy bấm nút <strong>3 chấm</strong> và chọn <strong>Mở bằng Chrome</strong> trước.</span>' +
+        '  </div>' +
+        '  <div class="pwa-onboard-step">' +
+        '    <div class="pwa-onboard-step-head"><div class="pwa-onboard-step-num">1</div><div>Mở link bằng <strong>Google Chrome</strong>, bấm nút <strong>Menu (⋮)</strong> ở góc trên bên phải màn hình.</div></div>' +
+        '    <div class="pwa-onboard-svg"><svg viewBox="0 0 360 128" xmlns="http://www.w3.org/2000/svg"><rect x="8" y="6" width="344" height="114" rx="14" fill="#fff" stroke="#cbd5e1" stroke-width="2"/><rect x="10" y="8" width="340" height="50" rx="10" fill="#f8fafc" stroke="#e2e8f0"/><rect x="22" y="18" width="248" height="30" rx="15" fill="#e2e8f0"/><text x="38" y="38" font-size="13" font-weight="700" fill="#475569" font-family="sans-serif">🔒 soluong.netlify.app</text><circle cx="318" cy="24" r="2.5" fill="#0f172a"/><circle cx="318" cy="33" r="2.5" fill="#0f172a"/><circle cx="318" cy="42" r="2.5" fill="#0f172a"/><circle cx="318" cy="33" r="18" fill="none" stroke="#dc2626" stroke-width="3"/><path d="M254 84 L300 49" stroke="#dc2626" stroke-width="3" stroke-linecap="round"/><rect x="150" y="76" width="106" height="25" rx="8" fill="#dc2626"/><text x="203" y="93" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" font-family="sans-serif">Bấm Menu (⋮)</text></svg></div>' +
+        '  </div>' +
+        '  <div class="pwa-onboard-step">' +
+        '    <div class="pwa-onboard-step-head"><div class="pwa-onboard-step-num">2</div><div>Chọn <strong>"Cài đặt và tạo lối tắt"</strong>.</div></div>' +
+        '    <div class="pwa-onboard-svg"><svg viewBox="0 0 360 154" xmlns="http://www.w3.org/2000/svg"><rect x="100" y="6" width="248" height="142" rx="12" fill="#fff" stroke="#cbd5e1" stroke-width="2"/><text x="118" y="31" font-size="12.5" fill="#64748b" font-family="sans-serif">Chia sẻ...</text><text x="118" y="54" font-size="12.5" fill="#64748b" font-family="sans-serif">Tìm trong trang</text><rect x="108" y="66" width="232" height="42" rx="9" fill="#f0fdfa" stroke="#dc2626" stroke-width="3"/><text x="122" y="92" font-size="13.5" font-weight="800" fill="#0f172a" font-family="sans-serif">Cài đặt và tạo lối tắt</text><text x="118" y="131" font-size="12.5" fill="#94a3b8" font-family="sans-serif">Trang web cho máy tính</text><path d="M24 87 L98 87" stroke="#dc2626" stroke-width="3" stroke-linecap="round"/><path d="M90 80 L100 87 L90 94" stroke="#dc2626" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></div>' +
+        '  </div>' +
+        '  <div class="pwa-onboard-step">' +
+        '    <div class="pwa-onboard-step-head"><div class="pwa-onboard-step-num">3</div><div>Bấm <strong>"Cài đặt"</strong> / <strong>"Thêm"</strong> để xác nhận. Icon <strong>Sổ Lương</strong> sẽ xuất hiện trên màn hình chính.</div></div>' +
+        '    <div class="pwa-onboard-svg"><svg viewBox="0 0 360 138" xmlns="http://www.w3.org/2000/svg"><rect x="26" y="8" width="308" height="122" rx="14" fill="#fff" stroke="#cbd5e1" stroke-width="2"/><rect x="44" y="24" width="40" height="40" rx="10" fill="#0f766e"/><text x="64" y="50" text-anchor="middle" font-size="15" font-weight="800" fill="#fff" font-family="sans-serif">SL</text><text x="96" y="40" font-size="15" font-weight="800" fill="#0f172a" font-family="sans-serif">Cài đặt ứng dụng?</text><text x="96" y="59" font-size="12.5" fill="#64748b" font-family="sans-serif">Sổ Lương · soluong.netlify.app</text><text x="192" y="106" font-size="13.5" font-weight="700" fill="#64748b" font-family="sans-serif">Hủy</text><rect x="236" y="84" width="84" height="34" rx="9" fill="#0f766e" stroke="#dc2626" stroke-width="3"/><text x="278" y="106" text-anchor="middle" font-size="13.5" font-weight="800" fill="#fff" font-family="sans-serif">Cài đặt</text></svg></div>' +
+        '  </div>' +
+        (deferredPwaInstallPrompt
+          ? '  <button type="button" class="btn btn-outline" style="width:100%;min-height:46px;border-color:var(--primary);color:var(--primary)" id="pwa-onboard-install-now">📲 Cài app ngay</button>'
+          : '') +
+        '  <button type="button" class="btn btn-primary" style="width:100%;min-height:48px;font-size:15.5px" id="pwa-onboard-confirm-btn" data-browser="Chrome">Tôi đã thêm ra màn hình chính</button>' +
+        '  <button type="button" class="btn btn-outline btn-sm" style="width:100%" id="pwa-onboard-skip-btn">Bỏ qua, vào đăng nhập ngay</button>' +
+        '</div>';
+    } else {
+      gateEl.innerHTML =
+        '<div class="auth-gate-card pwa-onboard-card">' +
+        '  <div class="auth-gate-brand">' +
+        '    <div class="brand-logo has-custom-logo" aria-hidden="true"><img class="header-salon-logo-img" src="/icons/logo-v4.svg?v=15" alt="Sổ Lương" /></div>' +
+        '    <h2>Bạn đang dùng điện thoại nào?</h2>' +
+        '    <p class="small text-muted mb-0">Chọn loại điện thoại để xem hướng dẫn thêm icon <strong>Sổ Lương</strong> ra màn hình chính (dễ mở như ứng dụng thật).</p>' +
+        '  </div>' +
+        '  <div class="pwa-onboard-choice-grid">' +
+        '    <button type="button" class="pwa-onboard-choice' + (isIOS ? ' is-suggested' : '') + '" id="pwa-onboard-pick-ios">' +
+        '      <div class="pwa-onboard-choice-icon">🍎</div>' +
+        '      <div style="flex:1;min-width:0">' +
+        '        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong style="font-size:17px">iPhone (Safari)</strong>' + (isIOS ? '<span class="pwa-onboard-choice-badge">Gợi ý cho máy của bạn</span>' : '') + '</div>' +
+        '        <div class="small text-muted">Dùng trình duyệt Safari của iPhone / iPad</div>' +
+        '      </div>' +
+        '    </button>' +
+        '    <button type="button" class="pwa-onboard-choice' + (isAndroid ? ' is-suggested' : '') + '" id="pwa-onboard-pick-android">' +
+        '      <div class="pwa-onboard-choice-icon">🤖</div>' +
+        '      <div style="flex:1;min-width:0">' +
+        '        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><strong style="font-size:17px">Android (Chrome)</strong>' + (isAndroid ? '<span class="pwa-onboard-choice-badge">Gợi ý cho máy của bạn</span>' : '') + '</div>' +
+        '        <div class="small text-muted">Samsung, Oppo, Xiaomi, Vivo... dùng Chrome</div>' +
+        '      </div>' +
+        '    </button>' +
+        '  </div>' +
+        '  <button type="button" class="btn btn-outline btn-sm mt-2" style="width:100%" id="pwa-onboard-skip-btn">Bỏ qua, vào đăng nhập ngay</button>' +
+        '</div>';
+    }
+
+    const pickIosBtn = gateEl.querySelector('#pwa-onboard-pick-ios');
+    if (pickIosBtn) {
+      pickIosBtn.addEventListener('click', function () {
+        uiState.pwaOnboardingStep = 'ios';
+        renderPwaOnboardingScreen(gateEl);
+      });
+    }
+    const pickAndroidBtn = gateEl.querySelector('#pwa-onboard-pick-android');
+    if (pickAndroidBtn) {
+      pickAndroidBtn.addEventListener('click', function () {
+        uiState.pwaOnboardingStep = 'android';
+        renderPwaOnboardingScreen(gateEl);
+      });
+    }
+    const backBtn = gateEl.querySelector('#pwa-onboard-back-device');
+    if (backBtn) {
+      backBtn.addEventListener('click', function () {
+        uiState.pwaOnboardingStep = 'device';
+        renderPwaOnboardingScreen(gateEl);
+      });
+    }
+    const installNowBtn = gateEl.querySelector('#pwa-onboard-install-now');
+    if (installNowBtn) {
+      installNowBtn.addEventListener('click', async function () {
+        if (!deferredPwaInstallPrompt) return;
+        deferredPwaInstallPrompt.prompt();
+        try { await deferredPwaInstallPrompt.userChoice; } catch (err) { /* ignore */ }
+        deferredPwaInstallPrompt = null;
+        installNowBtn.classList.add('hidden');
+      });
+    }
+    const confirmBtn = gateEl.querySelector('#pwa-onboard-confirm-btn');
+    if (confirmBtn) {
+      confirmBtn.addEventListener('click', function () {
+        const browserName = confirmBtn.getAttribute('data-browser') || 'Safari';
+        try { localStorage.setItem(PWA_ONBOARDING_DONE_KEY, '1'); } catch (e) { /* ignore */ }
+        uiState.onboardingDismissedThisSession = true;
+        openModal({
+          title: '✓ Đã sẵn sàng!',
+          bodyHTML:
+            '<p class="mb-0">Hãy thoát <strong>' +
+            utils.escapeHTML(browserName) +
+            '</strong> và mở lại bằng icon <strong>Sổ Lương</strong> trên màn hình chính để đăng nhập.</p>',
+          buttons: [
+            {
+              label: 'Vào trang đăng nhập',
+              className: 'btn-primary',
+              onClick: function (close) {
+                close();
+                markPwaOnboardingDoneAndContinue();
+              }
+            }
+          ]
+        });
+      });
+    }
+    const skipBtn = gateEl.querySelector('#pwa-onboard-skip-btn');
+    if (skipBtn) {
+      skipBtn.addEventListener('click', function () {
+        markPwaOnboardingDoneAndContinue();
+      });
+    }
+  }
+
   function renderAuthGateScreen(authState) {
     const gateEl = document.getElementById('auth-gate-screen');
     if (!gateEl) return;
@@ -39673,6 +39909,13 @@
       return;
     }
     document.body.classList.remove('is-auth-checking');
+
+    if (shouldShowPwaOnboarding(authState)) {
+      document.body.classList.add('is-auth-gated');
+      gateEl.classList.remove('hidden');
+      renderPwaOnboardingScreen(gateEl);
+      return;
+    }
 
     if (mode !== 'anonymous' && mode !== 'pending' && mode !== 'locked' && mode !== 'offline') {
       document.body.classList.remove('is-auth-gated');

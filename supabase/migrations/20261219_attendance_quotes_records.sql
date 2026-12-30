@@ -38,7 +38,7 @@ AS $$
     AND al.work_date = p_work_date
     AND (
       public.is_admin()
-      OR public.is_active_owner(p_salon_owner_id)
+      OR auth.uid() = p_salon_owner_id
       OR EXISTS (
         SELECT 1
         FROM public.staff_access sa

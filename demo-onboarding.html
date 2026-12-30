@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Sổ Lương — Demo Hướng Dẫn Lần Đầu</title>
+  <link rel="icon" type="image/svg+xml" href="/icons/logo-v4.svg?v=15" />
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --text-light: #64748b;
+      --primary: #0f766e;
+      --primary-hover: #0d625c;
+      --primary-soft: #ccfbf1;
+      --primary-text: #115e59;
+      --success: #15803d;
+      --success-soft: #dcfce7;
+      --warning: #b45309;
+      --warning-soft: #fef3c7;
+      --danger: #dc2626;
+      --radius: 16px;
+      --radius-sm: 10px;
+      --shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+      --shadow-lg: 0 16px 38px rgba(15, 23, 42, 0.18);
+    }
+
+    * { box-sizing: border-box; }
+    .hidden { display: none !important; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font-size: 16px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .demo-shell {
+      max-width: 480px;
+      min-height: 100dvh;
+      margin: 0 auto;
+      padding: 18px 16px 36px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .demo-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+
+    .demo-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .demo-brand img {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      flex-shrink: 0;
+    }
+
+    .demo-brand-title {
+      font-size: 17px;
+      font-weight: 800;
+      color: var(--text);
+      line-height: 1.2;
+    }
+
+    .demo-brand-sub {
+      font-size: 12px;
+      color: var(--text-light);
+    }
+
+    .demo-pill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: var(--primary-soft);
+      color: var(--primary-text);
+      white-space: nowrap;
+    }
+
+    .screen {
+      display: none;
+      flex-direction: column;
+      gap: 14px;
+      animation: fadeSlide 0.2s ease-out;
+    }
+    .screen.active { display: flex; }
+
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 18px;
+      box-shadow: var(--shadow);
+    }
+
+    .hero-title {
+      margin: 0 0 6px;
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+
+    .hero-sub {
+      margin: 0;
+      font-size: 15px;
+      color: var(--text-muted);
+    }
+
+    .choice-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-top: 16px;
+    }
+
+    .choice-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 18px 16px;
+      border: 2px solid var(--border);
+      border-radius: 14px;
+      background: var(--surface);
+      color: var(--text);
+      text-align: left;
+      cursor: pointer;
+      transition: border-color 0.15s, background-color 0.15s, transform 0.1s;
+    }
+
+    .choice-btn:active { transform: scale(0.99); }
+    .choice-btn:hover,
+    .choice-btn.is-suggested {
+      border-color: var(--primary);
+      background: #f0fdfa;
+    }
+
+    .choice-icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 12px;
+      background: var(--primary-soft);
+      color: var(--primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      flex-shrink: 0;
+    }
+
+    .choice-body {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .choice-title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .choice-title {
+      font-size: 18px;
+      font-weight: 800;
+    }
+
+    .choice-badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--primary);
+      color: #ffffff;
+    }
+
+    .choice-desc {
+      margin-top: 3px;
+      font-size: 14px;
+      color: var(--text-muted);
+    }
+
+    .choice-arrow {
+      font-size: 20px;
+      color: var(--text-light);
+      font-weight: 700;
+    }
+
+    .back-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: none;
+      background: transparent;
+      color: var(--primary);
+      font-size: 15px;
+      font-weight: 700;
+      padding: 6px 2px;
+      cursor: pointer;
+      align-self: flex-start;
+    }
+
+    .inapp-warning {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--warning-soft);
+      border: 1px solid #fde68a;
+      color: #92400e;
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.45;
+    }
+
+    .inapp-warning.is-inapp-detected {
+      border-width: 2px;
+      border-color: #f59e0b;
+      box-shadow: 0 4px 12px rgba(245, 158, 11, 0.18);
+    }
+
+    .step-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .step-head {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .step-num {
+      width: 30px;
+      height: 30px;
+      border-radius: 999px;
+      background: var(--primary);
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .step-text {
+      font-size: 15.5px;
+      color: var(--text);
+      line-height: 1.48;
+    }
+
+    .step-svg-wrap {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+      overflow: hidden;
+    }
+
+    .step-svg-wrap svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .btn-primary-lg {
+      width: 100%;
+      min-height: 52px;
+      padding: 14px 18px;
+      border: none;
+      border-radius: 14px;
+      background: var(--primary);
+      color: #ffffff;
+      font-size: 16.5px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 6px 16px rgba(15, 118, 110, 0.25);
+    }
+
+    .btn-primary-lg:active { transform: scale(0.99); }
+    .btn-primary-lg:hover { background: var(--primary-hover); }
+
+    .btn-install-now {
+      width: 100%;
+      min-height: 50px;
+      padding: 12px 18px;
+      border: 2px solid var(--primary);
+      border-radius: 14px;
+      background: #f0fdfa;
+      color: var(--primary-text);
+      font-size: 16px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .sub-reset-wrap {
+      text-align: center;
+      margin-top: 4px;
+    }
+
+    .sub-reset-link {
+      border: none;
+      background: transparent;
+      color: var(--text-light);
+      font-size: 14px;
+      text-decoration: underline;
+      cursor: pointer;
+      padding: 6px 10px;
+    }
+
+    /* Owner Google Login Demo Screen */
+    .google-demo-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      padding: 26px 16px;
+      gap: 14px;
+    }
+
+    .spinner {
+      width: 44px;
+      height: 44px;
+      border: 4px solid var(--border);
+      border-top-color: var(--primary);
+      border-radius: 50%;
+      animation: spin 0.85s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* Modal Popup */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.56);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      z-index: 999;
+    }
+
+    .modal-backdrop.open { display: flex; }
+
+    .modal-box {
+      width: 100%;
+      max-width: 390px;
+      background: var(--surface);
+      border-radius: 18px;
+      padding: 22px 20px;
+      box-shadow: var(--shadow-lg);
+      text-align: center;
+      animation: fadeSlide 0.18s ease-out;
+    }
+
+    .modal-icon {
+      width: 56px;
+      height: 56px;
+      margin: 0 auto 12px;
+      border-radius: 999px;
+      background: var(--success-soft);
+      color: var(--success);
+      font-size: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .modal-title {
+      margin: 0 0 8px;
+      font-size: 19px;
+      font-weight: 800;
+      color: var(--text);
+    }
+
+    .modal-desc {
+      margin: 0 0 18px;
+      font-size: 15.5px;
+      color: var(--text-muted);
+      line-height: 1.5;
+    }
+
+    .modal-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="demo-shell">
+    <header class="demo-topbar">
+      <div class="demo-brand">
+        <img src="/icons/logo-v4.svg?v=15" alt="Sổ Lương" />
+        <div>
+          <div class="demo-brand-title">Sổ Lương</div>
+          <div class="demo-brand-sub">Hướng dẫn cài đặt lần đầu</div>
+        </div>
+      </div>
+      <span class="demo-pill">DEMO UI</span>
+    </header>
+
+    <!-- MÀN HÌNH 1: CHỌN THIẾT BỊ -->
+    <section id="screen-device" class="screen active" aria-label="Chọn điện thoại">
+      <div class="card">
+        <h1 class="hero-title">Bạn đang dùng điện thoại nào?</h1>
+        <p class="hero-sub">Chọn loại điện thoại để xem đúng hình hướng dẫn thêm icon <strong>Sổ Lương</strong> ra màn hình chính.</p>
+
+        <div class="choice-grid">
+          <button type="button" class="choice-btn" id="btn-device-iphone">
+            <div class="choice-icon">🍎</div>
+            <div class="choice-body">
+              <div class="choice-title-row">
+                <span class="choice-title">iPhone (Safari)</span>
+                <span class="choice-badge hidden" id="badge-suggest-iphone">Gợi ý cho máy của bạn</span>
+              </div>
+              <div class="choice-desc">Dùng trình duyệt Safari của iPhone / iPad</div>
+            </div>
+            <span class="choice-arrow">›</span>
+          </button>
+
+          <button type="button" class="choice-btn" id="btn-device-android">
+            <div class="choice-icon">🤖</div>
+            <div class="choice-body">
+              <div class="choice-title-row">
+                <span class="choice-title">Android (Chrome)</span>
+                <span class="choice-badge hidden" id="badge-suggest-android">Gợi ý cho máy của bạn</span>
+              </div>
+              <div class="choice-desc">Samsung, Oppo, Xiaomi, Vivo, Realme... dùng Google Chrome</div>
+            </div>
+            <span class="choice-arrow">›</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- MÀN HÌNH 3A: HƯỚNG DẪN IPHONE (SAFARI) -->
+    <section id="screen-ios" class="screen" aria-label="Hướng dẫn iPhone Safari">
+      <button type="button" class="back-link" data-go="screen-device">← Chọn lại điện thoại</button>
+
+      <div class="card" style="padding:16px 18px;">
+        <h1 class="hero-title" style="font-size:21px;">🍎 Thêm Sổ Lương trên iPhone (Safari)</h1>
+        <p class="hero-sub">Làm theo đúng 3 bước dưới đây để mở app nhanh như ứng dụng thật.</p>
+      </div>
+
+      <div class="inapp-warning" id="warn-inapp-ios">
+        <span>⚠️</span>
+        <span>Nếu đang mở trong Zalo / Facebook / Messenger, hãy bấm nút <strong>3 chấm</strong> và chọn <strong>Mở bằng Safari</strong> trước.</span>
+      </div>
+
+      <!-- iOS Bước 1 -->
+      <article class="step-card">
+        <div class="step-head">
+          <div class="step-num">1</div>
+          <div class="step-text">Mở link bằng <strong>Safari</strong>, nhìn xuống thanh dưới cùng và bấm biểu tượng <strong>Chia sẻ</strong> (hình vuông có mũi tên chỉ lên ↑).</div>
+        </div>
+        <div class="step-svg-wrap">
+          <svg viewBox="0 0 360 150" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Minh họa Safari bước 1">
+            <rect x="8" y="6" width="344" height="138" rx="18" fill="#ffffff" stroke="#cbd5e1" stroke-width="2" />
+            <rect x="24" y="20" width="312" height="58" rx="10" fill="#f1f5f9" />
+            <text x="180" y="54" text-anchor="middle" font-size="14" font-weight="700" fill="#475569" font-family="sans-serif">soluong.netlify.app</text>
+            <!-- Bottom Safari toolbar -->
+            <rect x="10" y="92" width="340" height="50" rx="14" fill="#f8fafc" stroke="#e2e8f0" />
+            <!-- Back & Forward -->
+            <path d="M46 117 L56 109 M46 117 L56 125" stroke="#94a3b8" stroke-width="2.5" stroke-linecap="round" fill="none" />
+            <path d="M98 109 L108 117 L98 125" stroke="#cbd5e1" stroke-width="2.5" stroke-linecap="round" fill="none" />
+            <!-- Share button (center) -->
+            <rect x="169" y="109" width="22" height="20" rx="3" fill="none" stroke="#0f766e" stroke-width="2.5" />
+            <path d="M180 118 L180 101 M174 107 L180 101 L186 107" stroke="#0f766e" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+            <!-- Bookmarks & Tabs -->
+            <rect x="242" y="108" width="18" height="18" rx="2" fill="none" stroke="#94a3b8" stroke-width="2" />
+            <rect x="298" y="108" width="16" height="16" rx="3" fill="none" stroke="#94a3b8" stroke-width="2" />
+            <!-- Red highlight circle + arrow -->
+            <circle cx="180" cy="114" r="24" fill="none" stroke="#dc2626" stroke-width="3.2" />
+            <path d="M228 74 L199 95" stroke="#dc2626" stroke-width="3.2" stroke-linecap="round" />
+            <path d="M201 86 L197 96 L208 95" stroke="#dc2626" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+            <rect x="220" y="54" width="112" height="24" rx="8" fill="#dc2626" />
+            <text x="276" y="70" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff" font-family="sans-serif">Bấm Chia sẻ</text>
+          </svg>
+        </div>
+      </article>
+
+      <!-- iOS Bước 2 -->
+      <article class="step-card">
+        <div class="step-head">
+          <div class="step-num">2</div>
+          <div class="step-text">Cuộn danh sách xuống dưới, chọn <strong>"Thêm vào MH chính"</strong> (Add to Home Screen — biểu tượng dấu cộng trong ô vuông).</div>
+        </div>
+        <div class="step-svg-wrap">
+          <svg viewBox="0 0 360 175" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Minh họa Safari bước 2">
+            <rect x="14" y="8" width="332" height="159" rx="16" fill="#ffffff" stroke="#cbd5e1" stroke-width="2" />
+            <!-- Other menu row -->
+            <rect x="28" y="20" width="304" height="38" rx="10" fill="#f8fafc" />
+            <text x="44" y="44" font-size="13.5" fill="#64748b" font-family="sans-serif">Sao chép đường liên kết</text>
+            <!-- Target row: Thêm vào MH chính -->
+            <rect x="28" y="68" width="304" height="52" rx="12" fill="#f0fdfa" stroke="#dc2626" stroke-width="3" />
+            <text x="44" y="99" font-size="15.5" font-weight="800" fill="#0f172a" font-family="sans-serif">Thêm vào MH chính</text>
+            <!-- Plus in square icon -->
+            <rect x="292" y="81" width="24" height="24" rx="5" fill="none" stroke="#0f766e" stroke-width="2.4" />
+            <path d="M304 87 L304 99 M298 93 L310 93" stroke="#0f766e" stroke-width="2.4" stroke-linecap="round" />
+            <!-- Other menu row below -->
+            <rect x="28" y="128" width="304" height="30" rx="8" fill="#f8fafc" />
+            <text x="44" y="148" font-size="13" fill="#94a3b8" font-family="sans-serif">Thêm dấu trang...</text>
+            <!-- Arrow pointing to row -->
+            <path d="M262 34 L286 72" stroke="#dc2626" stroke-width="3" stroke-linecap="round" />
+            <path d="M277 69 L287 74 L287 63" stroke="#dc2626" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+          </svg>
+        </div>
+      </article>
+
+      <!-- iOS Bước 3 -->
+      <article class="step-card">
+        <div class="step-head">
+          <div class="step-num">3</div>
+          <div class="step-text">Giữ nguyên tên <strong>"Sổ Lương"</strong> rồi bấm <strong>"Thêm"</strong> (Add) ở góc trên bên phải. Icon sẽ hiện ngay trên màn hình chính.</div>
+        </div>
+        <div class="step-svg-wrap">
+          <svg viewBox="0 0 360 150" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Minh họa Safari bước 3">
+            <rect x="12" y="8" width="336" height="134" rx="16" fill="#ffffff" stroke="#cbd5e1" stroke-width="2" />
+            <!-- Top nav bar -->
+            <text x="32" y="38" font-size="14" fill="#64748b" font-family="sans-serif">Hủy</text>
+            <text x="172" y="38" text-anchor="middle" font-size="14.5" font-weight="800" fill="#0f172a" font-family="sans-serif">Thêm vào MH chính</text>
+            <rect x="274" y="16" width="60" height="32" rx="10" fill="#eff6ff" stroke="#dc2626" stroke-width="3" />
+            <text x="304" y="37" text-anchor="middle" font-size="14.5" font-weight="800" fill="#2563eb" font-family="sans-serif">Thêm</text>
+            <!-- Red arrow pointing to Thêm -->
+            <path d="M254 78 L286 48" stroke="#dc2626" stroke-width="3.2" stroke-linecap="round" />
+            <path d="M276 47 L287 47 L285 57" stroke="#dc2626" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+            <!-- App Preview Card -->
+            <rect x="26" y="64" width="218" height="62" rx="12" fill="#f8fafc" stroke="#e2e8f0" />
+            <rect x="38" y="75" width="40" height="40" rx="10" fill="#0f766e" />
+            <text x="58" y="101" text-anchor="middle" font-size="16" font-weight="800" fill="#ffffff" font-family="sans-serif">SL</text>
+            <text x="90" y="93" font-size="15" font-weight="800" fill="#0f172a" font-family="sans-serif">Sổ Lương</text>
+            <text x="90" y="112" font-size="12" fill="#64748b" font-family="sans-serif">soluong.netlify.app</text>
+          </svg>
+        </div>
+      </article>
+
+      <button type="button" class="btn-primary-lg" data-confirm-added="Safari">Tôi đã thêm ra màn hình chính</button>
+      <div class="sub-reset-wrap">
+        <button type="button" class="sub-reset-link" data-go="screen-device">Quay lại</button>
+      </div>
+    </section>
+
+    <!-- MÀN HÌNH 3B: HƯỚNG DẪN ANDROID (CHROME) -->
+    <section id="screen-android" class="screen" aria-label="Hướng dẫn Android Chrome">
+      <button type="button" class="back-link" data-go="screen-device">← Chọn lại điện thoại</button>
+
+      <div class="card" style="padding:16px 18px;">
+        <h1 class="hero-title" style="font-size:21px;">🤖 Thêm Sổ Lương trên Android (Chrome)</h1>
+        <p class="hero-sub">Làm theo 3 bước dưới đây để cài icon Sổ Lương lên màn hình chính.</p>
+      </div>
+
+      <div class="inapp-warning" id="warn-inapp-android">
+        <span>⚠️</span>
+        <span>Nếu đang mở trong Zalo / Facebook / Messenger, hãy bấm nút <strong>3 chấm</strong> và chọn <strong>Mở bằng Chrome</strong> trước.</span>
+      </div>
+
+      <!-- Android Bước 1 -->
+      <article class="step-card">
+        <div class="step-head">
+          <div class="step-num">1</div>
+          <div class="step-text">Mở link bằng <strong>Google Chrome</strong>, bấm nút <strong>Menu (⋮)</strong> ở góc trên bên phải màn hình.</div>
+        </div>
+        <div class="step-svg-wrap">
+          <svg viewBox="0 0 360 135" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Minh họa Chrome bước 1">
+            <rect x="8" y="8" width="344" height="118" rx="16" fill="#ffffff" stroke="#cbd5e1" stroke-width="2" />
+            <!-- Chrome top address bar -->
+            <rect x="10" y="10" width="340" height="54" rx="12" fill="#f8fafc" stroke="#e2e8f0" />
+            <rect x="24" y="21" width="248" height="32" rx="16" fill="#e2e8f0" />
+            <text x="42" y="42" font-size="13.5" font-weight="700" fill="#475569" font-family="sans-serif">🔒 soluong.netlify.app</text>
+            <!-- 3 dots menu button -->
+            <circle cx="318" cy="28" r="2.6" fill="#0f172a" />
+            <circle cx="318" cy="37" r="2.6" fill="#0f172a" />
+            <circle cx="318" cy="46" r="2.6" fill="#0f172a" />
+            <!-- Red circle + arrow -->
+            <circle cx="318" cy="37" r="19" fill="none" stroke="#dc2626" stroke-width="3.2" />
+            <path d="M254 90 L300 54" stroke="#dc2626" stroke-width="3.2" stroke-linecap="round" />
+            <path d="M291 53 L301 53 L299 63" stroke="#dc2626" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+            <rect x="150" y="82" width="106" height="26" rx="8" fill="#dc2626" />
+            <text x="203" y="99" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff" font-family="sans-serif">Bấm Menu (⋮)</text>
+          </svg>
+        </div>
+      </article>
+
+      <!-- Android Bước 2 -->
+      <article class="step-card">
+        <div class="step-head">
+          <div class="step-num">2</div>
+          <div class="step-text">Chọn <strong>"Cài đặt và tạo lối tắt"</strong>.</div>
+        </div>
+        <div class="step-svg-wrap">
+          <svg viewBox="0 0 360 172" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Minh họa Chrome bước 2">
+            <rect x="100" y="8" width="248" height="156" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="2" />
+            <text x="120" y="34" font-size="13" fill="#64748b" font-family="sans-serif">Chia sẻ...</text>
+            <text x="120" y="60" font-size="13" fill="#64748b" font-family="sans-serif">Tìm trong trang</text>
+            <!-- Highlighted Chrome menu item -->
+            <rect x="108" y="72" width="232" height="46" rx="10" fill="#f0fdfa" stroke="#dc2626" stroke-width="3" />
+            <text x="122" y="100" font-size="14" font-weight="800" fill="#0f172a" font-family="sans-serif">Cài đặt và tạo lối tắt</text>
+            <text x="120" y="142" font-size="13" fill="#94a3b8" font-family="sans-serif">Trang web cho máy tính</text>
+            <!-- Arrow from left -->
+            <path d="M24 95 L98 95" stroke="#dc2626" stroke-width="3.2" stroke-linecap="round" />
+            <path d="M90 88 L100 95 L90 102" stroke="#dc2626" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+          </svg>
+        </div>
+      </article>
+
+      <!-- Android Bước 3 -->
+      <article class="step-card">
+        <div class="step-head">
+          <div class="step-num">3</div>
+          <div class="step-text">Bấm <strong>"Cài đặt"</strong> / <strong>"Thêm"</strong> để xác nhận. Icon <strong>Sổ Lương</strong> sẽ xuất hiện trên màn hình chính.</div>
+        </div>
+        <div class="step-svg-wrap">
+          <svg viewBox="0 0 360 150" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Minh họa Chrome bước 3">
+            <rect x="26" y="10" width="308" height="130" rx="16" fill="#ffffff" stroke="#cbd5e1" stroke-width="2" />
+            <rect x="44" y="28" width="42" height="42" rx="10" fill="#0f766e" />
+            <text x="65" y="55" text-anchor="middle" font-size="16" font-weight="800" fill="#ffffff" font-family="sans-serif">SL</text>
+            <text x="98" y="45" font-size="15.5" font-weight="800" fill="#0f172a" font-family="sans-serif">Cài đặt ứng dụng?</text>
+            <text x="98" y="65" font-size="13" fill="#64748b" font-family="sans-serif">Sổ Lương · soluong.netlify.app</text>
+            <!-- Dialog buttons -->
+            <text x="192" y="114" font-size="14" font-weight="700" fill="#64748b" font-family="sans-serif">Hủy</text>
+            <rect x="236" y="90" width="84" height="36" rx="10" fill="#0f766e" stroke="#dc2626" stroke-width="3" />
+            <text x="278" y="113" text-anchor="middle" font-size="14" font-weight="800" fill="#ffffff" font-family="sans-serif">Cài đặt</text>
+            <!-- Arrow pointing to Cài đặt -->
+            <path d="M126 112 L226 108" stroke="#dc2626" stroke-width="3" stroke-linecap="round" />
+            <path d="M218 102 L228 108 L219 115" stroke="#dc2626" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+          </svg>
+        </div>
+      </article>
+
+      <button type="button" id="btn-android-install-now" class="btn-install-now" style="display:none;">📲 Cài app ngay</button>
+      <button type="button" class="btn-primary-lg" data-confirm-added="Chrome">Tôi đã thêm ra màn hình chính</button>
+      <div class="sub-reset-wrap">
+        <button type="button" class="sub-reset-link" data-go="screen-device">Quay lại</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- POPUP XÁC NHẬN SAU KHI THÊM ICON -->
+  <div id="demo-modal-backdrop" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="demo-modal-title">
+    <div class="modal-box">
+      <div class="modal-icon">✓</div>
+      <h2 id="demo-modal-title" class="modal-title">Đã sẵn sàng!</h2>
+      <p id="demo-modal-desc" class="modal-desc"></p>
+      <div class="modal-actions">
+        <button type="button" id="btn-demo-modal-close" class="btn-primary-lg">Đã hiểu</button>
+        <button type="button" id="btn-demo-modal-restart" class="sub-reset-link">Quay lại chọn từ đầu</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      let deferredInstallPrompt = null;
+
+      function showScreen(id) {
+        document.querySelectorAll('.screen').forEach(function (el) {
+          el.classList.toggle('active', el.id === id);
+        });
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+
+      // Auto-detect OS & In-App Browser (Zalo / Facebook / Messenger)
+      const ua = navigator.userAgent || '';
+      const isIOS = /iPhone|iPad|iPod/i.test(ua);
+      const isAndroid = /Android/i.test(ua);
+      const isInApp = /Zalo|FBAN|FBAV|Messenger|Instagram|Line/i.test(ua);
+
+      if (isIOS) {
+        document.getElementById('btn-device-iphone').classList.add('is-suggested');
+        document.getElementById('badge-suggest-iphone').classList.remove('hidden');
+      } else if (isAndroid) {
+        document.getElementById('btn-device-android').classList.add('is-suggested');
+        document.getElementById('badge-suggest-android').classList.remove('hidden');
+      }
+
+      if (isInApp) {
+        document.getElementById('warn-inapp-ios').classList.add('is-inapp-detected');
+        document.getElementById('warn-inapp-android').classList.add('is-inapp-detected');
+      }
+
+      document.getElementById('btn-device-iphone').addEventListener('click', function () {
+        showScreen('screen-ios');
+      });
+
+      document.getElementById('btn-device-android').addEventListener('click', function () {
+        showScreen('screen-android');
+      });
+
+      document.querySelectorAll('[data-go]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          showScreen(btn.getAttribute('data-go'));
+        });
+      });
+
+      // Chrome Android beforeinstallprompt support
+      const installBtn = document.getElementById('btn-android-install-now');
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+        if (installBtn) installBtn.style.display = 'block';
+      });
+
+      if (installBtn) {
+        installBtn.addEventListener('click', async function () {
+          if (!deferredInstallPrompt) return;
+          deferredInstallPrompt.prompt();
+          try {
+            await deferredInstallPrompt.userChoice;
+          } catch (err) { /* ignore */ }
+          deferredInstallPrompt = null;
+          installBtn.style.display = 'none';
+        });
+      }
+
+      // Confirmation modal
+      const modalBackdrop = document.getElementById('demo-modal-backdrop');
+      const modalDesc = document.getElementById('demo-modal-desc');
+
+      document.querySelectorAll('[data-confirm-added]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const browserName = btn.getAttribute('data-confirm-added') || 'Safari';
+          modalDesc.innerHTML =
+            'Hãy thoát <strong>' +
+            browserName +
+            '</strong> và mở lại bằng icon <strong>Sổ Lương</strong> trên màn hình chính để đăng nhập.';
+          modalBackdrop.classList.add('open');
+        });
+      });
+
+      document.getElementById('btn-demo-modal-close').addEventListener('click', function () {
+        modalBackdrop.classList.remove('open');
+      });
+
+      document.getElementById('btn-demo-modal-restart').addEventListener('click', function () {
+        modalBackdrop.classList.remove('open');
+        showScreen('screen-device');
+      });
+
+      modalBackdrop.addEventListener('click', function (e) {
+        if (e.target === modalBackdrop) modalBackdrop.classList.remove('open');
+      });
+    })();
+  </script>
+</body>
+</html>
