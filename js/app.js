@@ -24186,7 +24186,8 @@
           ? '<div class="banner banner-warning mb-3"><span>📡 <strong>Cần có mạng để chấm công.</strong> Vui lòng bật Wi-Fi hoặc 4G rồi thử lại.</span></div>'
           : '') +
         (function () {
-          const todayAttISO = utils.todayISO();
+          if (!isAttendanceAdvancedEnabled(state)) return '';
+          const todayAttISO = typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO();
           const attTarget = typeof resolveAttendanceActionForNow === 'function'
             ? resolveAttendanceActionForNow(emp.id)
             : { type: getNextAttendanceTypeForToday(emp.id, todayAttISO), dateISO: todayAttISO };
@@ -24709,6 +24710,30 @@
   let attendanceSubmitInFlight = false;
   let pendingNfcConsumed = false;
   const ATTENDANCE_DEDUP_WINDOW_MS = 60 * 1000;
+  const ATTENDANCE_MIN_IN_TO_OUT_MINUTES = 30;
+
+  function getAttendanceMinInToOutMs() {
+    const rawMin = state && state.settings ? Number(state.settings.attendanceMinInToOutMinutes) : NaN;
+    const mins = Number.isFinite(rawMin) && rawMin > 0 ? rawMin : ATTENDANCE_MIN_IN_TO_OUT_MINUTES;
+    return Math.round(mins * 60 * 1000);
+  }
+
+  function findLastInLogOnDate(logs, empId, dateISO) {
+    const list = (Array.isArray(logs) ? logs : [])
+      .filter(function (x) {
+        if (!x || x.dateISO !== dateISO || x.type !== 'in') return false;
+        if (empId && x.employeeId && String(x.employeeId) !== String(empId)) return false;
+        return true;
+      })
+      .slice()
+      .sort(function (a, b) {
+        const ta = a && a.createdAt ? Date.parse(a.createdAt) : 0;
+        const tb = b && b.createdAt ? Date.parse(b.createdAt) : 0;
+        if (Number.isFinite(tb) && Number.isFinite(ta) && tb !== ta) return tb - ta;
+        return String((b && b.timeText) || '').localeCompare(String((a && a.timeText) || ''));
+      });
+    return list.length ? list[0] : null;
+  }
 
   async function submitUnifiedEmployeeAttendance(opts) {
     if (attendanceSubmitInFlight) {
@@ -24764,6 +24789,27 @@
           if (typeof o.onBlocked === 'function') o.onBlocked();
           utils.showToast('Bạn chưa chấm công vào ngày ' + dateText + '. Vui lòng chấm công vào trước.', 'warning', 5000);
           return { ok: false, blocked: true, reason: 'missing_in' };
+        }
+        if (!isAttendanceAdvancedEnabled(state)) {
+          const minInOutMs = getAttendanceMinInToOutMs();
+          const lastInLog = findLastInLogOnDate(currentLogs, empId, todayISO);
+          if (lastInLog && minInOutMs > 0) {
+            const inCreatedMs = lastInLog.createdAt ? Date.parse(lastInLog.createdAt) : NaN;
+            const elapsedMs = Number.isFinite(inCreatedMs) ? (now.getTime() - inCreatedMs) : NaN;
+            if (Number.isFinite(elapsedMs) && elapsedMs >= 0 && elapsedMs < minInOutMs) {
+              const minMinutes = Math.max(1, Math.round(minInOutMs / 60000));
+              const inTimeLabel = String(lastInLog.timeText || '').trim() || '--:--';
+              const msg = 'Bạn vừa chấm vào lúc ' + inTimeLabel + ', chưa đủ ' + minMinutes + ' phút để chấm về.';
+              if (typeof o.onBlocked === 'function') o.onBlocked();
+              utils.showToast(msg, 'warning', 5000);
+              openModal({
+                title: '⏳ Chưa đủ thời gian để chấm về',
+                bodyHTML: '<p class="mb-0">' + utils.escapeHTML(msg) + '</p>',
+                buttons: [{ label: 'Đã hiểu', className: 'btn-primary' }]
+              });
+              return { ok: false, blocked: true, reason: 'too_soon_after_in' };
+            }
+          }
         }
         if (isAttendanceAdvancedEnabled(state) && !isTodayStaffDayClosed(empId, todayISO)) {
           if (typeof o.onBlocked === 'function') o.onBlocked();
@@ -24969,21 +25015,75 @@
       return { ok: false, error: 'offline' };
     }
     const empId = uiState.employeePortalEmpId || '';
-    const res = await submitUnifiedEmployeeAttendance({
-      empId: empId,
-      method: 'nfc',
-      token: token,
-      now: new Date()
-    });
-    if (res && res.ok) {
-      if (uiState.employeePortalMode || uiState.activeTab === 'employee-portal') {
-        renderEmployeePortal();
+    const runNfcSubmit = async function () {
+      const res = await submitUnifiedEmployeeAttendance({
+        empId: empId,
+        method: 'nfc',
+        token: token,
+        now: new Date()
+      });
+      if (res && res.ok) {
+        if (uiState.employeePortalMode || uiState.activeTab === 'employee-portal') {
+          renderEmployeePortal();
+        }
+        showAttendanceScanResultModal(res);
+      } else if (res && res.error) {
+        utils.showToast('Lỗi lưu Supabase: ' + res.error, 'error', 6000);
       }
-      showAttendanceScanResultModal(res);
-    } else if (res && res.error) {
-      utils.showToast('Lỗi lưu Supabase: ' + res.error, 'error', 6000);
+      return res;
+    };
+
+    if (!isAttendanceAdvancedEnabled(state)) {
+      const supaSyncNfc = App.supabaseSync || null;
+      const supaAuthNfc = supaSyncNfc && supaSyncNfc.authState ? supaSyncNfc.authState : null;
+      if (supaSyncNfc && typeof supaSyncNfc.loadAttendanceLogs === 'function') {
+        try { await supaSyncNfc.loadAttendanceLogs({}); } catch (e) { /* ignore */ }
+      }
+      const nfcNow = new Date();
+      const resolvedNfc = resolveAttendanceActionForNow(empId, nfcNow);
+      if (resolvedNfc.type === 'out') {
+        const logsNfc = (supaAuthNfc && Array.isArray(supaAuthNfc.attendanceLogs) && supaAuthNfc.attendanceLogs.length)
+          ? supaAuthNfc.attendanceLogs
+          : (Array.isArray(state && state.attendanceLogs) ? state.attendanceLogs : []);
+        const lastInLogNfc = findLastInLogOnDate(logsNfc, empId, resolvedNfc.dateISO);
+        const minInOutMs = getAttendanceMinInToOutMs();
+        const inMs = lastInLogNfc && lastInLogNfc.createdAt ? Date.parse(lastInLogNfc.createdAt) : NaN;
+        const elapsedNfc = Number.isFinite(inMs) ? (nfcNow.getTime() - inMs) : NaN;
+        if (lastInLogNfc && Number.isFinite(elapsedNfc) && elapsedNfc >= 0 && elapsedNfc < minInOutMs) {
+          return await runNfcSubmit();
+        }
+        return await new Promise(function (resolve) {
+          let settled = false;
+          openModal({
+            title: '📶 Xác nhận chấm công Ra về (OUT)',
+            bodyHTML:
+              '<p class="mb-0">Bạn vừa chạm thẻ NFC để chấm công <strong>Ra về (OUT)</strong> lúc <strong>' +
+              utils.escapeHTML(resolvedNfc.timeText) +
+              '</strong>. Xác nhận ghi nhận?</p>',
+            buttons: [
+              {
+                label: 'Hủy (chạm nhầm)',
+                className: 'btn-outline',
+                onClick: function (close) {
+                  close();
+                  if (!settled) { settled = true; resolve({ ok: false, blocked: true, reason: 'cancelled' }); }
+                }
+              },
+              {
+                label: '✓ Xác nhận Ra về',
+                className: 'btn-primary',
+                onClick: async function (close) {
+                  close();
+                  const r = await runNfcSubmit();
+                  if (!settled) { settled = true; resolve(r); }
+                }
+              }
+            ]
+          });
+        });
+      }
     }
-    return res;
+    return await runNfcSubmit();
   }
 
   async function processPendingNfcCheckInIfReady() {
@@ -35519,8 +35619,9 @@
               return;
             }
             const checkEmpId = uiState.employeePortalEmpId || '';
-            const checkTodayISO = utils.todayISO();
+            const checkTodayISO = typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO();
             if (
+              isAttendanceAdvancedEnabled(state) &&
               getNextAttendanceTypeForToday(checkEmpId, checkTodayISO) === 'out' &&
               !isTodayStaffDayClosed(checkEmpId, checkTodayISO)
             ) {
