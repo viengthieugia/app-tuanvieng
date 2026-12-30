@@ -82,6 +82,11 @@ html {
   background-color: var(--bg);
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 html, body {
   margin: 0;
   padding: 0;
@@ -97,6 +102,7 @@ html, body {
   touch-action: pan-x pan-y;
   -ms-touch-action: pan-x pan-y;
   -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 @media (hover: none) and (pointer: coarse) {
@@ -2223,6 +2229,8 @@ body.is-staff-manager .emp-portal-tabs-bar {
   bottom: 0;
   left: 0;
   right: 0;
+  width: 100%;
+  box-sizing: border-box;
   z-index: 45;
   height: calc(66px + env(safe-area-inset-bottom, 0px));
   padding: 0 0 env(safe-area-inset-bottom, 0px);
@@ -2350,8 +2358,8 @@ body.is-staff-manager .emp-portal-tabs-bar {
 
 .mobile-nav .nav-label {
   position: absolute;
-  left: 0;
-  right: 0;
+  left: 2px;
+  right: 2px;
   bottom: 5.5px;
   text-align: center;
   font-size: 11px;
@@ -2359,7 +2367,16 @@ body.is-staff-manager .emp-portal-tabs-bar {
   font-weight: 500;
   color: #8A93A2;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   transition: color 0.24s ease;
+}
+
+@media (max-width: 400px) {
+  .mobile-nav .nav-label {
+    font-size: 10px;
+    letter-spacing: -0.02em;
+  }
 }
 
 .mobile-nav .nav-btn.active .nav-icon {
@@ -2412,7 +2429,7 @@ body.is-staff-manager .emp-portal-tabs-bar {
   right: 0;
   height: 64px;
   display: grid;
-  grid-template-columns: 1fr 1fr 94px 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 90px minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
   padding: 0 6px;
   z-index: 10;
@@ -2424,8 +2441,11 @@ body.is-staff-manager .emp-portal-tabs-bar {
   appearance: none;
   border: none;
   background: transparent;
-  padding: 4px 0 2px;
+  padding: 4px 2px 2px;
   margin: 0;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2462,6 +2482,20 @@ body.is-staff-manager .emp-portal-tabs-bar {
   font-weight: 500;
   color: #8A93A2;
   white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 400px) {
+  .mobile-top-content {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 80px minmax(0, 1fr) minmax(0, 1fr);
+    padding: 0 4px;
+  }
+  .mtb-label {
+    font-size: 10px;
+    letter-spacing: -0.01em;
+  }
 }
 
 .mtb-btn.is-active .mtb-label {
@@ -2507,8 +2541,10 @@ body.is-staff-manager .emp-portal-tabs-bar {
 
 .mobile-top-salon-row {
   display: flex;
+  align-items: center;
   justify-content: center;
-  margin-top: 18px;
+  gap: 6px;
+  margin-top: 24px;
   padding: 0 12px;
   position: relative;
   z-index: 4;
@@ -2528,6 +2564,7 @@ body.is-staff-manager .emp-portal-tabs-bar {
   font-size: 12.5px;
   font-weight: 800;
   letter-spacing: -0.01em;
+  min-width: 0;
   max-width: 100%;
   line-height: 1.25;
   text-align: center;
@@ -2750,7 +2787,8 @@ body.is-staff-manager .emp-portal-tabs-bar {
 }
 
 .notif-bell-btn-mobile {
-  margin-left: 6px;
+  flex-shrink: 0;
+  margin-left: 0;
   padding: 4px 8px;
   min-height: 28px;
   border-radius: 999px;
@@ -7969,12 +8007,10 @@ body.is-admin-dashboard .app-main {
   max-width: 720px;
   min-height: 100dvh;
   margin: 0 auto;
-  padding: calc(48px + env(safe-area-inset-top, 0px)) 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  padding: calc(20px + max(28px, env(safe-area-inset-top, 0px))) 16px calc(16px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
   box-sizing: border-box;
 }
 
@@ -8122,17 +8158,18 @@ body.is-admin-dashboard .app-main {
 }
 
 .admin-salon-tile-name {
-  font-size: 15.5px;
+  font-size: clamp(12.5px, 3.5vw, 15.5px);
   font-weight: 700;
   color: var(--text);
-  line-height: 1.3;
+  line-height: 1.25;
   max-width: 100%;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   text-overflow: ellipsis;
-  word-break: break-word;
+  word-break: normal;
+  overflow-wrap: break-word;
 }
 
 .admin-action-tile.is-editing {
@@ -8249,6 +8286,40 @@ body.is-admin-dashboard .app-main {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+@media (max-width: 430px) {
+  .admin-home-wrap {
+    padding: calc(16px + max(28px, env(safe-area-inset-top, 0px))) 12px calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+  .admin-salon-grid-3 {
+    gap: 8px;
+  }
+  .admin-salon-tile {
+    padding: 10px 6px;
+  }
+  .admin-salon-tile-net {
+    font-size: clamp(11.5px, 3.2vw, 13px);
+  }
+  .admin-row-3 {
+    gap: 8px;
+  }
+  .admin-home-lower .admin-action-tile {
+    padding: 8px 4px;
+    height: auto;
+    min-height: 50px;
+    max-height: none;
+  }
+  .admin-action-tile-label {
+    font-size: clamp(11px, 3vw, 12.5px);
+    line-height: 1.2;
+    white-space: normal;
+    word-break: normal;
+    overflow-wrap: break-word;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
 }
 
 .admin-action-tile-sub {
