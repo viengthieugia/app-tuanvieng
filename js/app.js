@@ -356,6 +356,21 @@
     return false;
   }
 
+  function isAttendanceModeEnabled(st) {
+    const target = st || state;
+    return Boolean(target && target.settings && target.settings.attendanceModeEnabled === true);
+  }
+
+  function isAttendanceAdvancedEnabled(st) {
+    const target = st || state;
+    return Boolean(
+      isAttendanceModeEnabled(target) &&
+      target &&
+      target.settings &&
+      target.settings.attendanceAdvancedEnabled === true
+    );
+  }
+
   function resolveBackupOrderActor() {
     const supaA = App.supabaseSync ? App.supabaseSync.authState : null;
     if (supaA && supaA.mode === 'owner') {
@@ -2894,6 +2909,9 @@
         ? 'Chuyển sang chế độ làm việc cá nhân'
         : 'Đã tạm khóa (Chủ salon đang ở mục Nhân viên nghỉ việc)';
     }
+    if (typeof updateOwnerCloseNotifBellUI === 'function') {
+      updateOwnerCloseNotifBellUI();
+    }
     const exitPortalBtn = document.getElementById('btn-exit-employee-portal');
     if (exitPortalBtn) {
       const showExitPortalBtn = Boolean(
@@ -3043,6 +3061,13 @@
       mobileLogoutBtn.classList.toggle('hidden', !showMobileLogout);
     }
     syncKioskThemeClass();
+
+    const attNavEnabled = isAttendanceModeEnabled(state) || isKioskModeActive();
+    document.body.classList.toggle('is-attendance-disabled', !attNavEnabled);
+    document.querySelectorAll('.nav-btn[data-tab="attendance"]').forEach(function (b) {
+      b.classList.toggle('hidden', !attNavEnabled);
+      b.disabled = !attNavEnabled;
+    });
 
     // System banners (wait until Supabase auth/sync finishes initializing to avoid transient flash on reload)
     syncTrialCountdownTimer();
@@ -4534,7 +4559,8 @@
           return {
             id: emp.id,
             name: emp.name || 'Nhân viên',
-            amount: Math.max(staffRev, dailyRev)
+            amount: Math.max(staffRev, dailyRev),
+            isClosed: Boolean(staffRec && staffRec.isClosed === true)
           };
         });
         const isExpanded = Boolean(uiState.overviewTodayDetailExpanded);
@@ -4551,7 +4577,12 @@
                 .map(function (r) {
                   return (
                     '<div class="overview-today-detail-item">' +
-                    '  <span class="overview-today-detail-name" title="' + utils.escapeHTML(r.name) + '">' + utils.escapeHTML(r.name) + '</span>' +
+                    '  <span class="overview-today-detail-name" title="' + utils.escapeHTML(r.name) + '">' +
+                    (r.isClosed
+                      ? '<span class="overview-today-closed-tick" title="Đã chốt sổ ngày hôm nay" aria-label="Đã chốt sổ">✓</span>'
+                      : '') +
+                    utils.escapeHTML(r.name) +
+                    '</span>' +
                     '  <strong class="overview-today-detail-amt money ' + (r.amount > 0 ? 'text-primary' : 'text-muted') + '">' + utils.formatPLN(r.amount, true) + '</strong>' +
                     '</div>'
                   );
@@ -9298,6 +9329,7 @@
             const pmLbl = it.paymentMethod === 'card' ? 'Thẻ' : 'TM';
             const tipPmLbl = it.tipPaymentMethod === 'card' ? 'Thẻ' : 'TM';
             const tipVal = Math.max(0, Math.trunc(Number(it.tip) || 0));
+            const custNote = it.customerNote ? String(it.customerNote).trim() : '';
             const maxEdits = Math.max(1, Math.trunc(Number(it.maxEdits) || 10));
             const editCount = Math.trunc(Number(it.editCount) || 0);
             const remEdits = Math.max(0, maxEdits - editCount);
@@ -9327,6 +9359,12 @@
               '      · <span class="text-muted">' + (remEdits > 0 ? 'Còn ' + remEdits + ' lần sửa' : 'Đã hết lượt sửa') + '</span>' +
               '    </div>' +
               (srcLabel ? '<div class="small text-muted" style="margin-top:2px">' + utils.escapeHTML(srcLabel) + '</div>' : '') +
+              (custNote
+                ? '<div class="small text-muted" style="margin-top:3px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+                  '  <span>📝 Có ghi chú</span>' +
+                  '  <button type="button" class="btn btn-xs btn-outline" data-action="mgr-backup-view-item-note" data-emp-id="' + utils.escapeHTML(emp.id) + '" data-item-id="' + utils.escapeHTML(it.id || '') + '" data-date="' + utils.escapeHTML(todayISO) + '">👁️ Xem</button>' +
+                  '</div>'
+                : '') +
               '  </div>' +
               '  <div class="btn-group" style="flex-shrink:0">' +
               '    <button type="button" class="btn btn-xs btn-outline" data-action="mgr-backup-edit-item" data-emp-id="' + utils.escapeHTML(emp.id) + '" data-item-id="' + utils.escapeHTML(it.id) + '"' + (isEditDisabled ? ' disabled' : '') + '>✏️ Chỉnh sửa</button>' +
@@ -9532,7 +9570,13 @@
           '  </div>' +
           '</details>' +
           buildManagerBackupStaffLogCardHTML(activeEmps, utils.todayISO()) +
-          buildManagerBackupTodayHistoryCardHTML(activeEmps, utils.todayISO())
+          buildManagerBackupTodayHistoryCardHTML(activeEmps, utils.todayISO()) +
+          '<div class="card mb-3 owner-batch-close-actions-card">' +
+          '  <div class="btn-group" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">' +
+          '    <button type="button" class="btn btn-primary btn-sm" data-action="owner-open-batch-close-day">✓ Chốt sổ ngày</button>' +
+          '    <button type="button" class="btn btn-outline btn-sm" data-action="owner-open-batch-undo-close-day">↩️ Sửa chốt sổ</button>' +
+          '  </div>' +
+          '</div>'
         : '') +
       (!isMgrDaily
         ? '<div class="page-header">' +
@@ -13308,20 +13352,27 @@
         '</div>'
       : '';
 
+    const salonAttEnabled = isAttendanceModeEnabled(state);
     rootEl.innerHTML =
       '<details class="card payroll-accordion mb-3" id="salon-attendance-accordion"' +
-      (uiState.salonAttendanceOpen ? ' open' : '') +
+      (salonAttEnabled && uiState.salonAttendanceOpen ? ' open' : '') +
       '>' +
       '  <summary class="payroll-accordion-summary">' +
-      '    <h3 class="card-title">' + renderAppIcon('attendance') + ' Chấm công</h3>' +
+      '    <h3 class="card-title">' + renderAppIcon('attendance') + ' Chấm công' +
+      (!salonAttEnabled ? ' <span class="badge badge-neutral" style="margin-left:6px">Đang tắt</span>' : '') +
+      '</h3>' +
       '    <span class="payroll-accordion-meta">' +
-      '      <span class="payroll-accordion-arrow" aria-hidden="true">▼</span>' +
+      (!salonAttEnabled
+        ? '<span class="small text-muted">Đang tắt</span>'
+        : '<span class="payroll-accordion-arrow" aria-hidden="true">▼</span>') +
       '    </span>' +
       '  </summary>' +
-      '  <div class="payroll-accordion-body" id="salon-attendance-body"></div>' +
-      '  <div class="payroll-accordion-footer">' +
-      '    <button type="button" class="btn btn-outline btn-sm" data-action="collapse-accordion" data-target="salon-attendance-accordion">▲ Thu gọn</button>' +
-      '  </div>' +
+      (salonAttEnabled
+        ? '  <div class="payroll-accordion-body" id="salon-attendance-body"></div>' +
+          '  <div class="payroll-accordion-footer">' +
+          '    <button type="button" class="btn btn-outline btn-sm" data-action="collapse-accordion" data-target="salon-attendance-accordion">▲ Thu gọn</button>' +
+          '  </div>'
+        : '  <div class="payroll-accordion-body"><div class="small text-muted" style="padding:8px 0">Chế độ chấm công hiện <strong>Đang tắt</strong>. Vào tab <strong>Cài đặt → Chế độ chấm công</strong> để bật lại.</div></div>') +
       '</details>' +
       '<div class="page-header">' +
       '  <div>' +
@@ -13580,7 +13631,7 @@
     });
     bindDailySplitRevenueInputs(rootEl);
     const salonAttAcc = document.getElementById('salon-attendance-accordion');
-    if (salonAttAcc) {
+    if (salonAttAcc && salonAttEnabled) {
       salonAttAcc.addEventListener('toggle', function () {
         uiState.salonAttendanceOpen = Boolean(salonAttAcc.open);
         if (uiState.salonAttendanceOpen) {
@@ -13896,82 +13947,118 @@
           })() +
           '  </div>' +
           '</div>' +
-          '<div class="card mb-3" id="settings-attendance-card">' +
-          '  <div class="card-header" style="margin-bottom:10px">' +
-          '    <h3 class="card-title">⏱️ Cài đặt chấm công</h3>' +
-          '  </div>' +
-          '  <div class="icon-pack-accordion-btn" style="cursor:default;flex-wrap:wrap;gap:8px">' +
-          '    <span class="icon-pack-acc-left">' +
-          '      <span class="fw-bold">🔐 Mật khẩu máy chấm công</span>' +
-          '      <span class="small text-muted">Lưu riêng theo salon hiện tại (6 chữ số)</span>' +
-          '    </span>' +
-          '    <div class="btn-group">' +
-          '      <button type="button" class="btn btn-outline btn-xs" data-action="kiosk-change-pin"' + (isLockedInspectView ? ' disabled' : '') + '>Đổi mật khẩu</button>' +
-          '      <button type="button" class="btn btn-outline btn-xs" data-action="kiosk-reset-pin"' + (isLockedInspectView ? ' disabled' : '') + '>Reset mật khẩu</button>' +
-          '    </div>' +
-          '  </div>' +
-          (supaAuthTab &&
-           supaAuthTab.mode === 'owner' &&
-           !isStaffManagerMode() &&
-           !isVirtualManagerSession() &&
-           !uiState.employeePortalMode
-            ? (function () {
-                const curNfcToken = String((state && state.settings && state.settings.nfcToken) || '').trim();
-                const curNfcLabel = String((state && state.settings && state.settings.nfcTagLabel) || '').trim();
-                const nfcUrlPreview = curNfcToken
-                  ? (window.location.origin + '/?nfc=' + encodeURIComponent(curNfcToken))
-                  : '';
-                const hasWebNfc = typeof window !== 'undefined' && 'NDEFReader' in window;
-                const nfcOpen = Boolean(uiState.settingsNfcOpen);
-                return (
-                  '  <div id="owner-nfc-settings-card" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border)">' +
-                  '    <div class="icon-pack-accordion-btn" data-action="toggle-settings-nfc" role="button" tabindex="0" aria-expanded="' + (nfcOpen ? 'true' : 'false') + '" style="cursor:pointer;flex-wrap:wrap;gap:8px;width:100%;margin-bottom:' + (nfcOpen ? '10px' : '0') + '">' +
-                  '      <span class="icon-pack-acc-left">' +
-                  '        <span class="fw-bold">📶 Cài đặt thẻ NFC chấm công</span>' +
-                  (nfcOpen
-                    ? '        <span class="small text-muted">Chỉ Chủ salon mới thấy mục này. Dùng song song với mã QR trên iPhone &amp; Android.</span>'
-                    : '') +
-                  '      </span>' +
-                  '      <div class="btn-group" style="align-items:center">' +
-                  (curNfcToken
-                    ? '<span class="badge badge-success">Đang bật</span>'
-                    : '<span class="badge badge-neutral">Chưa cài đặt</span>') +
-                  '        <span class="btn btn-outline btn-xs">' + (nfcOpen ? '▲ Thu gọn' : '▼ Mở rộng') + '</span>' +
-                  '      </div>' +
+          (function () {
+            const attModeOn = isAttendanceModeEnabled(state);
+            const attAdvOn = isAttendanceAdvancedEnabled(state);
+            return (
+              '<div class="card mb-3" id="settings-attendance-card">' +
+              '  <div class="card-header" style="margin-bottom:' + (attModeOn ? '10px' : '0') + '">' +
+              '    <div>' +
+              '      <h3 class="card-title">⏱️ Chế độ chấm công</h3>' +
+              (!attModeOn
+                ? '<div class="small text-muted">Đang Tắt — gạt sang Bật để dùng máy chấm công QR / NFC</div>'
+                : '') +
+              '    </div>' +
+              '    <label class="toggle-switch-wrap" for="settings-attendance-mode-enabled">' +
+              '      <input id="settings-attendance-mode-enabled" class="toggle-switch-input" type="checkbox"' + (attModeOn ? ' checked' : '') + (isLockedInspectView ? ' disabled' : '') + ' />' +
+              '      <span class="toggle-switch-track" aria-hidden="true"><span class="toggle-switch-thumb"></span></span>' +
+              '      <span class="toggle-switch-label ' + (attModeOn ? 'is-on' : 'is-off') + '">' + (attModeOn ? 'Đang Bật' : 'Đang Tắt') + '</span>' +
+              '    </label>' +
+              '  </div>' +
+              (!attModeOn
+                ? ''
+                : '  <div class="icon-pack-accordion-btn" style="cursor:default;flex-wrap:wrap;gap:8px">' +
+                  '    <span class="icon-pack-acc-left">' +
+                  '      <span class="fw-bold">🔐 Mật khẩu máy chấm công</span>' +
+                  '      <span class="small text-muted">Lưu riêng theo salon hiện tại (6 chữ số)</span>' +
+                  '    </span>' +
+                  '    <div class="btn-group">' +
+                  '      <button type="button" class="btn btn-outline btn-xs" data-action="kiosk-change-pin"' + (isLockedInspectView ? ' disabled' : '') + '>Đổi mật khẩu</button>' +
+                  '      <button type="button" class="btn btn-outline btn-xs" data-action="kiosk-reset-pin"' + (isLockedInspectView ? ' disabled' : '') + '>Reset mật khẩu</button>' +
                   '    </div>' +
-                  (nfcOpen
-                    ? '    <div class="form-group mb-2">' +
-                      '      <label class="form-label" for="settings-nfc-label">Vị trí / Ghi chú thẻ NFC</label>' +
-                      '      <input id="settings-nfc-label" class="input" type="text" maxlength="60" value="' + utils.escapeHTML(curNfcLabel) + '" placeholder="VD: Quầy lễ tân"' + (isLockedInspectView ? ' disabled' : '') + ' />' +
-                      '    </div>' +
-                      '    <div class="form-group mb-2">' +
-                      '      <label class="form-label" for="settings-nfc-token">Mã thẻ NFC của salon hiện tại</label>' +
-                      '      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
-                      '        <input id="settings-nfc-token" class="input" type="text" maxlength="64" style="flex:1;min-width:180px;font-family:monospace;font-weight:700;" value="' + utils.escapeHTML(curNfcToken) + '" placeholder="Bấm Tạo mã NFC..."' + (isLockedInspectView ? ' disabled' : '') + ' />' +
-                      (!isLockedInspectView
-                        ? '        <button type="button" class="btn btn-outline btn-sm" data-action="generate-salon-nfc-token">' + (curNfcToken ? '🔄 Tạo lại mã mới' : '➕ Tạo mã NFC') + '</button>' +
-                          '        <button type="button" class="btn btn-primary btn-sm" data-action="save-salon-nfc-token">💾 Lưu thẻ NFC</button>'
-                        : '') +
-                      '      </div>' +
-                      '    </div>' +
-                      (nfcUrlPreview
-                        ? '    <div class="small text-muted mb-2" style="word-break:break-all;">Link ghi lên thẻ NFC: <strong id="settings-nfc-link-preview">' + utils.escapeHTML(nfcUrlPreview) + '</strong></div>'
-                        : '') +
-                      '    <div class="btn-group" style="flex-wrap:wrap;">' +
-                      '      <button type="button" class="btn btn-outline btn-xs" data-action="copy-salon-nfc-link"' + (curNfcToken ? '' : ' disabled') + '>📋 Copy link NFC</button>' +
-                      (hasWebNfc && !isLockedInspectView
-                        ? '      <button type="button" class="btn btn-outline btn-xs" data-action="write-salon-nfc-tag"' + (curNfcToken ? '' : ' disabled') + '>📱 Ghi lên thẻ NFC</button>'
-                        : '') +
-                      (curNfcToken && !isLockedInspectView
-                        ? '      <button type="button" class="btn btn-danger btn-xs" data-action="delete-salon-nfc-token">🗑️ Xóa thẻ NFC</button>'
-                        : '') +
-                      '    </div>'
+                  '  </div>' +
+                  (supaAuthTab &&
+                   supaAuthTab.mode === 'owner' &&
+                   !isStaffManagerMode() &&
+                   !isVirtualManagerSession() &&
+                   !uiState.employeePortalMode
+                    ? (function () {
+                        const curNfcToken = String((state && state.settings && state.settings.nfcToken) || '').trim();
+                        const curNfcLabel = String((state && state.settings && state.settings.nfcTagLabel) || '').trim();
+                        const nfcUrlPreview = curNfcToken
+                          ? (window.location.origin + '/?nfc=' + encodeURIComponent(curNfcToken))
+                          : '';
+                        const hasWebNfc = typeof window !== 'undefined' && 'NDEFReader' in window;
+                        const nfcOpen = Boolean(uiState.settingsNfcOpen);
+                        return (
+                          '  <div id="owner-nfc-settings-card" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border)">' +
+                          '    <div class="icon-pack-accordion-btn" data-action="toggle-settings-nfc" role="button" tabindex="0" aria-expanded="' + (nfcOpen ? 'true' : 'false') + '" style="cursor:pointer;flex-wrap:wrap;gap:8px;width:100%;margin-bottom:' + (nfcOpen ? '10px' : '0') + '">' +
+                          '      <span class="icon-pack-acc-left">' +
+                          '        <span class="fw-bold">📶 Cài đặt thẻ NFC chấm công</span>' +
+                          (nfcOpen
+                            ? '        <span class="small text-muted">Chỉ Chủ salon mới thấy mục này. Dùng song song với mã QR trên iPhone &amp; Android.</span>'
+                            : '') +
+                          '      </span>' +
+                          '      <div class="btn-group" style="align-items:center">' +
+                          (curNfcToken
+                            ? '<span class="badge badge-success">Đang bật</span>'
+                            : '<span class="badge badge-neutral">Chưa cài đặt</span>') +
+                          '        <span class="btn btn-outline btn-xs">' + (nfcOpen ? '▲ Thu gọn' : '▼ Mở rộng') + '</span>' +
+                          '      </div>' +
+                          '    </div>' +
+                          (nfcOpen
+                            ? '    <div class="form-group mb-2">' +
+                              '      <label class="form-label" for="settings-nfc-label">Vị trí / Ghi chú thẻ NFC</label>' +
+                              '      <input id="settings-nfc-label" class="input" type="text" maxlength="60" value="' + utils.escapeHTML(curNfcLabel) + '" placeholder="VD: Quầy lễ tân"' + (isLockedInspectView ? ' disabled' : '') + ' />' +
+                              '    </div>' +
+                              '    <div class="form-group mb-2">' +
+                              '      <label class="form-label" for="settings-nfc-token">Mã thẻ NFC của salon hiện tại</label>' +
+                              '      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
+                              '        <input id="settings-nfc-token" class="input" type="text" maxlength="64" style="flex:1;min-width:180px;font-family:monospace;font-weight:700;" value="' + utils.escapeHTML(curNfcToken) + '" placeholder="Bấm Tạo mã NFC..."' + (isLockedInspectView ? ' disabled' : '') + ' />' +
+                              (!isLockedInspectView
+                                ? '        <button type="button" class="btn btn-outline btn-sm" data-action="generate-salon-nfc-token">' + (curNfcToken ? '🔄 Tạo lại mã mới' : '➕ Tạo mã NFC') + '</button>' +
+                                  '        <button type="button" class="btn btn-primary btn-sm" data-action="save-salon-nfc-token">💾 Lưu thẻ NFC</button>'
+                                : '') +
+                              '      </div>' +
+                              '    </div>' +
+                              (nfcUrlPreview
+                                ? '    <div class="small text-muted mb-2" style="word-break:break-all;">Link ghi lên thẻ NFC: <strong id="settings-nfc-link-preview">' + utils.escapeHTML(nfcUrlPreview) + '</strong></div>'
+                                : '') +
+                              '    <div class="btn-group" style="flex-wrap:wrap;">' +
+                              '      <button type="button" class="btn btn-outline btn-xs" data-action="copy-salon-nfc-link"' + (curNfcToken ? '' : ' disabled') + '>📋 Copy link NFC</button>' +
+                              (hasWebNfc && !isLockedInspectView
+                                ? '      <button type="button" class="btn btn-outline btn-xs" data-action="write-salon-nfc-tag"' + (curNfcToken ? '' : ' disabled') + '>📱 Ghi lên thẻ NFC</button>'
+                                : '') +
+                              (curNfcToken && !isLockedInspectView
+                                ? '      <button type="button" class="btn btn-danger btn-xs" data-action="delete-salon-nfc-token">🗑️ Xóa thẻ NFC</button>'
+                                : '') +
+                              '    </div>'
+                            : '') +
+                          '  </div>'
+                        );
+                      })()
                     : '') +
-                  '  </div>'
-                );
-              })()
-            : '') +
-          '</div>'
+                  '  <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">' +
+                  '    <div style="min-width:0;flex:1 1 220px">' +
+                  '      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+                  '        <span class="fw-bold">⚡ Chấm công nâng cao</span>' +
+                  '        <button type="button" class="btn btn-outline btn-xs" data-action="open-attendance-advanced-info" title="Tìm hiểu Chấm công nâng cao">ⓘ Chi tiết</button>' +
+                  '      </div>' +
+                  '      <div class="small text-muted">' +
+                  (attAdvOn
+                    ? 'Đang Bật: Bắt buộc chấm công vào trước khi ghi phiếu/chốt sổ &amp; chốt sổ trước khi chấm công về.'
+                    : 'Đang Tắt: Chỉ ghi nhận giờ vào/ra, không ràng buộc với ghi phiếu hay chốt sổ.') +
+                  '</div>' +
+                  '    </div>' +
+                  '    <label class="toggle-switch-wrap" for="settings-attendance-advanced-enabled">' +
+                  '      <input id="settings-attendance-advanced-enabled" class="toggle-switch-input" type="checkbox"' + (attAdvOn ? ' checked' : '') + (isLockedInspectView ? ' disabled' : '') + ' />' +
+                  '      <span class="toggle-switch-track" aria-hidden="true"><span class="toggle-switch-thumb"></span></span>' +
+                  '      <span class="toggle-switch-label ' + (attAdvOn ? 'is-on' : 'is-off') + '">' + (attAdvOn ? 'Đang Bật' : 'Đang Tắt') + '</span>' +
+                  '    </label>' +
+                  '  </div>') +
+              '</div>'
+            );
+          })()
         );
       })() +
 
@@ -18648,6 +18735,104 @@
     });
   }
 
+  function openAttendanceAdvancedInfoModal() {
+    openModal({
+      title: '⚡ Giới thiệu Chế độ chấm công nâng cao',
+      bodyHTML:
+        '<div class="small" style="line-height:1.55">' +
+        '  <p class="mb-2">Khi <strong>BẬT Chế độ chấm công nâng cao</strong>, hệ thống sẽ áp dụng quy trình khép kín:</p>' +
+        '  <ul style="margin:0 0 10px 18px;padding:0">' +
+        '    <li>Nhân viên <strong>bắt buộc phải chấm công vào (IN)</strong> thì mới được ghi phiếu dịch vụ và chốt sổ ngày.</li>' +
+        '    <li>Nhân viên <strong>bắt buộc phải chốt sổ ngày</strong> thì mới được chấm công ra về (OUT).</li>' +
+        '    <li>Quản lý / Quản lý ảo và Chủ salon vẫn được ghi phiếu hộ nếu nhân viên quên chấm công.</li>' +
+        '  </ul>' +
+        '  <p class="text-muted mb-0">Khi <strong>TẮT</strong>, máy chấm công chỉ ghi nhận giờ vào (IN) và giờ ra về (OUT), không ràng buộc với ghi phiếu hay chốt sổ.</p>' +
+        '</div>',
+      buttons: [{ label: 'Đã hiểu', className: 'btn-primary' }]
+    });
+  }
+
+  function handleToggleAttendanceMode(enabled) {
+    const nextEnabled = Boolean(enabled);
+    const oldEnabled = isAttendanceModeEnabled(state);
+    if (nextEnabled === oldEnabled) return;
+    storage.commitMutation(state, {
+      action: 'CONFIG',
+      entityType: 'settings',
+      entityId: 'attendanceModeEnabled',
+      employeeId: '',
+      employeeName: 'Cài đặt hệ thống',
+      date: '',
+      oldValue: { attendanceModeEnabled: oldEnabled },
+      newValue: { attendanceModeEnabled: nextEnabled },
+      reason: nextEnabled ? 'Bật Chế độ chấm công' : 'Tắt Chế độ chấm công',
+      description: nextEnabled ? 'Bật Chế độ chấm công' : 'Tắt Chế độ chấm công',
+      mutate: function (st) {
+        st.settings = st.settings || {};
+        st.settings.attendanceModeEnabled = nextEnabled;
+        if (!nextEnabled) {
+          st.settings.attendanceAdvancedEnabled = false;
+        }
+      }
+    });
+    if (!nextEnabled) {
+      uiState.salonAttendanceOpen = false;
+      stopAttendanceQrTimer();
+      if (uiState.activeTab === 'attendance') {
+        uiState.activeTab = isStaffManagerMode() ? 'daily' : 'overview';
+      }
+      if (uiState.empPortalTab === 'attendance') {
+        uiState.empPortalTab = 'daily_log';
+      }
+    }
+    utils.showToast(
+      nextEnabled
+        ? 'Đã BẬT Chế độ chấm công.'
+        : 'Đã TẮT Chế độ chấm công (ẩn máy chấm công và bỏ mọi ràng buộc chấm công).',
+      nextEnabled ? 'success' : 'info',
+      3800
+    );
+    renderAll();
+  }
+
+  function handleToggleAttendanceAdvanced(enabled) {
+    const nextEnabled = Boolean(enabled);
+    const oldEnabled = isAttendanceAdvancedEnabled(state);
+    if (nextEnabled === oldEnabled) return;
+    if (nextEnabled && !isAttendanceModeEnabled(state)) {
+      utils.showToast('Vui lòng bật Chế độ chấm công trước.', 'warning');
+      renderSettings();
+      return;
+    }
+    storage.commitMutation(state, {
+      action: 'CONFIG',
+      entityType: 'settings',
+      entityId: 'attendanceAdvancedEnabled',
+      employeeId: '',
+      employeeName: 'Cài đặt hệ thống',
+      date: '',
+      oldValue: { attendanceAdvancedEnabled: oldEnabled },
+      newValue: { attendanceAdvancedEnabled: nextEnabled },
+      reason: nextEnabled ? 'Bật Chấm công nâng cao' : 'Tắt Chấm công nâng cao',
+      description: nextEnabled ? 'Bật Chấm công nâng cao' : 'Tắt Chấm công nâng cao',
+      mutate: function (st) {
+        st.settings = st.settings || {};
+        st.settings.attendanceAdvancedEnabled = nextEnabled;
+      }
+    });
+    utils.showToast(
+      nextEnabled
+        ? 'Đã BẬT Chấm công nâng cao.'
+        : 'Đã TẮT Chấm công nâng cao (chỉ chấm giờ vào/ra, không ràng buộc ghi phiếu & chốt sổ).',
+      nextEnabled ? 'success' : 'info',
+      3800
+    );
+    renderAll();
+    if (nextEnabled) {
+      openAttendanceAdvancedInfoModal();
+    }
+  }
+
   function handleToggleReviewFeature(enabled) {
     const nextEnabled = Boolean(enabled);
     const oldEnabled = calc.isReviewFeatureEnabled(state);
@@ -23261,6 +23446,10 @@
   }
 
   function switchTab(tabName) {
+    if (tabName === 'attendance' && !isAttendanceModeEnabled(state) && !isKioskModeActive()) {
+      utils.showToast('Chế độ chấm công đang tắt.', 'warning');
+      return;
+    }
     const prevTab = uiState.activeTab;
     if (tabName === 'settings' && prevTab !== 'settings') {
       uiState.salonWeeklyHoursExpanded = false;
@@ -23417,6 +23606,43 @@
       return emp.periodStart.slice(0, 7);
     }
     return todayYM;
+  }
+
+  function getSalonTimePartsWarsaw() {
+    try {
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Europe/Warsaw',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false
+      }).formatToParts(new Date());
+      let hour = 0;
+      let minute = 0;
+      parts.forEach(function (p) {
+        if (p.type === 'hour') hour = parseInt(p.value, 10) || 0;
+        if (p.type === 'minute') minute = parseInt(p.value, 10) || 0;
+      });
+      if (hour === 24) hour = 0;
+      return { hour: hour, minute: minute, isAfter21: hour >= 21 };
+    } catch (e) {
+      const now = new Date();
+      const hour = now.getHours();
+      return { hour: hour, minute: now.getMinutes(), isAfter21: hour >= 21 };
+    }
+  }
+
+  function isLateCloseLockActiveForStaff(empId) {
+    if (!empId) return false;
+    const supaAuth = App.supabaseSync ? App.supabaseSync.authState : null;
+    if (!supaAuth || supaAuth.mode !== 'staff') return false;
+    if (isVirtualManagerSession()) return false;
+    const attOn = isAttendanceModeEnabled(state);
+    const advOn = isAttendanceAdvancedEnabled(state);
+    if (attOn && advOn) return false;
+    const timeInfo = getSalonTimePartsWarsaw();
+    if (!timeInfo.isAfter21) return false;
+    const salonToday = typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO();
+    return !isTodayStaffDayClosed(empId, salonToday);
   }
 
   function renderEmployeePortal() {
@@ -23859,16 +24085,60 @@
           '  </div>' +
           '</div>';
 
-      const portalTab =
+      const portalAttAllowed = isAttendanceModeEnabled(state);
+      const salonTodayForLock = typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO();
+      const lateCloseLocked = Boolean(
+        isStaffOnly &&
+        !isOwnerSelfMode &&
+        !isVirtualManagerSession() &&
+        isLateCloseLockActiveForStaff(emp.id)
+      );
+      let portalTab =
         uiState.empPortalTab === 'payroll'
           ? 'payroll'
-          : uiState.empPortalTab === 'attendance'
+          : (portalAttAllowed && uiState.empPortalTab === 'attendance')
           ? 'attendance'
           : 'daily_log';
+      if (lateCloseLocked && portalTab === 'payroll') {
+        portalTab = 'daily_log';
+        uiState.empPortalTab = 'daily_log';
+      }
+      if (lateCloseLocked) {
+        const remindKey = String(emp.id || '') + ':' + salonTodayForLock;
+        if (uiState.lateCloseRemindShownKey !== remindKey) {
+          uiState.lateCloseRemindShownKey = remindKey;
+          setTimeout(function () {
+            if (!isLateCloseLockActiveForStaff(emp.id)) return;
+            if (document.querySelector('#modal-backdrop.open')) return;
+            openModal({
+              title: '⏰ Nhắc nhở chốt sổ ngày',
+              bodyHTML:
+                '<p class="mb-2">Hiện đã qua <strong>21:00</strong> (giờ salon) nhưng bạn <strong>chưa chốt sổ ngày hôm nay</strong> (' +
+                utils.formatDateVN(salonTodayForLock) +
+                ').</p>' +
+                '<p class="mb-0 small text-muted">Vui lòng kiểm tra lại phiếu dịch vụ và bấm <strong>Chốt sổ ngày</strong>. Mục <strong>Lương của tôi</strong> sẽ được mở lại sau khi chốt sổ xong.</p>',
+              buttons: [
+                {
+                  label: '📝 Đi tới Ghi sổ',
+                  className: 'btn-primary',
+                  onClick: function (close) {
+                    close();
+                    uiState.empPortalTab = 'daily_log';
+                    saveStaffPortalTab('daily_log');
+                    renderEmployeePortal();
+                  }
+                }
+              ]
+            });
+          }, 60);
+        }
+      }
       const portalTabsHTML =
         '<div class="emp-portal-tabs-bar" role="navigation" aria-label="Điều hướng nhân viên">' +
-        '  <button type="button" class="btn emp-portal-tab-btn ' + (portalTab === 'payroll' ? 'btn-primary is-active-dark' : 'btn-outline') + '" data-action="emp-portal-switch-tab" data-portal-tab="payroll">👤 Lương của tôi</button>' +
-        '  <button type="button" class="btn emp-portal-tab-btn ' + (portalTab === 'attendance' ? 'btn-primary is-active-dark' : 'btn-outline') + '" data-action="emp-portal-switch-tab" data-portal-tab="attendance">⏱️ Chấm công</button>' +
+        '  <button type="button" class="btn emp-portal-tab-btn ' + (portalTab === 'payroll' ? 'btn-primary is-active-dark' : 'btn-outline') + '" data-action="emp-portal-switch-tab" data-portal-tab="payroll">' + (lateCloseLocked ? '🔒 Lương của tôi' : '👤 Lương của tôi') + '</button>' +
+        (portalAttAllowed
+          ? '  <button type="button" class="btn emp-portal-tab-btn ' + (portalTab === 'attendance' ? 'btn-primary is-active-dark' : 'btn-outline') + '" data-action="emp-portal-switch-tab" data-portal-tab="attendance">⏱️ Chấm công</button>'
+          : '') +
         '  <button type="button" class="btn emp-portal-tab-btn ' + (portalTab === 'daily_log' ? 'btn-primary is-active-dark' : 'btn-outline') + '" data-action="emp-portal-switch-tab" data-portal-tab="daily_log">📝 Ghi sổ</button>' +
         '</div>';
 
@@ -24495,7 +24765,7 @@
           utils.showToast('Bạn chưa chấm công vào ngày ' + dateText + '. Vui lòng chấm công vào trước.', 'warning', 5000);
           return { ok: false, blocked: true, reason: 'missing_in' };
         }
-        if (!isTodayStaffDayClosed(empId, todayISO)) {
+        if (isAttendanceAdvancedEnabled(state) && !isTodayStaffDayClosed(empId, todayISO)) {
           if (typeof o.onBlocked === 'function') o.onBlocked();
           utils.showToast('Bạn cần chốt sổ ngày ' + dateText + ' trước khi chấm công về', 'warning', 5000);
           openModal({
@@ -24897,8 +25167,12 @@
     if (supaAuth && supaAuth.mode === 'staff' && App.supabaseSync && typeof App.supabaseSync.saveStaffDayEntry === 'function') {
       uiState.empPortalLogSaving = true;
       renderEmployeePortal();
-      const res = await App.supabaseSync.saveStaffDayEntry(nextRecord);
-      uiState.empPortalLogSaving = false;
+      let res = null;
+      try {
+        res = await App.supabaseSync.saveStaffDayEntry(nextRecord);
+      } finally {
+        uiState.empPortalLogSaving = false;
+      }
       if (!res || !res.ok) {
         utils.showToast((res && res.error) || 'Không đồng bộ được sổ ngày lên máy chủ.', 'error', 5000);
         renderEmployeePortal();
@@ -24945,20 +25219,7 @@
   function getCurrentActorSourceMeta() {
     const supaAuth = App.supabaseSync ? App.supabaseSync.authState : null;
     if (supaAuth && supaAuth.mode === 'owner') {
-      return { savedByRole: 'owner', savedByName: '', addedByManager: false };
-    }
-    const supaAuthTab = App.supabaseSync ? App.supabaseSync.authState : null;
-    if (supaAuthTab && supaAuthTab.mode === 'staff' && !isStaffManagerMode()) {
-      uiState.employeePortalMode = true;
-      uiState.activeTab = 'employee-portal';
-      document.querySelectorAll('.nav-btn').forEach(function (b) {
-        b.classList.toggle('active', b.getAttribute('data-tab') === 'employee-portal');
-      });
-      document.querySelectorAll('.tab-view').forEach(function (v) {
-        v.classList.toggle('active', v.id === 'view-employee-portal');
-      });
-      renderActiveTab();
-      return;
+      return { savedByRole: 'owner', createdByRole: 'owner', savedByName: '', addedByManager: false, isVirtualManager: false };
     }
     if (isStaffManagerMode()) {
       const sa = supaAuth && supaAuth.staffAccess ? supaAuth.staffAccess : {};
@@ -24967,9 +25228,16 @@
       const rawMgrName = String((empObj && empObj.name) || sa.employee_name || sa.staff_name || '').trim();
       const isVmActor = Boolean(isVirtualManagerSession());
       const mgrName = rawMgrName || (isVmActor ? 'Quản lý ảo' : '');
-      return { savedByRole: 'manager', savedByName: mgrName, addedByManager: true, isVirtualManager: isVmActor };
+      return { savedByRole: 'manager', createdByRole: 'manager', savedByName: mgrName, addedByManager: true, isVirtualManager: isVmActor };
     }
-    return { savedByRole: '', savedByName: '', addedByManager: false, isVirtualManager: false };
+    if (supaAuth && supaAuth.mode === 'staff') {
+      const sa = supaAuth.staffAccess || {};
+      const empId = String(sa.employee_id || sa.staff_id || uiState.employeePortalEmpId || '').trim();
+      const empObj = empId ? getEmployee(empId) : null;
+      const staffName = String((empObj && empObj.name) || sa.employee_name || sa.staff_name || '').trim();
+      return { savedByRole: 'staff', createdByRole: 'staff', savedByName: staffName, addedByManager: false, isVirtualManager: false };
+    }
+    return { savedByRole: '', createdByRole: '', savedByName: '', addedByManager: false, isVirtualManager: false };
   }
 
   function canChangeEmployeeOnLogItem(it) {
@@ -25519,7 +25787,7 @@
       (canSaveToday
         ? '<div class="payslip-summary-box staff-log-new-card mb-2">' +
           '  <div class="staff-log-new-head mb-1">' +
-          '    <h3 class="card-title">📝 Ghi phiếu dịch vụ mới</h3>' +
+          '    <h3 class="card-title">📝 Ghi sổ từng khách</h3>' +
           '    <button type="button" class="btn btn-xs btn-outline svc-gear-btn" data-action="open-emp-service-order-modal" title="Sắp xếp thứ tự dịch vụ" aria-label="Sắp xếp thứ tự dịch vụ"' + (getSalonServiceCatalog().length <= 1 ? ' disabled' : '') + '>⚙️</button>' +
           '  </div>' +
           '  <div class="form-group mb-1">' +
@@ -25757,6 +26025,7 @@
                   const tipPmLabel = it.tipPaymentMethod === 'card' ? 'CK/Thẻ' : 'TM';
                   const tipVal = Math.max(0, Math.trunc(Number(it.tip) || 0));
                   const srcLbl = formatStaffLogSourceLabel(it);
+                  const custNoteOwner = it.customerNote ? String(it.customerNote).trim() : '';
                   return (
                     '<div class="staff-log-item-card">' +
                     '  <div class="small fw-bold">' +
@@ -25768,6 +26037,12 @@
                     (tipVal > 0 ? ' <span class="badge badge-success">+Tip ' + utils.formatPLN(tipVal, true) + ' (' + tipPmLabel + ')</span>' : '') +
                     '  </div>' +
                     (srcLbl ? '<div class="small text-muted">' + utils.escapeHTML(srcLbl) + '</div>' : '') +
+                    (custNoteOwner
+                      ? '<div class="small text-muted" style="margin-top:3px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+                        '  <span>📝 Có ghi chú</span>' +
+                        '  <button type="button" class="btn btn-xs btn-outline" data-action="mgr-backup-view-item-note" data-emp-id="' + utils.escapeHTML(emp.id) + '" data-item-id="' + utils.escapeHTML(it.id || '') + '" data-date="' + utils.escapeHTML(dateISO) + '">👁️ Xem</button>' +
+                        '</div>'
+                      : '') +
                     (hist.length
                       ? '<div class="staff-log-history-list">' +
                         hist.map(function (h) {
@@ -26992,6 +27267,9 @@
     if (VALID_TABS.indexOf(uiState.activeTab) === -1 && uiState.activeTab !== 'attendance') {
       uiState.activeTab = 'overview';
     }
+    if (!isAttendanceModeEnabled(state) && uiState.activeTab === 'attendance' && !kioskActive) {
+      uiState.activeTab = isMgrActive ? 'daily' : 'overview';
+    }
     document.querySelectorAll('.nav-btn').forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-tab') === uiState.activeTab);
     });
@@ -27249,8 +27527,155 @@
     } catch (e) { /* ignore */ }
   }
 
+  function formatSalonTimeHHMM(isoStr) {
+    if (!isoStr) return '';
+    try {
+      const d = new Date(isoStr);
+      if (isNaN(d.getTime())) return '';
+      return new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Europe/Warsaw',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false
+      }).format(d);
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function getOwnerTodayCloseNotifications() {
+    const supaAuth = App.supabaseSync ? App.supabaseSync.authState : null;
+    if (
+      !supaAuth ||
+      supaAuth.mode !== 'owner' ||
+      isStaffManagerMode() ||
+      uiState.employeePortalMode ||
+      isKioskModeActive() ||
+      isAdminDashboardActive()
+    ) {
+      return { visible: false, salonId: 'default', todayISO: '', items: [], unreadCount: 0 };
+    }
+    const salonId = String(supaAuth.activeSalonId || 'default').trim() || 'default';
+    const todayISO = typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO();
+    const emps = Array.isArray(state && state.employees) ? state.employees : [];
+    const items = [];
+    emps.forEach(function (e) {
+      if (!e || e.isHidden || e.isOwner) return;
+      const rec = getStaffDayRecord(e.id, todayISO);
+      if (rec && rec.isClosed === true) {
+        items.push({
+          empId: String(e.id || ''),
+          empName: String(e.name || 'Nhân viên'),
+          closedAt: String(rec.closedAt || '')
+        });
+      }
+    });
+    items.sort(function (a, b) {
+      return String(b.closedAt || '').localeCompare(String(a.closedAt || ''));
+    });
+    const seenKey = 'so_luong_close_notif_seen_' + salonId + '_' + todayISO;
+    let seenIds = [];
+    try {
+      const raw = localStorage.getItem(seenKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) seenIds = parsed.map(String);
+      }
+    } catch (e) { /* ignore */ }
+    const seenSet = new Set(seenIds);
+    const unreadCount = items.filter(function (it) { return !seenSet.has(it.empId); }).length;
+    return {
+      visible: true,
+      salonId: salonId,
+      todayISO: todayISO,
+      seenKey: seenKey,
+      seenSet: seenSet,
+      items: items,
+      unreadCount: unreadCount
+    };
+  }
+
+  function updateOwnerCloseNotifBellUI() {
+    const info = getOwnerTodayCloseNotifications();
+    const badgeText = info.unreadCount > 9 ? '9+' : String(info.unreadCount);
+    ['btn-owner-close-notif', 'btn-mobile-close-notif'].forEach(function (btnId) {
+      const btn = document.getElementById(btnId);
+      if (!btn) return;
+      btn.classList.toggle('hidden', !info.visible);
+      const badge = btn.querySelector('.notif-bell-badge');
+      if (badge) {
+        badge.textContent = badgeText;
+        badge.classList.toggle('hidden', !info.visible || info.unreadCount <= 0);
+      }
+    });
+  }
+
+  function markOwnerTodayCloseNotifsSeen() {
+    const info = getOwnerTodayCloseNotifications();
+    if (!info.visible || !info.seenKey) return;
+    try {
+      const allIds = info.items.map(function (it) { return it.empId; });
+      localStorage.setItem(info.seenKey, JSON.stringify(allIds));
+    } catch (e) { /* ignore */ }
+    updateOwnerCloseNotifBellUI();
+  }
+
+  function openOwnerCloseNotifModal() {
+    const info = getOwnerTodayCloseNotifications();
+    if (!info.visible) return;
+    const todayVN = utils.formatDateVN(info.todayISO);
+    const listHTML = info.items.length
+      ? '<div class="owner-close-notif-list">' +
+        info.items
+          .map(function (it) {
+            const isUnread = info.seenSet ? !info.seenSet.has(it.empId) : false;
+            const hhmm = formatSalonTimeHHMM(it.closedAt);
+            return (
+              '<div class="owner-close-notif-item' + (isUnread ? ' is-unread' : '') + '">' +
+              '  <div style="min-width:0">' +
+              '    <div class="fw-bold"><span class="overview-today-closed-tick">✓</span>' + utils.escapeHTML(it.empName) + '</div>' +
+              '    <div class="small text-muted">Đã chốt sổ ngày ' + utils.escapeHTML(todayVN) + (hhmm ? ' · lúc ' + utils.escapeHTML(hhmm) : '') + '</div>' +
+              '  </div>' +
+              (isUnread ? '<span class="badge badge-danger" style="flex-shrink:0">Mới</span>' : '<span class="small text-muted" style="flex-shrink:0">Đã xem</span>') +
+              '</div>'
+            );
+          })
+          .join('') +
+        '</div>'
+      : '<p class="small text-muted mb-0">Hôm nay (' + utils.escapeHTML(todayVN) + ') chưa có nhân viên nào chốt sổ.</p>';
+    const btns = [];
+    if (info.unreadCount > 0) {
+      btns.push({
+        label: '✓ Đánh dấu đã xem',
+        className: 'btn-primary',
+        onClick: function (close) {
+          markOwnerTodayCloseNotifsSeen();
+          close();
+          utils.showToast('Đã đánh dấu đã xem tất cả thông báo chốt sổ hôm nay.', 'success');
+        }
+      });
+    }
+    btns.push({
+      label: '📜 Xem tab Ghi sổ',
+      className: info.unreadCount > 0 ? 'btn-outline' : 'btn-primary',
+      onClick: function (close) {
+        if (info.unreadCount > 0) markOwnerTodayCloseNotifsSeen();
+        close();
+        uiState.activeTab = 'daily';
+        renderAll();
+      }
+    });
+    btns.push({ label: 'Đóng', className: 'btn-outline' });
+    openModal({
+      title: '🔔 Thông báo chốt sổ (' + todayVN + ')',
+      bodyHTML: listHTML,
+      buttons: btns
+    });
+  }
+
   function checkAndNotifyAllStaffClosedToday() {
     try {
+      updateOwnerCloseNotifBellUI();
       const supaAuth = App.supabaseSync ? App.supabaseSync.authState : null;
       if (
         !supaAuth ||
@@ -27263,7 +27688,7 @@
         return;
       }
       const salonId = String(supaAuth.activeSalonId || 'default').trim() || 'default';
-      const todayISO = utils.todayISO();
+      const todayISO = typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO();
       const storageKey = 'so_luong_all_closed_notified_' + salonId + '_' + todayISO;
       try {
         if (localStorage.getItem(storageKey) === '1') return;
@@ -27302,6 +27727,19 @@
               localStorage.setItem(empNotifKey, '1');
             } catch (err) { /* ignore */ }
             utils.showToast('🔒 Nhân viên ' + e.name + ' đã chốt sổ ngày ' + todayVN, 'info', 5000);
+            if (
+              typeof Notification !== 'undefined' &&
+              Notification.permission === 'granted' &&
+              typeof document !== 'undefined' &&
+              document.visibilityState === 'hidden'
+            ) {
+              try {
+                new Notification('🔒 Nhân viên đã chốt sổ', {
+                  body: e.name + ' đã chốt sổ ngày ' + todayVN + '.',
+                  icon: '/icon-192.png?v=15'
+                });
+              } catch (notifErr) { /* ignore */ }
+            }
           }
         });
         return;
@@ -28677,6 +29115,9 @@
           (!showDate && !isAttReadOnly && Boolean(supaAuth && supaAuth.isAdmin)
             ? '    <button type="button" class="btn btn-xs btn-outline" style="color:#b91c1c;border-color:#fca5a5;" data-action="owner-cancel-today-attendance" data-emp-id="' + utils.escapeHTML(log.employeeId || '') + '" data-emp-name="' + utils.escapeHTML(log.employeeName || 'Nhân viên') + '" data-date-iso="' + utils.escapeHTML(log.dateISO || todayISO) + '">Hủy chấm công</button>'
             : '') +
+          (!isAttReadOnly && Boolean(supaAuth && supaAuth.mode === 'owner')
+            ? '    <button type="button" class="btn btn-xs btn-danger" data-action="owner-delete-attendance-log" data-log-id="' + utils.escapeHTML(log.id || '') + '" data-emp-id="' + utils.escapeHTML(log.employeeId || '') + '" data-emp-name="' + utils.escapeHTML(log.employeeName || 'Nhân viên') + '" data-date-iso="' + utils.escapeHTML(log.dateISO || todayISO) + '" data-type="' + utils.escapeHTML(log.type || 'in') + '" data-time-text="' + utils.escapeHTML(log.timeText || '') + '">🗑️ Xóa</button>'
+            : '') +
           '  </div>' +
           '</div>'
         );
@@ -28729,6 +29170,13 @@
       if (isKioskModeActive() || isVirtualManagerSession()) {
         const isVmKioskLocked = isVirtualManagerSession();
         syncKioskThemeClass();
+
+    const attNavEnabled = isAttendanceModeEnabled(state) || isKioskModeActive();
+    document.body.classList.toggle('is-attendance-disabled', !attNavEnabled);
+    document.querySelectorAll('.nav-btn[data-tab="attendance"]').forEach(function (b) {
+      b.classList.toggle('hidden', !attNavEnabled);
+      b.disabled = !attNavEnabled;
+    });
         const isKioskDark = getSavedKioskTheme() === 'dark';
         const opStatus = getAttendanceOperatingStatus();
         const isOperatingHours = opStatus.isOperatingHours;
@@ -31446,6 +31894,10 @@
           return;
         }
         if (action === 'kiosk-open-setup') {
+          if (!isAttendanceModeEnabled(state)) {
+            utils.showToast('Chế độ chấm công đang tắt.', 'warning');
+            return;
+          }
           if (getSuperAdminInspectFlags().isSuperAdminViewingSalon) {
             utils.showToast('Không được phép vào chế độ Máy chấm công khi đang xem salon khác.', 'warning');
             return;
@@ -31647,6 +32099,13 @@
             localStorage.setItem(KIOSK_THEME_STORAGE_KEY, nextKioskTheme);
           } catch (e) { /* ignore */ }
           syncKioskThemeClass();
+
+    const attNavEnabled = isAttendanceModeEnabled(state) || isKioskModeActive();
+    document.body.classList.toggle('is-attendance-disabled', !attNavEnabled);
+    document.querySelectorAll('.nav-btn[data-tab="attendance"]').forEach(function (b) {
+      b.classList.toggle('hidden', !attNavEnabled);
+      b.disabled = !attNavEnabled;
+    });
           renderAttendance();
           return;
         }
@@ -31996,6 +32455,61 @@
           renderAttendance();
           return;
         }
+        if (action === 'open-attendance-advanced-info') {
+          openAttendanceAdvancedInfoModal();
+          return;
+        }
+        if (action === 'owner-delete-attendance-log') {
+          const supaAuthDelLog = App.supabaseSync ? App.supabaseSync.authState : null;
+          if (!supaAuthDelLog || supaAuthDelLog.mode !== 'owner') return;
+          if (getSuperAdminInspectFlags().isLockedReadOnly) return;
+          const logId = actEl.getAttribute('data-log-id') || '';
+          const empId = actEl.getAttribute('data-emp-id') || '';
+          const empName = actEl.getAttribute('data-emp-name') || 'Nhân viên';
+          const dateISO = actEl.getAttribute('data-date-iso') || utils.todayISO();
+          const attType = actEl.getAttribute('data-type') || '';
+          const timeText = actEl.getAttribute('data-time-text') || '';
+          const typeLabel = attType === 'out' ? 'Ra về' : 'Đi làm';
+          askConfirm({
+            title: '🗑️ Xóa lượt chấm công',
+            message: 'Xóa lượt chấm công "' + typeLabel + '" của ' + empName + ' (' + utils.formatDateVN(dateISO) + (timeText ? ' · ' + timeText : '') + ')?',
+            confirmLabel: '🗑️ Xóa chấm công',
+            confirmClass: 'btn-danger'
+          }).then(async function (ans) {
+            if (!ans || !ans.confirmed) return;
+            actEl.disabled = true;
+            try {
+              if (App.supabaseSync && typeof App.supabaseSync.deleteAttendanceLog === 'function') {
+                const res = await App.supabaseSync.deleteAttendanceLog(logId, {
+                  employeeId: empId,
+                  dateISO: dateISO,
+                  type: attType,
+                  timeText: timeText
+                });
+                if (res && !res.ok) {
+                  utils.showToast(res.error || 'Không thể xóa lượt chấm công trên Supabase.', 'error');
+                  return;
+                }
+              }
+              if (Array.isArray(state.attendanceLogs)) {
+                state.attendanceLogs = state.attendanceLogs.filter(function (x) {
+                  if (!x) return false;
+                  if (logId && String(x.id || '') === logId) return false;
+                  if (!logId && empId && dateISO && String(x.employeeId || '') === empId && String(x.dateISO || '') === dateISO) {
+                    if ((!attType || x.type === attType) && (!timeText || String(x.timeText || '') === timeText)) return false;
+                  }
+                  return true;
+                });
+                storage.saveStateRaw(state);
+              }
+              utils.showToast('Đã xóa lượt chấm công.', 'success');
+              renderAttendance();
+            } finally {
+              actEl.disabled = false;
+            }
+          });
+          return;
+        }
         if (action === 'owner-cancel-today-attendance') {
           const supaAuthCancel = App.supabaseSync ? App.supabaseSync.authState : null;
           if (!supaAuthCancel || !supaAuthCancel.isAdmin) return;
@@ -32201,6 +32715,14 @@
         }
         if (action === 'emp-portal-switch-tab') {
           const rawTab = actEl.getAttribute('data-portal-tab');
+          if (rawTab === 'attendance' && !isAttendanceModeEnabled(state)) {
+            utils.showToast('Chế độ chấm công đang tắt.', 'warning');
+            return;
+          }
+          if (rawTab === 'payroll' && isLateCloseLockActiveForStaff(uiState.employeePortalEmpId)) {
+            utils.showToast('Đã qua 21:00 (giờ salon). Vui lòng chốt sổ ngày hôm nay trước khi xem Lương của tôi.', 'warning');
+            return;
+          }
           const nextTab =
             rawTab === 'attendance'
               ? 'attendance'
@@ -32221,7 +32743,10 @@
           const prevCust = (document.getElementById('emp-log-customer-type') || {}).value || '';
           const prevDiscountId = (document.getElementById('emp-log-discount') || {}).value || '';
           const prevTip = (document.getElementById('emp-log-tip') || {}).value || '';
-          const prevCustNote = (document.getElementById('emp-log-customer-note') || {}).value || '';
+          const custNoteInpEl = document.getElementById('emp-log-customer-note');
+          const prevCustNote = custNoteInpEl
+            ? String(custNoteInpEl.value || '')
+            : String(uiState.empPortalLogCustomerNoteDraft || '');
           uiState.empPortalLogDiscountId = prevDiscountId;
           uiState.empPortalLogCustomerNoteDraft = prevCustNote;
           if (action === 'emp-log-set-pay-method') {
@@ -32660,6 +33185,34 @@
           if (ok) renderEmployeePortal();
           return;
         }
+        if (action === 'mgr-backup-view-item-note') {
+          const empId = String(actEl.getAttribute('data-emp-id') || '').trim();
+          const itemId = String(actEl.getAttribute('data-item-id') || '').trim();
+          const dateISO = String(actEl.getAttribute('data-date') || '').trim() || (typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO());
+          const emp = getEmployee(empId);
+          const rec = empId ? getStaffDayRecord(empId, dateISO) : null;
+          const it = rec && Array.isArray(rec.items)
+            ? rec.items.find(function (x) { return x && String(x.id || '') === itemId; })
+            : null;
+          if (!it) return;
+          const pmLabel = it.paymentMethod === 'card' ? 'Thẻ' : 'TM';
+          openModal({
+            title: '📝 Chi tiết ghi chú phiếu dịch vụ',
+            bodyHTML:
+              '<div class="payslip-summary-box mb-0">' +
+              (emp ? '  <div class="summary-line"><span>Nhân viên:</span><strong>' + utils.escapeHTML(emp.name || 'Nhân viên') + '</strong></div>' : '') +
+              '  <div class="summary-line"><span>Dịch vụ:</span><strong>' + utils.escapeHTML(it.service || 'Dịch vụ') + '</strong></div>' +
+              '  <div class="summary-line"><span>Khách hàng:</span><strong>' + utils.escapeHTML(it.customerType || '—') + '</strong></div>' +
+              '  <div class="summary-line"><span>Số tiền:</span><strong class="money text-primary">' + utils.formatPLN(it.amount || 0, true) + ' (' + pmLabel + ')</strong></div>' +
+              '  <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);">' +
+              '    <div class="small text-muted mb-1">Nội dung ghi chú:</div>' +
+              '    <div class="fw-600" style="white-space:pre-wrap;word-break:break-word;">' + utils.escapeHTML(String(it.customerNote || '').trim() || '—') + '</div>' +
+              '  </div>' +
+              '</div>',
+            buttons: [{ label: 'Đóng', className: 'btn-primary' }]
+          });
+          return;
+        }
         if (action === 'emp-log-view-item-note') {
           const emp = getEmployee(uiState.employeePortalEmpId);
           if (!emp) return;
@@ -32824,35 +33377,20 @@
               {
                 label: '💾 Lưu',
                 className: 'btn-primary',
-                onClick: async function (close, bodyEl) {
+                onClick: function (close, bodyEl) {
                   const ta = bodyEl.querySelector('#emp-log-customer-note-modal-input');
                   const custNoteVal = ta ? String(ta.value || '').trim() : '';
                   uiState.empPortalLogCustomerNoteDraft = custNoteVal;
+                  const noteInp = document.getElementById('emp-log-customer-note');
+                  if (noteInp) noteInp.value = custNoteVal;
                   close();
-                  const svcVal = ((document.getElementById('emp-log-service') || {}).value || '').trim();
-                  const amtVal = ((document.getElementById('emp-log-amount') || {}).value || '').trim();
-                  const rec = getStaffDayRecord(emp.id, dateISO);
-                  if (!svcVal && !amtVal && rec && !rec.isClosed && Array.isArray(rec.items) && rec.items.length > 0) {
-                    const lastIdx = rec.items.length - 1;
-                    const nextItems = rec.items.map(function (it, idx) {
-                      if (idx !== lastIdx || !it) return it;
-                      return Object.assign({}, it, { customerNote: custNoteVal });
-                    });
-                    const nextRec = Object.assign({}, rec, { items: nextItems });
-                    const okNote = await saveStaffDayRecordAndSync(emp, dateISO, nextRec, 'Đã lưu ghi chú khách hàng!');
-                    if (okNote) {
-                      uiState.empPortalLogCustomerNoteDraft = '';
-                      renderEmployeePortal();
-                    }
-                    return;
-                  }
                   const noteBtn = document.getElementById('emp-log-open-note-btn');
                   if (noteBtn) {
                     const hasNote = Boolean(custNoteVal);
                     noteBtn.classList.toggle('has-note', hasNote);
                     noteBtn.textContent = hasNote ? '📝 Ghi chú ✓' : '📝 Ghi chú';
                   }
-                  utils.showToast('Đã lưu ghi chú khách hàng!', 'success');
+                  utils.showToast('Đã lưu ghi chú cho phiếu đang nhập!', 'success');
                 }
               }
             ],
@@ -32864,40 +33402,16 @@
           return;
         }
         if (action === 'emp-log-save-customer-note') {
-          const emp = getEmployee(uiState.employeePortalEmpId);
-          if (!emp) return;
-          const todayISO = utils.todayISO();
-          const dateISO = uiState.empPortalLogDate || todayISO;
-          const unclosedPrevDay = getUnclosedPreviousStaffDay(emp, dateISO);
-          if (unclosedPrevDay) {
-            utils.showToast(
-              'Vui lòng chốt sổ ngày ' + utils.formatDateVN(unclosedPrevDay.date) + ' trước khi ghi sổ ngày ' + utils.formatDateVN(dateISO) + '.',
-              'warning',
-              5000
-            );
-            return;
-          }
           const noteInp = document.getElementById('emp-log-customer-note');
           const custNoteVal = noteInp ? String(noteInp.value || '').trim() : '';
           uiState.empPortalLogCustomerNoteDraft = custNoteVal;
-          const svcVal = ((document.getElementById('emp-log-service') || {}).value || '').trim();
-          const amtVal = ((document.getElementById('emp-log-amount') || {}).value || '').trim();
-          const rec = getStaffDayRecord(emp.id, dateISO);
-          if (!svcVal && !amtVal && rec && !rec.isClosed && Array.isArray(rec.items) && rec.items.length > 0) {
-            const lastIdx = rec.items.length - 1;
-            const nextItems = rec.items.map(function (it, idx) {
-              if (idx !== lastIdx || !it) return it;
-              return Object.assign({}, it, { customerNote: custNoteVal });
-            });
-            const nextRec = Object.assign({}, rec, { items: nextItems });
-            const okNote = await saveStaffDayRecordAndSync(emp, dateISO, nextRec, 'Đã lưu ghi chú khách hàng!');
-            if (okNote) {
-              uiState.empPortalLogCustomerNoteDraft = '';
-              renderEmployeePortal();
-            }
-            return;
+          const noteBtn = document.getElementById('emp-log-open-note-btn');
+          if (noteBtn) {
+            const hasNote = Boolean(custNoteVal);
+            noteBtn.classList.toggle('has-note', hasNote);
+            noteBtn.textContent = hasNote ? '📝 Ghi chú ✓' : '📝 Ghi chú';
           }
-          utils.showToast('Đã lưu ghi chú khách hàng cho phiếu đang nhập!', 'success');
+          utils.showToast('Đã lưu ghi chú cho phiếu đang nhập!', 'success');
           return;
         }
         if (action === 'emp-log-toggle-date-picker') {
@@ -32957,9 +33471,13 @@
           return;
         }
         if (action === 'emp-log-add-item') {
+          try {
           const emp = getEmployee(uiState.employeePortalEmpId);
-          if (!emp) return;
-          const todayISO = utils.todayISO();
+          if (!emp) {
+            utils.showToast('Không tìm thấy thông tin nhân viên để ghi sổ.', 'warning');
+            return;
+          }
+          const todayISO = typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO();
           const dateISO = uiState.empPortalLogDate || todayISO;
           const unclosedPrevDay = getUnclosedPreviousStaffDay(emp, dateISO);
           if (unclosedPrevDay) {
@@ -33031,9 +33549,11 @@
 
           const supaAuthStaffCheck = App.supabaseSync ? App.supabaseSync.authState : null;
           const isStaffAccountMode = Boolean(supaAuthStaffCheck && supaAuthStaffCheck.mode === 'staff');
+          const salonTodayForLog = typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : todayISO;
           if (
+            isAttendanceAdvancedEnabled(state) &&
             isStaffAccountMode &&
-            dateISO === todayISO &&
+            dateISO === salonTodayForLog &&
             !(await ensureEmployeeCheckedInOnDate(emp.id, dateISO))
           ) {
             openModal({
@@ -33055,7 +33575,7 @@
             return;
           }
 
-          const actorMetaPersonal = getCurrentActorSourceMeta();
+          const actorMetaPersonal = getCurrentActorSourceMeta() || {};
           const createdRolePersonal =
             actorMetaPersonal.savedByRole === 'owner'
               ? 'owner'
@@ -33101,6 +33621,10 @@
             uiState.empPortalLogCustomerNoteDraft = '';
             renderEmployeePortal();
             showStaffCustomerSavedMotivationModal(emp.id);
+          }
+          } catch (empSaveErr) {
+            console.error('[emp-log-add-item] exception:', empSaveErr);
+            utils.showToast((empSaveErr && empSaveErr.message) || 'Lỗi khi ghi phiếu dịch vụ.', 'error', 5000);
           }
           return;
         }
@@ -33434,6 +33958,7 @@
           const isStaffCloseMode = Boolean(supaAuthCloseCheck && supaAuthCloseCheck.mode === 'staff');
           const salonTodayForClose = typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO();
           if (
+            isAttendanceAdvancedEnabled(state) &&
             isStaffCloseMode &&
             dateISO === salonTodayForClose &&
             !(await ensureEmployeeCheckedInOnDate(emp.id, dateISO))
@@ -33637,7 +34162,10 @@
           const prevCust = (document.getElementById('mgr-backup-customer-type') || {}).value || '';
           const prevDiscountId = (document.getElementById('mgr-backup-discount') || {}).value || '';
           const prevTip = (document.getElementById('mgr-backup-tip') || {}).value || '';
-          const prevCustNote = (document.getElementById('mgr-backup-customer-note') || {}).value || '';
+          const mgrCustNoteInpEl = document.getElementById('mgr-backup-customer-note');
+          const prevCustNote = mgrCustNoteInpEl
+            ? String(mgrCustNoteInpEl.value || '')
+            : String(uiState.mgrBackupCustomerNoteDraft || '');
           uiState.mgrBackupEmpId = prevEmpId;
           uiState.mgrBackupDiscountId = prevDiscountId;
           uiState.mgrBackupCustomerNoteDraft = prevCustNote;
@@ -33684,35 +34212,20 @@
               {
                 label: '💾 Lưu',
                 className: 'btn-primary',
-                onClick: async function (close, bodyEl) {
+                onClick: function (close, bodyEl) {
                   const ta = bodyEl.querySelector('#mgr-backup-customer-note-modal-input');
                   const custNoteVal = ta ? String(ta.value || '').trim() : '';
                   uiState.mgrBackupCustomerNoteDraft = custNoteVal;
+                  const noteInp = document.getElementById('mgr-backup-customer-note');
+                  if (noteInp) noteInp.value = custNoteVal;
                   close();
-                  const svcVal = ((document.getElementById('mgr-backup-service') || {}).value || '').trim();
-                  const amtVal = ((document.getElementById('mgr-backup-amount') || {}).value || '').trim();
-                  const rec = emp ? getStaffDayRecord(emp.id, todayISO) : null;
-                  if (emp && !svcVal && !amtVal && rec && !rec.isClosed && Array.isArray(rec.items) && rec.items.length > 0) {
-                    const lastIdx = rec.items.length - 1;
-                    const nextItems = rec.items.map(function (it, idx) {
-                      if (idx !== lastIdx || !it) return it;
-                      return Object.assign({}, it, { customerNote: custNoteVal });
-                    });
-                    const nextRec = Object.assign({}, rec, { items: nextItems, updatedAt: new Date().toISOString() });
-                    const okNote = await saveStaffDayRecordAndSync(emp, todayISO, nextRec, 'Đã lưu ghi chú khách hàng!');
-                    if (okNote) {
-                      uiState.mgrBackupCustomerNoteDraft = '';
-                      renderDaily();
-                    }
-                    return;
-                  }
                   const noteBtn = document.getElementById('mgr-backup-open-note-btn');
                   if (noteBtn) {
                     const hasNote = Boolean(custNoteVal);
                     noteBtn.classList.toggle('has-note', hasNote);
                     noteBtn.textContent = hasNote ? '📝 Ghi chú ✓' : '📝 Ghi chú';
                   }
-                  utils.showToast('Đã lưu ghi chú khách hàng cho phiếu đang nhập!', 'success');
+                  utils.showToast('Đã lưu ghi chú cho phiếu đang nhập!', 'success');
                 }
               }
             ],
@@ -33728,28 +34241,13 @@
           const noteInp = document.getElementById('mgr-backup-customer-note');
           const custNoteVal = noteInp ? String(noteInp.value || '').trim() : '';
           uiState.mgrBackupCustomerNoteDraft = custNoteVal;
-          const empSel = document.getElementById('mgr-backup-emp-id');
-          const empId = empSel ? String(empSel.value || '').trim() : '';
-          const emp = getEmployee(empId);
-          const svcVal = ((document.getElementById('mgr-backup-service') || {}).value || '').trim();
-          const amtVal = ((document.getElementById('mgr-backup-amount') || {}).value || '').trim();
-          const todayISO = utils.todayISO();
-          const rec = emp ? getStaffDayRecord(emp.id, todayISO) : null;
-          if (emp && !svcVal && !amtVal && rec && !rec.isClosed && Array.isArray(rec.items) && rec.items.length > 0) {
-            const lastIdx = rec.items.length - 1;
-            const nextItems = rec.items.map(function (it, idx) {
-              if (idx !== lastIdx || !it) return it;
-              return Object.assign({}, it, { customerNote: custNoteVal });
-            });
-            const nextRec = Object.assign({}, rec, { items: nextItems, updatedAt: new Date().toISOString() });
-            const okNote = await saveStaffDayRecordAndSync(emp, todayISO, nextRec, 'Đã lưu ghi chú khách hàng!');
-            if (okNote) {
-              uiState.mgrBackupCustomerNoteDraft = '';
-              renderDaily();
-            }
-            return;
+          const noteBtn = document.getElementById('mgr-backup-open-note-btn');
+          if (noteBtn) {
+            const hasNote = Boolean(custNoteVal);
+            noteBtn.classList.toggle('has-note', hasNote);
+            noteBtn.textContent = hasNote ? '📝 Ghi chú ✓' : '📝 Ghi chú';
           }
-          utils.showToast('Đã lưu ghi chú khách hàng cho phiếu đang nhập!', 'success');
+          utils.showToast('Đã lưu ghi chú cho phiếu đang nhập!', 'success');
           return;
         }
         if (action === 'mgr-backup-add-item') {
@@ -33894,7 +34392,7 @@
                       ':' +
                       String(nowDt.getMinutes()).padStart(2, '0');
 
-                    const actorMeta = getCurrentActorSourceMeta();
+                    const actorMeta = getCurrentActorSourceMeta() || {};
                     const newItem = {
                       id: 'sdi_mgr_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
                       service: service,
@@ -34536,6 +35034,194 @@
                   if (fromSource !== 'daily' && fromSource !== 'portal') {
                     openEmployeeInfoDetailModal(emp.id);
                   }
+                }
+              }
+            ]
+          });
+          return;
+        }
+        if (action === 'owner-open-batch-close-day') {
+          const todayISO = typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO();
+          const activeEmps = getActiveEmployees();
+          const gridHTML = activeEmps.length
+            ? '<div class="owner-batch-emp-grid">' +
+              activeEmps
+                .map(function (emp) {
+                  const closed = isTodayStaffDayClosed(emp.id, todayISO);
+                  if (closed) {
+                    return (
+                      '<div class="owner-batch-emp-item is-done" title="Đã chốt sổ ngày hôm nay">' +
+                      '  <span class="overview-today-closed-tick">✓</span>' +
+                      '  <span class="owner-batch-emp-name">' + utils.escapeHTML(emp.name || 'Nhân viên') + '</span>' +
+                      '</div>'
+                    );
+                  }
+                  return (
+                    '<label class="owner-batch-emp-item">' +
+                    '  <input type="checkbox" class="owner-batch-close-cb" value="' + utils.escapeHTML(emp.id) + '" />' +
+                    '  <span class="owner-batch-emp-name">' + utils.escapeHTML(emp.name || 'Nhân viên') + '</span>' +
+                    '</label>'
+                  );
+                })
+                .join('') +
+              '</div>'
+            : '<p class="small text-muted mb-0">Chưa có nhân viên đang hoạt động.</p>';
+          openModal({
+            title: '✓ Chốt sổ ngày (' + utils.formatDateVN(todayISO) + ')',
+            bodyHTML:
+              '<p class="small text-muted mb-2">Chọn các nhân viên chưa chốt sổ để chốt sổ hộ ngày hôm nay (nhân viên đã chốt sổ có dấu ✓ và không cần chọn).</p>' +
+              gridHTML,
+            buttons: [
+              { label: 'Hủy', className: 'btn-outline' },
+              {
+                label: '✓ Đồng ý',
+                className: 'btn-primary',
+                onClick: async function (close, bodyEl) {
+                  const checkedIds = Array.from(bodyEl.querySelectorAll('.owner-batch-close-cb:checked')).map(function (cb) {
+                    return String(cb.value || '').trim();
+                  }).filter(Boolean);
+                  if (!checkedIds.length) {
+                    utils.showToast('Vui lòng chọn ít nhất 1 nhân viên chưa chốt sổ.', 'warning');
+                    return;
+                  }
+                  const unlocked = await ensureDateUnlocked(checkedIds[0], todayISO);
+                  if (!unlocked) return;
+                  const nowISO = new Date().toISOString();
+                  let closedCount = 0;
+                  checkedIds.forEach(function (empId) {
+                    const emp = getEmployee(empId);
+                    if (!emp) return;
+                    const prevRec = getStaffDayRecord(emp.id, todayISO);
+                    if (prevRec && prevRec.isClosed) return;
+                    const nextRec = Object.assign(
+                      {
+                        id: (prevRec && prevRec.id) || ('sday_' + emp.id + '_' + todayISO),
+                        employeeId: emp.id,
+                        date: todayISO,
+                        items: [],
+                        advanceAmount: 0,
+                        note: ''
+                      },
+                      prevRec || {},
+                      {
+                        isClosed: true,
+                        closedAt: nowISO,
+                        closedByOwner: true,
+                        unlockRequested: false,
+                        unlockRequestedAt: '',
+                        closeCount: Math.max(0, Math.trunc(Number(prevRec && prevRec.closeCount) || 0)) + 1
+                      }
+                    );
+                    state.staffDayEntries = (Array.isArray(state.staffDayEntries) ? state.staffDayEntries : [])
+                      .filter(function (x) {
+                        return !(x && String(x.employeeId || '') === String(emp.id) && String(x.date || '') === todayISO);
+                      })
+                      .concat([nextRec]);
+                    recalcDailyEntryFromStaffDayRecord(emp.id, todayISO);
+                    if (App.supabaseSync && typeof App.supabaseSync.markPendingAffectedEmployee === 'function') {
+                      App.supabaseSync.markPendingAffectedEmployee(todayISO, emp.id);
+                    }
+                    closedCount += 1;
+                  });
+                  if (!closedCount) {
+                    utils.showToast('Các nhân viên đã chọn đều đã chốt sổ.', 'info');
+                    close();
+                    return;
+                  }
+                  syncSalonFinanceFromDailyEntries(state, todayISO);
+                  storage.saveStateRaw(state);
+                  close();
+                  renderAll();
+                  if (App.supabaseSync && typeof App.supabaseSync.flushPendingSync === 'function') {
+                    await App.supabaseSync.flushPendingSync(state);
+                  }
+                  utils.showToast('Đã chốt sổ ngày cho ' + closedCount + ' nhân viên.', 'success');
+                }
+              }
+            ]
+          });
+          return;
+        }
+        if (action === 'owner-open-batch-undo-close-day') {
+          const todayISO = typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO();
+          const closedEmps = getActiveEmployees().filter(function (emp) {
+            return isTodayStaffDayClosed(emp.id, todayISO);
+          });
+          const gridHTML = closedEmps.length
+            ? '<div class="owner-batch-emp-grid">' +
+              closedEmps
+                .map(function (emp) {
+                  return (
+                    '<label class="owner-batch-emp-item">' +
+                    '  <input type="checkbox" class="owner-batch-undo-cb" value="' + utils.escapeHTML(emp.id) + '" />' +
+                    '  <span class="owner-batch-emp-name">' + utils.escapeHTML(emp.name || 'Nhân viên') + '</span>' +
+                    '</label>'
+                  );
+                })
+                .join('') +
+              '</div>'
+            : '<p class="small text-muted mb-0">Hôm nay chưa có nhân viên nào chốt sổ.</p>';
+          openModal({
+            title: '↩️ Sửa chốt sổ (' + utils.formatDateVN(todayISO) + ')',
+            bodyHTML:
+              '<p class="small text-muted mb-2">Chọn các nhân viên đã chốt sổ để hoàn tác chốt sổ ngày hôm nay, giúp nhân viên sửa lại phiếu nếu có nhầm lẫn.</p>' +
+              gridHTML,
+            buttons: [
+              { label: 'Hủy', className: 'btn-outline' },
+              {
+                label: '↩️ Đồng ý',
+                className: 'btn-danger',
+                onClick: async function (close, bodyEl) {
+                  const checkedIds = Array.from(bodyEl.querySelectorAll('.owner-batch-undo-cb:checked')).map(function (cb) {
+                    return String(cb.value || '').trim();
+                  }).filter(Boolean);
+                  if (!checkedIds.length) {
+                    utils.showToast('Vui lòng chọn ít nhất 1 nhân viên để hoàn tác chốt sổ.', 'warning');
+                    return;
+                  }
+                  const unlocked = await ensureDateUnlocked(checkedIds[0], todayISO);
+                  if (!unlocked) return;
+                  let undoneCount = 0;
+                  checkedIds.forEach(function (empId) {
+                    const emp = getEmployee(empId);
+                    if (!emp) return;
+                    const target = (Array.isArray(state.staffDayEntries) ? state.staffDayEntries : []).find(function (x) {
+                      return x && String(x.employeeId || '') === String(emp.id) && String(x.date || '') === todayISO && x.isClosed === true;
+                    });
+                    if (!target) return;
+                    const prevTotals = computeStaffDayTotals(target);
+                    target.previousCloseSnapshot = {
+                      closedAt: target.closedAt || '',
+                      itemCount: Array.isArray(target.items) ? target.items.length : 0,
+                      totalCash: prevTotals.totalCash,
+                      totalCard: prevTotals.totalCard,
+                      totalRevenue: prevTotals.totalRevenue,
+                      totalTip: prevTotals.totalTip,
+                      advanceAmount: prevTotals.advanceAmount
+                    };
+                    target.closeCount = Math.max(1, Math.trunc(Number(target.closeCount) || 1));
+                    target.isClosed = false;
+                    target.closedAt = '';
+                    target.unlockRequested = false;
+                    target.unlockRequestedAt = '';
+                    target.reopenedFromClose = true;
+                    if (App.supabaseSync && typeof App.supabaseSync.markPendingAffectedEmployee === 'function') {
+                      App.supabaseSync.markPendingAffectedEmployee(todayISO, emp.id);
+                    }
+                    undoneCount += 1;
+                  });
+                  if (!undoneCount) {
+                    utils.showToast('Không có nhân viên nào cần hoàn tác chốt sổ.', 'info');
+                    close();
+                    return;
+                  }
+                  storage.saveStateRaw(state);
+                  close();
+                  renderAll();
+                  if (App.supabaseSync && typeof App.supabaseSync.flushPendingSync === 'function') {
+                    await App.supabaseSync.flushPendingSync(state);
+                  }
+                  utils.showToast('Đã hoàn tác chốt sổ ngày cho ' + undoneCount + ' nhân viên.', 'success');
                 }
               }
             ]
@@ -35231,6 +35917,10 @@
         if (action === 'toggle-emp-portal-daily') {
           uiState.employeePortalDailyExpanded = !uiState.employeePortalDailyExpanded;
           renderEmployeePortal();
+          return;
+        }
+        if (action === 'owner-open-close-notif') {
+          openOwnerCloseNotifModal();
           return;
         }
         if (action === 'toggle-owner-work-mode') {
@@ -38603,6 +39293,10 @@
         state.settings.roundingMode = t.value;
         storage.saveStateRaw(state);
         utils.showToast('Đã đổi quy tắc làm tròn: ' + calc.roundingModeLabel(t.value), 'success');
+      } else if (t.id === 'settings-attendance-mode-enabled') {
+        handleToggleAttendanceMode(Boolean(t.checked));
+      } else if (t.id === 'settings-attendance-advanced-enabled') {
+        handleToggleAttendanceAdvanced(Boolean(t.checked));
       } else if (t.id === 'settings-review-enabled') {
         handleToggleReviewFeature(Boolean(t.checked));
       } else if (t.id === 'settings-review-mode1-enabled') {

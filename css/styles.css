@@ -2674,8 +2674,133 @@ body.is-staff-manager .emp-portal-tabs-bar {
 
 .overview-today-detail-grid {
   display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .overview-today-detail-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 360px) {
+  .overview-today-detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.overview-today-closed-tick {
+  color: var(--success, #16a34a);
+  font-weight: 800;
+  margin-right: 4px;
+  flex-shrink: 0;
+}
+
+.owner-batch-emp-grid {
+  display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+  max-height: 55vh;
+  overflow-y: auto;
+}
+
+.owner-batch-emp-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+  cursor: pointer;
+  user-select: none;
+}
+
+.owner-batch-emp-item.is-done {
+  cursor: default;
+  opacity: 0.78;
+}
+
+.owner-batch-emp-item input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  margin: 0;
+  accent-color: var(--primary, #2563eb);
+}
+
+.owner-batch-emp-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.notif-bell-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+
+.notif-bell-btn-mobile {
+  margin-left: 6px;
+  padding: 4px 8px;
+  min-height: 28px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.notif-bell-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 17px;
+  text-align: center;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+}
+
+.owner-close-notif-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 52vh;
+  overflow-y: auto;
+}
+
+.owner-close-notif-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+}
+
+.owner-close-notif-item.is-unread {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.05);
 }
 
 .overview-today-detail-item {
@@ -10979,6 +11104,11 @@ body.is-kiosk-mode.kiosk-dark .kiosk-status-desc {
 }
 
 .nav-btn-virtual-kiosk {
+  display: none !important;
+}
+
+body.is-attendance-disabled .nav-btn[data-tab="attendance"],
+body.is-attendance-disabled .mobile-nav .nav-btn[data-tab="attendance"] {
   display: none !important;
 }
 

@@ -6078,6 +6078,60 @@
     return { ok: true };
   }
 
+  async function deleteAttendanceLog(logId, meta) {
+    const client = getClient();
+    const m = meta || {};
+    const ownerId = getEffectiveOwnerId();
+    const salonId = getEffectiveSalonId() || DEFAULT_SALON_ID;
+    const idStr = String(logId || '').trim();
+    const empId = String(m.employeeId || '').trim();
+    const dateISO = String(m.dateISO || '').trim();
+    const attType = m.type === 'out' ? 'out' : (m.type === 'in' ? 'in' : '');
+    const timeText = String(m.timeText || '').trim();
+
+    if (client && ownerId && authState.mode === 'owner') {
+      try {
+        let res = null;
+        if (idStr && idStr.indexOf('att_') !== 0) {
+          res = await client
+            .from('attendance_logs')
+            .delete()
+            .eq('id', idStr)
+            .eq('salon_owner_id', ownerId)
+            .eq('salon_id', salonId);
+        } else if (empId && dateISO) {
+          let q = client
+            .from('attendance_logs')
+            .delete()
+            .eq('salon_owner_id', ownerId)
+            .eq('salon_id', salonId)
+            .eq('employee_id', empId)
+            .eq('work_date', dateISO);
+          if (attType) q = q.eq('type', attType);
+          if (timeText) q = q.eq('time_text', timeText);
+          res = await q;
+        }
+        if (res && res.error) {
+          console.error('deleteAttendanceLog error:', res.error);
+          return { ok: false, error: res.error.message || 'Không thể xóa lượt chấm công trên Supabase.' };
+        }
+      } catch (err) {
+        console.error('deleteAttendanceLog exception:', err);
+        return { ok: false, error: (err && err.message) || 'Lỗi xóa lượt chấm công.' };
+      }
+    }
+
+    authState.attendanceLogs = (Array.isArray(authState.attendanceLogs) ? authState.attendanceLogs : []).filter(function (x) {
+      if (!x) return false;
+      if (idStr && String(x.id || '') === idStr) return false;
+      if (!idStr && empId && dateISO && String(x.employeeId || '') === empId && String(x.dateISO || '') === dateISO) {
+        if ((!attType || x.type === attType) && (!timeText || String(x.timeText || '') === timeText)) return false;
+      }
+      return true;
+    });
+    return { ok: true };
+  }
+
   async function loadSalonDailyAttendanceQuotes(dateISO) {
     const client = getClient();
     const targetDate = String(dateISO || utils.todayISO());
@@ -8073,6 +8127,7 @@
     recordAttendanceLog: recordAttendanceLog,
     loadAttendanceLogs: loadAttendanceLogs,
     cancelTodayAttendanceLogs: cancelTodayAttendanceLogs,
+    deleteAttendanceLog: deleteAttendanceLog,
     loadSalonDailyAttendanceQuotes: loadSalonDailyAttendanceQuotes,
     recordDailyAuditLog: recordDailyAuditLog,
     loadDailyAuditLogsForDate: loadDailyAuditLogsForDate,

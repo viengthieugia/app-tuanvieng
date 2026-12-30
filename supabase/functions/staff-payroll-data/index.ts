@@ -831,7 +831,23 @@ Deno.serve(async (req: Request) => {
         return reply(400, { error: 'Dữ liệu ngày ghi sổ không hợp lệ.' });
       }
 
-      if (workDate === getTodayWarsawISO()) {
+      // Check attendance mode & advanced mode + locked/paid payroll period
+      const settingsCheckRes = await adminClient
+        .from('user_settings')
+        .select('*')
+        .eq('user_id', ownerId)
+        .eq('salon_id', salonId)
+        .order('updated_at', { ascending: false })
+        .limit(1);
+      const settingsCheckRow = (settingsCheckRes.data && settingsCheckRes.data[0]) || null;
+      const settingsRaw = rowJson(settingsCheckRow as Json | null, ['data', 'settings_data', 'settings', 'payload']);
+      const settingsInner = (settingsRaw?.settings && typeof settingsRaw.settings === 'object' ? (settingsRaw.settings as Json) : {}) as Json;
+      const isAttendanceStrictToday = Boolean(
+        settingsInner.attendanceModeEnabled === true &&
+        settingsInner.attendanceAdvancedEnabled === true
+      );
+
+      if (isAttendanceStrictToday && workDate === getTodayWarsawISO()) {
         const attCheckRes = await adminClient
           .from('attendance_logs')
           .select('id')
@@ -849,17 +865,6 @@ Deno.serve(async (req: Request) => {
           });
         }
       }
-
-      // Check locked/paid payroll period
-      const settingsCheckRes = await adminClient
-        .from('user_settings')
-        .select('*')
-        .eq('user_id', ownerId)
-        .eq('salon_id', salonId)
-        .order('updated_at', { ascending: false })
-        .limit(1);
-      const settingsCheckRow = (settingsCheckRes.data && settingsCheckRes.data[0]) || null;
-      const settingsRaw = rowJson(settingsCheckRow as Json | null, ['data', 'settings_data', 'settings', 'payload']);
       const closedPeriods = Array.isArray(settingsRaw?.closedPeriods) ? (settingsRaw?.closedPeriods as Json[]) : [];
       const isPeriodLocked = closedPeriods.some((p) => {
         if (!p || String(p.employeeId ?? '') !== empId) return false;

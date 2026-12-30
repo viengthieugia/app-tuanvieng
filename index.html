@@ -15,7 +15,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=15" />
   <link rel="shortcut icon" href="/favicon.ico?v=15" />
   <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png?v=15" />
-  <link rel="stylesheet" href="css/styles.css?v=20261227e" />
+  <link rel="stylesheet" href="css/styles.css?v=20261230j" />
 </head>
 <body>
   <script>
@@ -142,6 +142,7 @@
 
       <div class="header-actions-wrap">
         <div class="header-actions">
+          <button id="btn-owner-close-notif" class="btn btn-sm btn-outline notif-bell-btn hidden" type="button" data-action="owner-open-close-notif" title="Thông báo chốt sổ ngày hôm nay" aria-label="Thông báo chốt sổ">🔔<span class="notif-bell-badge hidden">0</span></button>
           <button id="btn-owner-work-mode" class="btn btn-sm btn-primary hidden" type="button" data-action="toggle-owner-work-mode" title="Chuyển sang chế độ Làm việc cá nhân">💼 Làm việc</button>
           <button id="btn-exit-employee-portal" class="btn btn-sm btn-primary hidden" type="button" data-action="exit-employee-portal" title="Quay lại giao diện salon">Quay lại salon</button>
           <button id="btn-global-undo" class="btn btn-sm btn-outline" title="Hoàn tác thao tác gần nhất" disabled>Hoàn tác</button>
@@ -234,6 +235,7 @@
       </div>
       <div class="mobile-top-salon-row">
         <button id="mobile-top-salon-name" class="mobile-top-salon-pill" type="button" title="Tên salon">Salon của tôi</button>
+        <button id="btn-mobile-close-notif" class="notif-bell-btn notif-bell-btn-mobile hidden" type="button" data-action="owner-open-close-notif" title="Thông báo chốt sổ ngày hôm nay" aria-label="Thông báo chốt sổ">🔔<span class="notif-bell-badge hidden">0</span></button>
       </div>
     </div>
 
@@ -420,12 +422,12 @@
   <script src="js/supabase-config.js"></script>
   <script src="js/utils.js?v=20261223ae"></script>
   <script src="js/calc.js?v=20261227i"></script>
-  <script src="js/storage.js?v=20261230a"></script>
-  <script src="js/supabase-sync.js?v=20261230a"></script>
+  <script src="js/storage.js?v=20261230c"></script>
+  <script src="js/supabase-sync.js?v=20261230c"></script>
   <script src="js/charts.js?v=20261223j"></script>
   <script src="js/ai.js"></script>
   <script src="js/export.js?v=20261227i"></script>
-  <script src="js/app.js?v=20261230a"></script>
+  <script src="js/app.js?v=20261230j"></script>
   <script>
     if ('serviceWorker' in navigator) {
       if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {

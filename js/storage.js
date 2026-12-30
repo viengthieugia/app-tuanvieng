@@ -48,6 +48,8 @@
         attendanceDefaultOpen: '09:00',
         attendanceDefaultClose: '20:00',
         attendanceWeekdayHours: {},
+        attendanceModeEnabled: false,
+        attendanceAdvancedEnabled: false,
         reviewBonusEnabled: false,
         reviewMode1Enabled: true,
         reviewPenaltyCountMode: 'all',
@@ -261,6 +263,15 @@
         needsSave = true;
       }
       if (!parsed.settings.roundingMode) parsed.settings.roundingMode = 'floor';
+      if (typeof parsed.settings.attendanceModeEnabled !== 'boolean') {
+        parsed.settings.attendanceModeEnabled = false;
+      }
+      if (typeof parsed.settings.attendanceAdvancedEnabled !== 'boolean') {
+        parsed.settings.attendanceAdvancedEnabled = false;
+      }
+      if (!parsed.settings.attendanceModeEnabled) {
+        parsed.settings.attendanceAdvancedEnabled = false;
+      }
       if (typeof parsed.settings.reviewBonusEnabled !== 'boolean') {
         parsed.settings.reviewBonusEnabled = false;
       }
