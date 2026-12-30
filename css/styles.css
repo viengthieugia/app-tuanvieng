@@ -10808,3 +10808,218 @@ body.is-kiosk-mode.kiosk-dark .kiosk-status-desc {
   background: var(--primary, #2563eb);
   color: #ffffff;
 }
+
+/* Salon 7-day opening/closing hours settings */
+.salon-weekly-hours-panel {
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border, #e2e8f0);
+}
+
+.salon-weekly-hours-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.salon-wd-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 10px;
+  background: var(--surface-alt, #f8fafc);
+}
+
+.salon-wd-row.is-off {
+  background: var(--surface, #ffffff);
+  opacity: 0.88;
+}
+
+.salon-wd-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.salon-wd-day {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 13.5px;
+  color: var(--text, #0f172a);
+}
+
+.salon-wd-off-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted, #475569);
+  cursor: pointer;
+  user-select: none;
+}
+
+.salon-wd-off-toggle input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary, #2563eb);
+  cursor: pointer;
+}
+
+.salon-wd-times {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+
+.salon-wd-time-field {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.salon-wd-time-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted, #64748b);
+}
+
+.salon-wd-off-note {
+  font-size: 12px;
+  font-weight: 600;
+  color: #b45309;
+  background: #fef3c7;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+.salon-weekly-hours-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+.emp-use-salon-hours-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text, #0f172a);
+  cursor: pointer;
+  user-select: none;
+}
+
+.emp-use-salon-hours-label input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary, #2563eb);
+  cursor: pointer;
+}
+
+.emp-work-hours-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  cursor: pointer;
+  text-align: left;
+  font-weight: 600;
+}
+
+.emp-work-hours-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.emp-virtual-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: #ede9fe;
+  color: #5b21b6;
+  border: 1px solid #c4b5fd;
+}
+
+.emp-settings-card-item.is-virtual-manager-card {
+  border-color: #c4b5fd;
+  background: #faf5ff;
+}
+
+.vm-info-banner {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f5f3ff;
+  border: 1px solid #ddd6fe;
+  color: #4c1d95;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.nav-btn-virtual-kiosk {
+  display: none !important;
+}
+
+/* Virtual Manager (Kiosk / Reception) logged-in 2-tab mode */
+body.is-virtual-manager .nav-btn-virtual-kiosk {
+  display: inline-flex !important;
+}
+
+body.is-virtual-manager .mobile-nav .nav-btn-virtual-kiosk {
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+body.is-virtual-manager #view-employee-portal,
+body.is-virtual-manager .emp-portal-tabs-bar,
+body.is-virtual-manager .nav-btn[data-tab="employee-portal"],
+body.is-virtual-manager .nav-btn[data-tab="overview"],
+body.is-virtual-manager .nav-btn[data-tab="salon"],
+body.is-virtual-manager .nav-btn[data-tab="employees"],
+body.is-virtual-manager .nav-btn[data-tab="payroll"],
+body.is-virtual-manager .nav-btn[data-tab="settings"],
+body.is-virtual-manager #btn-global-undo,
+body.is-virtual-manager #btn-edit-app-name,
+body.is-virtual-manager #btn-mobile-top-kiosk,
+body.is-virtual-manager [data-action="kiosk-open-exit"],
+body.is-virtual-manager .kiosk-exit-btn {
+  display: none !important;
+}
+
+@media (max-width: 480px) {
+  .salon-wd-row {
+    padding: 8px 10px;
+  }
+  .salon-wd-times {
+    gap: 8px;
+  }
+  .salon-weekly-hours-footer .btn {
+    width: 100%;
+    justify-content: center;
+  }
+}

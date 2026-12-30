@@ -221,6 +221,11 @@ Deno.serve(async (req: Request) => {
     const rawPassword = String(body?.password ?? '').trim();
     const employeeId = String(body?.employeeId ?? '').trim();
     const employeeName = String(body?.employeeName ?? '').trim();
+    const isVirtualManager = Boolean(
+      body?.isVirtualManager === true ||
+      String(body?.role ?? '').trim().toLowerCase() === 'virtual_manager' ||
+      String(body?.kind ?? '').trim().toLowerCase() === 'kiosk'
+    );
     const rawSalonId = String(body?.salonId ?? '').trim();
     let salonId = rawSalonId || 'default';
     let salonOwnerId = userData.user.id;
@@ -500,6 +505,26 @@ Deno.serve(async (req: Request) => {
       }
     }
 
+    if (isVirtualManager) {
+      const { data: vmRows } = await adminClient
+        .from('staff_access')
+        .select('id, employee_id, staff_id, role')
+        .eq('salon_owner_id', salonOwnerId)
+        .eq('salon_id', salonId)
+        .eq('role', 'virtual_manager')
+        .eq('is_active', true)
+        .is('deleted_at', null);
+      const otherVmCount = Array.isArray(vmRows)
+        ? vmRows.filter((r: Record<string, unknown>) => {
+            const rEmp = String(r?.employee_id ?? r?.staff_id ?? '').trim();
+            return !employeeId || rEmp !== employeeId;
+          }).length
+        : 0;
+      if (otherVmCount >= 3) {
+        return reply(400, { error: 'Mỗi salon chỉ được tạo tối đa 3 tài khoản Quản lý ảo.' });
+      }
+    }
+
     // If rotating 10-digit code for an existing employee whose auth user used an older @staff.local email,
     // locate their current auth user via staff_access so we update their email in-place instead of creating duplicates.
     let targetAuthUser = existingUser;
@@ -518,7 +543,8 @@ Deno.serve(async (req: Request) => {
     }
 
     const staffMeta: Record<string, unknown> = {
-      role: 'staff',
+      role: isVirtualManager ? 'virtual_manager' : 'staff',
+      is_virtual_manager: isVirtualManager,
       employee_id: employeeId,
       employee_name: employeeName,
       salon_owner_id: salonOwnerId,

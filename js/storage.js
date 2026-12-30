@@ -23,6 +23,7 @@
         periodStart: period.startDate,
         periodEnd: period.endDate,
         cycleDay: 1,
+        useSalonDefaultHours: true,
         isHidden: false
       };
     });
@@ -44,6 +45,9 @@
         salonEmail: '',
         salonPhone: '',
         roundingMode: 'floor',
+        attendanceDefaultOpen: '09:00',
+        attendanceDefaultClose: '20:00',
+        attendanceWeekdayHours: {},
         reviewBonusEnabled: true,
         reviewMode1Enabled: true,
         reviewPenaltyCountMode: 'all',
@@ -171,9 +175,50 @@
     return changed;
   }
 
+  function getCurrentTabStorageScope() {
+    let ownerId = '';
+    let salonId = '';
+    try {
+      const supaAuth = root.App && root.App.supabaseSync ? root.App.supabaseSync.authState : null;
+      if (supaAuth) {
+        if (supaAuth.mode === 'staff' && supaAuth.staffAccess) {
+          ownerId = String(supaAuth.staffAccess.salon_owner_id || '').trim();
+          salonId = String(supaAuth.staffAccess.salon_id || supaAuth.activeSalonId || 'default').trim() || 'default';
+        } else if (supaAuth.mode === 'owner') {
+          ownerId = String(
+            supaAuth.effectiveOwnerId ||
+            (supaAuth.inspectingOwner && supaAuth.inspectingOwner.ownerId) ||
+            (supaAuth.session && supaAuth.session.user && supaAuth.session.user.id) ||
+            ''
+          ).trim();
+          salonId = String(supaAuth.activeSalonId || 'default').trim() || 'default';
+        }
+      }
+      if (!ownerId) {
+        ownerId = String(localStorage.getItem('active_salon_owner_id') || localStorage.getItem('so_luong_last_auth_uid_v1') || '').trim();
+      }
+      if (!salonId) {
+        salonId = String(localStorage.getItem('active_salon_id') || 'default').trim() || 'default';
+      }
+    } catch (e) { /* ignore */ }
+    return { ownerId: ownerId, salonId: salonId || 'default' };
+  }
+
+  function getActiveStorageKey() {
+    const scope = getCurrentTabStorageScope();
+    if (scope.ownerId) {
+      return STORAGE_KEY + '__' + scope.ownerId + '__' + scope.salonId;
+    }
+    return STORAGE_KEY;
+  }
+
   function loadState() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const activeKey = getActiveStorageKey();
+      let raw = localStorage.getItem(activeKey);
+      if (!raw && activeKey !== STORAGE_KEY) {
+        raw = localStorage.getItem(STORAGE_KEY);
+      }
       if (!raw) {
         const def = createDefaultState();
         saveStateRaw(def);
@@ -447,8 +492,14 @@
       return { ok: false, readOnly: true };
     }
     try {
+      const scope = getCurrentTabStorageScope();
+      if (state && typeof state === 'object') {
+        state.meta = state.meta && typeof state.meta === 'object' ? state.meta : {};
+        state.meta.storageOwnerId = scope.ownerId;
+        state.meta.storageSalonId = scope.salonId;
+      }
       const serialized = JSON.stringify(state);
-      localStorage.setItem(STORAGE_KEY, serialized);
+      localStorage.setItem(getActiveStorageKey(), serialized);
       if (App.supabaseSync && typeof App.supabaseSync.scheduleSyncFromLocalSave === 'function') {
         App.supabaseSync.scheduleSyncFromLocalSave(state);
       }
@@ -963,6 +1014,8 @@
 
   App.storage = {
     STORAGE_KEY: STORAGE_KEY,
+    getActiveStorageKey: getActiveStorageKey,
+    getCurrentTabStorageScope: getCurrentTabStorageScope,
     createDefaultEmployees: createDefaultEmployees,
     createDefaultState: createDefaultState,
     loadState: loadState,

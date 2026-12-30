@@ -1477,7 +1477,9 @@
     if (!uid) return null;
     if (authState.mode === 'staff' && authState.staffAccess) {
       const sa = authState.staffAccess;
-      const isMgr = Boolean(sa.is_manager === true || String(sa.role || '').toLowerCase() === 'manager');
+      const saRole = String(sa.role || '').trim().toLowerCase();
+      const isVm = saRole === 'virtual_manager' || String(sa.employee_id || sa.staff_id || '').trim().indexOf('vm_') === 0;
+      const isMgr = Boolean(sa.is_manager === true || saRole === 'manager' || isVm);
       const dispName = String(sa.employee_name || sa.staff_name || email || 'Nhân viên').trim();
       const saEmail = String(sa.email || sa.staff_email || email || '');
       const hint = /@staff\.local$/i.test(saEmail)
@@ -1486,7 +1488,7 @@
       return {
         ownerUserId: uid,
         staffId: String(sa.employee_id || sa.staff_id || ''),
-        role: isMgr ? 'manager' : 'staff',
+        role: isVm ? 'virtual_manager' : (isMgr ? 'manager' : 'staff'),
         displayName: dispName,
         identityHint: hint
       };
@@ -2472,8 +2474,12 @@
             handleStaffCodeVersionChanged();
             return;
           }
+          const updatedRole = String(updated.role || '').trim().toLowerCase();
           const nextMgr = Boolean(
-            updated.is_manager === true || String(updated.role || '').trim().toLowerCase() === 'manager'
+            updated.is_manager === true ||
+            updatedRole === 'manager' ||
+            updatedRole === 'virtual_manager' ||
+            String(updated.employee_id || updated.staff_id || '').trim().indexOf('vm_') === 0
           );
           applyRealtimeStaffManagerState(nextMgr);
         }
@@ -3338,7 +3344,12 @@
         authState.staffAccess.staff_name = latestEmpName;
       }
       if (authState.staffAccess) {
-        if (data.access && 'is_manager' in data.access) {
+        const curSaRole = String((data.access && data.access.role) || authState.staffAccess.role || '').trim().toLowerCase();
+        const isCurVm = curSaRole === 'virtual_manager' || String(authState.staffAccess.employee_id || '').trim().indexOf('vm_') === 0;
+        if (isCurVm) {
+          authState.staffAccess.is_manager = true;
+          authState.staffAccess.role = 'virtual_manager';
+        } else if (data.access && 'is_manager' in data.access) {
           authState.staffAccess.is_manager = Boolean(data.access.is_manager === true);
           authState.staffAccess.role = authState.staffAccess.is_manager ? 'manager' : 'staff';
         } else {
@@ -3349,11 +3360,11 @@
               .eq('email', normalizeEmail(authState.staffAccess.email))
               .maybeSingle();
             if (mgrRes && !mgrRes.error && mgrRes.data) {
-              const dbMgr = Boolean(
-                mgrRes.data.is_manager === true || String(mgrRes.data.role || '').trim().toLowerCase() === 'manager'
-              );
+              const dbRole = String(mgrRes.data.role || '').trim().toLowerCase();
+              const isDbVm = dbRole === 'virtual_manager';
+              const dbMgr = Boolean(mgrRes.data.is_manager === true || dbRole === 'manager' || isDbVm);
               authState.staffAccess.is_manager = dbMgr;
-              authState.staffAccess.role = dbMgr ? 'manager' : 'staff';
+              authState.staffAccess.role = isDbVm ? 'virtual_manager' : (dbMgr ? 'manager' : 'staff');
             }
           } catch (e) { /* ignore */ }
         }
@@ -3362,6 +3373,66 @@
         (data.access && data.access.is_manager === true) ||
         (authState.staffAccess && authState.staffAccess.is_manager === true)
       );
+      const staffOwnerId = String(
+        (data.access && (data.access.salon_owner_id || data.access.owner_id)) ||
+        (authState.staffAccess && (authState.staffAccess.salon_owner_id || authState.staffAccess.owner_id)) ||
+        ''
+      ).trim();
+      const nonVmEmployees = Array.isArray(base.employees)
+        ? base.employees.filter(function (e) {
+            return e && !e.isHidden && !(e.isVirtualManager === true || e.role === 'virtual_manager' || e.kind === 'kiosk' || String(e.id || '').indexOf('vm_') === 0);
+          })
+        : [];
+      if (isMgr && nonVmEmployees.length === 0 && staffOwnerId) {
+        try {
+          const usRes = await client
+            .from('user_settings')
+            .select('*')
+            .eq('user_id', staffOwnerId)
+            .eq('salon_id', staffSalonId)
+            .order('updated_at', { ascending: false })
+            .limit(1);
+          const usRow = usRes && Array.isArray(usRes.data) ? usRes.data[0] : null;
+          const usPayload = usRow ? getRowJson(usRow, ['data', 'settings_data', 'settings', 'payload']) : null;
+          if (usPayload && Array.isArray(usPayload.employees) && usPayload.employees.length > 0) {
+            applySettingsPayloadToState(base, usPayload);
+          }
+        } catch (e) { /* ignore RLS fallback */ }
+
+        const stillNoNonVm = !Array.isArray(base.employees) || base.employees.filter(function (e) {
+          return e && !e.isHidden && !(e.isVirtualManager === true || e.role === 'virtual_manager' || e.kind === 'kiosk' || String(e.id || '').indexOf('vm_') === 0);
+        }).length === 0;
+        if (stillNoNonVm) {
+          try {
+            const saRes = await client
+              .from('staff_access')
+              .select('employee_id, staff_id, employee_name, staff_name, role, is_active, deleted_at')
+              .eq('salon_owner_id', staffOwnerId)
+              .eq('salon_id', staffSalonId)
+              .eq('is_active', true)
+              .is('deleted_at', null);
+            if (saRes && !saRes.error && Array.isArray(saRes.data) && saRes.data.length > 0) {
+              const existingIds = new Set((Array.isArray(base.employees) ? base.employees : []).map(function (e) { return e && e.id; }));
+              const extraEmps = [];
+              saRes.data.forEach(function (r) {
+                const eid = String((r && (r.employee_id || r.staff_id)) || '').trim();
+                const rRole = String((r && r.role) || '').trim().toLowerCase();
+                if (!eid || existingIds.has(eid) || rRole === 'virtual_manager' || eid.indexOf('vm_') === 0) return;
+                existingIds.add(eid);
+                extraEmps.push({
+                  id: eid,
+                  name: String((r && (r.employee_name || r.staff_name)) || 'Nhân viên').trim(),
+                  role: rRole || 'staff',
+                  isHidden: false
+                });
+              });
+              if (extraEmps.length > 0) {
+                base.employees = (Array.isArray(base.employees) ? base.employees : []).concat(extraEmps);
+              }
+            }
+          } catch (e) { /* ignore */ }
+        }
+      }
       base.dailyEntries = [];
       base.bonuses = [];
       base.penalties = [];
@@ -3513,16 +3584,16 @@
           return;
         }
         if ('is_manager' in res.data || 'role' in res.data) {
-          const nextMgr = Boolean(
-            res.data.is_manager === true || String(res.data.role || '').trim().toLowerCase() === 'manager'
-          );
+          const nextRoleRaw = String(res.data.role || '').trim().toLowerCase();
+          const isNextVm = nextRoleRaw === 'virtual_manager' || String((authState.staffAccess && authState.staffAccess.employee_id) || '').indexOf('vm_') === 0;
+          const nextMgr = Boolean(res.data.is_manager === true || nextRoleRaw === 'manager' || isNextVm);
           const prevMgr = Boolean(
             authState.staffAccess &&
-            (authState.staffAccess.is_manager === true || String(authState.staffAccess.role || '').trim().toLowerCase() === 'manager')
+            (authState.staffAccess.is_manager === true || String(authState.staffAccess.role || '').trim().toLowerCase() === 'manager' || String(authState.staffAccess.role || '').trim().toLowerCase() === 'virtual_manager')
           );
           if (nextMgr !== prevMgr) {
             authState.staffAccess.is_manager = nextMgr;
-            authState.staffAccess.role = nextMgr ? 'manager' : 'staff';
+            authState.staffAccess.role = isNextVm ? 'virtual_manager' : (nextMgr ? 'manager' : 'staff');
             if (typeof authState.onAuthChanged === 'function') authState.onAuthChanged(authState);
           }
         }
@@ -3628,11 +3699,11 @@
       if (staffRow) {
         const staffSalonId = staffRow.salon_id || DEFAULT_SALON_ID;
 
-        const isMgrRow = Boolean(
-          staffRow.is_manager === true || String(staffRow.role || '').trim().toLowerCase() === 'manager'
-        );
+        const rawRowRole = String(staffRow.role || '').trim().toLowerCase();
+        const isVmRow = rawRowRole === 'virtual_manager' || String(staffRow.employee_id || staffRow.staff_id || '').trim().indexOf('vm_') === 0;
+        const isMgrRow = Boolean(staffRow.is_manager === true || rawRowRole === 'manager' || isVmRow);
         staffRow.is_manager = isMgrRow;
-        staffRow.role = isMgrRow ? 'manager' : 'staff';
+        staffRow.role = isVmRow ? 'virtual_manager' : (isMgrRow ? 'manager' : 'staff');
         authState.mode = 'staff';
         authState.activeSalonId = staffSalonId;
         authState.staffAccess = staffRow;
@@ -5497,6 +5568,7 @@
         qr_token: String(e.qrToken || '')
       };
       const extendedRow = Object.assign({}, baseRow, {
+        method: e.method === 'nfc' ? 'nfc' : 'qr',
         quote_category: String(e.quoteCategory || ''),
         quote_key: String(e.quoteKey || ''),
         quote_text: String(e.quoteText || ''),
@@ -5534,6 +5606,7 @@
         dateText: utils.formatDateVN(saved.work_date),
         timeText: saved.time_text || '',
         salonId: saved.salon_id || salonId,
+        method: saved.method === 'nfc' ? 'nfc' : (e.method === 'nfc' ? 'nfc' : 'qr'),
         quoteCategory: saved.quote_category || String(e.quoteCategory || ''),
         quoteKey: saved.quote_key || String(e.quoteKey || ''),
         quoteText: saved.quote_text || String(e.quoteText || ''),
@@ -5574,7 +5647,16 @@
         .eq('salon_id', salonId);
 
       const scopedEmpId = !isStaff && o.employeeId ? String(o.employeeId).trim() : '';
-      if (isStaff) {
+      const saRoleAtt = isStaff ? String(authState.staffAccess.role || '').trim().toLowerCase() : '';
+      const isMgrOrVmAtt = Boolean(
+        isStaff && (
+          authState.staffAccess.is_manager === true ||
+          saRoleAtt === 'manager' ||
+          saRoleAtt === 'virtual_manager' ||
+          String(authState.staffAccess.employee_id || authState.staffAccess.staff_id || '').trim().indexOf('vm_') === 0
+        )
+      );
+      if (isStaff && !isMgrOrVmAtt) {
         const empId = String(authState.staffAccess.employee_id || authState.staffAccess.staff_id || '');
         if (empId) query = query.eq('employee_id', empId);
       } else if (scopedEmpId) {
@@ -5603,6 +5685,7 @@
           dateText: utils.formatDateVN(r.work_date),
           timeText: r.time_text || '',
           salonId: r.salon_id || salonId,
+          method: r.method === 'nfc' ? 'nfc' : 'qr',
           quoteCategory: r.quote_category || '',
           quoteKey: r.quote_key || '',
           quoteText: r.quote_text || '',
@@ -5761,9 +5844,9 @@
           const rowSid = row.salon_id || DEFAULT_SALON_ID;
           if (rowSid !== salonId) return;
           const empId = row.employee_id || row.staff_id || '';
-          const isMgr = Boolean(
-            row.is_manager === true || String(row.role || '').trim().toLowerCase() === 'manager'
-          );
+          const rowRole = String(row.role || '').trim().toLowerCase();
+          const isVm = rowRole === 'virtual_manager' || String(empId || '').indexOf('vm_') === 0;
+          const isMgr = Boolean(row.is_manager === true || rowRole === 'manager' || isVm);
           if (empId) {
             if (em) map[empId] = em;
             if (lCode) codeMap[empId] = lCode;
@@ -5780,7 +5863,7 @@
             salon_id: rowSid,
             salon_owner_id: row.salon_owner_id || ownerId,
             is_manager: isMgr,
-            role: isMgr ? 'manager' : 'staff',
+            role: isVm ? 'virtual_manager' : (isMgr ? 'manager' : 'staff'),
             updated_at: row.updated_at || ''
           });
         });
@@ -7022,12 +7105,37 @@
         }
       }
 
+      const isVirtualEmp = Boolean(
+        emp && (emp.isVirtualManager === true || emp.role === 'virtual_manager' || emp.kind === 'kiosk')
+      );
+      if (isVirtualEmp) {
+        try {
+          const vmCountRes = await client
+            .from('staff_access')
+            .select('id, employee_id')
+            .eq('salon_owner_id', ownerId)
+            .eq('salon_id', salonId)
+            .eq('role', 'virtual_manager')
+            .eq('is_active', true)
+            .is('deleted_at', null);
+          const otherVmCount = Array.isArray(vmCountRes && vmCountRes.data)
+            ? vmCountRes.data.filter(function (r) { return r && r.employee_id !== emp.id; }).length
+            : 0;
+          if (otherVmCount >= 3) {
+            return { ok: false, error: 'Mỗi salon chỉ được tạo tối đa 3 tài khoản Quản lý ảo.' };
+          }
+        } catch (e) { /* ignore precheck if column/query unavailable */ }
+      }
+
       const fnBody = {
         email: email,
         employeeId: emp.id,
         employeeName: emp.name,
         salonOwnerId: ownerId,
-        salonId: salonId
+        salonId: salonId,
+        isVirtualManager: isVirtualEmp,
+        role: isVirtualEmp ? 'virtual_manager' : undefined,
+        kind: isVirtualEmp ? 'kiosk' : undefined
       };
       if (is10Digit) {
         fnBody.loginCode = rawLoginCode;
@@ -7079,6 +7187,10 @@
         upsertPayload.login_code = rawLoginCode;
         upsertPayload.is_active = true;
         upsertPayload.deleted_at = null;
+      }
+      if (isVirtualEmp) {
+        upsertPayload.role = 'virtual_manager';
+        upsertPayload.is_manager = true;
       }
       if (existingRes && existingRes.data && emp.name) {
         if ('employee_name' in existingRes.data) upsertPayload.employee_name = String(emp.name).trim();

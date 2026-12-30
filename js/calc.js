@@ -46,21 +46,30 @@
     const ovrClose = dateOvr && typeof dateOvr === 'object' ? normalizeTimeHHMMCalc(dateOvr.close) : '';
     if (ovrClose) return ovrClose;
 
-    const empClose = employee ? normalizeTimeHHMMCalc(employee.workEndTime) : '';
-    if (empClose) return empClose;
-
     const dtObj = utils && utils.parseISODate ? utils.parseISODate(dateISO) : null;
+    if (employee && employee.useSalonDefaultHours === false) {
+      if (dtObj && employee.workSchedule && typeof employee.workSchedule === 'object') {
+        const empWd = employee.workSchedule[String(dtObj.getDay())];
+        if (empWd && typeof empWd === 'object' && !empWd.isOff) {
+          const empWdClose = normalizeTimeHHMMCalc(empWd.close);
+          if (empWdClose) return empWdClose;
+        }
+      }
+      const empClose = normalizeTimeHHMMCalc(employee.workEndTime);
+      if (empClose) return empClose;
+    }
+
     if (dtObj) {
       const wdMap =
         stSettings.attendanceWeekdayHours && typeof stSettings.attendanceWeekdayHours === 'object'
           ? stSettings.attendanceWeekdayHours
           : null;
       const wd = wdMap ? wdMap[String(dtObj.getDay())] : null;
-      const wdClose = wd && typeof wd === 'object' ? normalizeTimeHHMMCalc(wd.close) : '';
+      const wdClose = wd && typeof wd === 'object' && !wd.isOff ? normalizeTimeHHMMCalc(wd.close) : '';
       if (wdClose) return wdClose;
     }
 
-    return normalizeTimeHHMMCalc(stSettings.attendanceDefaultClose) || '19:00';
+    return normalizeTimeHHMMCalc(stSettings.attendanceDefaultClose) || '20:00';
   }
 
   /**
@@ -1132,9 +1141,23 @@
     return false;
   }
 
+  function isVirtualManager(empOrId, state) {
+    let emp = empOrId;
+    if (typeof empOrId === 'string' && state && Array.isArray(state.employees)) {
+      emp = state.employees.find(function (e) { return e && e.id === empOrId; }) || null;
+    }
+    if (!emp || typeof emp !== 'object') return false;
+    return Boolean(
+      emp.isVirtualManager === true ||
+      emp.role === 'virtual_manager' ||
+      emp.kind === 'kiosk'
+    );
+  }
+
   function getEmployeesForPeriod(startDate, endDate, state) {
     const allEmps = (state && Array.isArray(state.employees) ? state.employees : []);
     return allEmps.filter(function (e) {
+      if (!e || isVirtualManager(e)) return false;
       return !e.isHidden || hasEmployeeDataInPeriod(e.id, startDate, endDate, state);
     });
   }
@@ -1176,7 +1199,7 @@
     const isTodayMonth = ym === todayMonthKey;
     const monthDates = utils.enumerateDatesISO(startDate, endDate);
     allEmps.forEach(function (emp) {
-      if (!emp || !emp.id) return;
+      if (!emp || !emp.id || isVirtualManager(emp)) return;
       const empLockedRanges = lockedRangesByEmp[emp.id] || [];
       if (empLockedRanges.length === 0) {
         const isActivePeriodInMonth =
@@ -1239,9 +1262,11 @@
     state = state && typeof state === 'object' ? state : {};
     const allEmps = Array.isArray(state.employees) ? state.employees : [];
     const validEmpIds = new Set(
-      allEmps.map(function (emp) {
-        return emp.id;
-      })
+      allEmps
+        .filter(function (emp) { return emp && !isVirtualManager(emp); })
+        .map(function (emp) {
+          return emp.id;
+        })
     );
     const monthSet = new Set();
     (state.dailyEntries || []).forEach(function (e) {
@@ -2207,6 +2232,7 @@
     getEffectiveHolidayName: getEffectiveHolidayName,
     classifyPayrollDayType: classifyPayrollDayType,
     isDateEligibleForAutoOff: isDateEligibleForAutoOff,
+    isVirtualManager: isVirtualManager,
     hasAttendanceWorkOverride: hasAttendanceWorkOverride,
     calculateEmployeePayroll: calculateEmployeePayroll,
     calculateEmployeeMonthAccumulated: calculateEmployeeMonthAccumulated,

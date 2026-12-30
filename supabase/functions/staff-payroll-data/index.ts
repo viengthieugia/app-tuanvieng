@@ -263,8 +263,10 @@ Deno.serve(async (req: Request) => {
     const ownerId = String(access.salon_owner_id ?? access.owner_id ?? '').trim();
     const empId = String(access.employee_id ?? access.staff_id ?? '').trim();
     const salonId = String(access.salon_id ?? 'default').trim() || 'default';
+    const rawAccessRole = String(access.role ?? '').trim().toLowerCase();
+    const isVmAccess = rawAccessRole === 'virtual_manager' || empId.startsWith('vm_');
     const isManager = Boolean(
-      access.is_manager === true || String(access.role ?? '').trim().toLowerCase() === 'manager'
+      access.is_manager === true || rawAccessRole === 'manager' || isVmAccess
     );
     const todayWarsaw = getTodayWarsawISO();
     if (!ownerId || !empId) {
