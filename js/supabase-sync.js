@@ -3376,10 +3376,15 @@
         (authState.staffAccess && (authState.staffAccess.salon_owner_id || authState.staffAccess.owner_id)) ||
         ''
       ).trim();
+      const isRealNonVmEmp = function (e) {
+        if (!e || e.isHidden) return false;
+        const eid = String(e.id || '');
+        if (eid.indexOf('emp_default_') === 0 || eid.indexOf('vm_') === 0) return false;
+        if (e.isVirtualManager === true || e.role === 'virtual_manager' || e.kind === 'kiosk') return false;
+        return true;
+      };
       const nonVmEmployees = Array.isArray(base.employees)
-        ? base.employees.filter(function (e) {
-            return e && !e.isHidden && !(e.isVirtualManager === true || e.role === 'virtual_manager' || e.kind === 'kiosk' || String(e.id || '').indexOf('vm_') === 0);
-          })
+        ? base.employees.filter(isRealNonVmEmp)
         : [];
       if (isMgr && nonVmEmployees.length === 0 && staffOwnerId) {
         try {
@@ -3397,9 +3402,7 @@
           }
         } catch (e) { /* ignore RLS fallback */ }
 
-        const stillNoNonVm = !Array.isArray(base.employees) || base.employees.filter(function (e) {
-          return e && !e.isHidden && !(e.isVirtualManager === true || e.role === 'virtual_manager' || e.kind === 'kiosk' || String(e.id || '').indexOf('vm_') === 0);
-        }).length === 0;
+        const stillNoNonVm = !Array.isArray(base.employees) || base.employees.filter(isRealNonVmEmp).length === 0;
         if (stillNoNonVm) {
           try {
             const saRes = await client
@@ -3410,7 +3413,10 @@
               .eq('is_active', true)
               .is('deleted_at', null);
             if (saRes && !saRes.error && Array.isArray(saRes.data) && saRes.data.length > 0) {
-              const existingIds = new Set((Array.isArray(base.employees) ? base.employees : []).map(function (e) { return e && e.id; }));
+              const cleanedBase = (Array.isArray(base.employees) ? base.employees : []).filter(function (e) {
+                return e && String(e.id || '').indexOf('emp_default_') !== 0;
+              });
+              const existingIds = new Set(cleanedBase.map(function (e) { return e && e.id; }));
               const extraEmps = [];
               saRes.data.forEach(function (r) {
                 const eid = String((r && (r.employee_id || r.staff_id)) || '').trim();
@@ -3419,13 +3425,13 @@
                 existingIds.add(eid);
                 extraEmps.push({
                   id: eid,
-                  name: String((r && (r.employee_name || r.staff_name)) || 'Nhân viên').trim(),
+                  name: String((r && (r.employee_name || r.staff_name)) || '').trim() || 'Nhân viên',
                   role: rRole || 'staff',
                   isHidden: false
                 });
               });
               if (extraEmps.length > 0) {
-                base.employees = (Array.isArray(base.employees) ? base.employees : []).concat(extraEmps);
+                base.employees = cleanedBase.concat(extraEmps);
               }
             }
           } catch (e) { /* ignore */ }

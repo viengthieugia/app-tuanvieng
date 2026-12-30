@@ -9643,6 +9643,18 @@
         renderPayroll();
       }
     }
+    const mgrCardEl = document.getElementById('mgr-backup-staff-log-section');
+    if (mgrCardEl) {
+      mgrCardEl.style.pointerEvents = '';
+      mgrCardEl.removeAttribute('inert');
+      ['mgr-backup-emp-id', 'mgr-backup-service', 'mgr-backup-amount', 'mgr-backup-customer-type', 'mgr-backup-discount', 'mgr-backup-tip'].forEach(function (fid) {
+        const fel = document.getElementById(fid);
+        if (fel) {
+          fel.disabled = false;
+          fel.style.pointerEvents = '';
+        }
+      });
+    }
     const mgrSvcInp = document.getElementById('mgr-backup-service');
     const mgrSvcAmtInp = document.getElementById('mgr-backup-amount');
     const mgrDiscSel = document.getElementById('mgr-backup-discount');
@@ -33509,6 +33521,10 @@
         }
         if (action === 'mgr-backup-add-item') {
           if (!canUseManagerBackupStaffLog()) return;
+          if (uiState.mgrBackupSavingInFlight) {
+            utils.showToast('⏳ Đang lưu phiếu trước đó, vui lòng chờ...', 'info', 2500);
+            return;
+          }
           const todayISO = utils.todayISO();
           const empSel = document.getElementById('mgr-backup-emp-id');
           const svcInp = document.getElementById('mgr-backup-service');
@@ -33614,98 +33630,116 @@
                 label: '✓ Xác nhận',
                 className: 'btn-primary',
                 onClick: async function (close) {
-                  close();
-                  const latestRec = getStaffDayRecord(emp.id, todayISO);
-                  if (latestRec && latestRec.isClosed === true) {
-                    utils.showToast('Nhân viên ' + emp.name + ' đã chốt sổ ngày hôm nay!', 'warning', 5000);
-                    return;
-                  }
-                  const nowDt = new Date();
-                  const nowTimeStr =
-                    String(nowDt.getHours()).padStart(2, '0') +
-                    ':' +
-                    String(nowDt.getMinutes()).padStart(2, '0');
-
-                  const actorMeta = getCurrentActorSourceMeta();
-                  const newItem = {
-                    id: 'sdi_mgr_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-                    service: service,
-                    amount: finalAmt,
-                    originalAmount: discCalc.baseAmount,
-                    discountId: selectedDiscount ? selectedDiscount.id : '',
-                    discountName: selectedDiscount ? selectedDiscount.name : '',
-                    discountPercent: discCalc.percent,
-                    discountAmount: discCalc.discountAmount,
-                    paymentMethod: pm,
-                    customerType: customerType,
-                    customerNote: customerNote,
-                    tip: tipVal,
-                    tipPaymentMethod: tipPm || 'cash',
-                    createdAt: nowTimeStr,
-                    editCount: 0,
-                    maxEdits: 10,
-                    editHistory: [],
-                    createdByRole: actorMeta.savedByRole || 'manager',
-                    sourceTab: 'manager_log',
-                    savedByRole: actorMeta.savedByRole || 'manager',
-                    savedByName: actorMeta.savedByName,
-                    addedByManager: actorMeta.addedByManager !== undefined ? actorMeta.addedByManager : true
+                  if (uiState.mgrBackupSavingInFlight) return;
+                  uiState.mgrBackupSavingInFlight = true;
+                  const forceClearModalAndLocks = function () {
+                    uiState.mgrBackupSavingInFlight = false;
+                    uiState.modalPreventDismiss = false;
+                    closeModal(true);
+                    const ov = document.getElementById('modal-overlay');
+                    if (ov) {
+                      ov.classList.add('hidden');
+                      ov.style.pointerEvents = '';
+                    }
+                    document.body.style.pointerEvents = '';
+                    document.body.style.overflow = '';
                   };
-                  uiState.mgrBackupPayMethod = '';
-                  uiState.mgrBackupTipPayMethod = '';
-                  uiState.mgrBackupDiscountId = '';
-                  uiState.mgrBackupCustomerNoteDraft = '';
-
-                  const baseRec = latestRec || {
-                    id: 'sde_' + emp.id + '_' + todayISO,
-                    employeeId: emp.id,
-                    date: todayISO,
-                    items: [],
-                    advanceAmount: 0,
-                    advanceTime: '',
-                    note: '',
-                    isClosed: false,
-                    closedAt: ''
-                  };
-                  const nextRec = Object.assign({}, baseRec, {
-                    items: (Array.isArray(baseRec.items) ? baseRec.items : []).concat([newItem]),
-                    updatedAt: new Date().toISOString()
-                  });
-
-                  state.staffDayEntries = Array.isArray(state.staffDayEntries) ? state.staffDayEntries : [];
-                  state.staffDayEntries = state.staffDayEntries
-                    .filter(function (x) {
-                      return !(x && String(x.employeeId || '') === String(emp.id) && String(x.date || '') === todayISO);
-                    })
-                    .concat([nextRec]);
-
-                  recalcDailyEntryFromStaffDayRecord(emp.id, todayISO);
-
-                  syncSalonFinanceFromDailyEntries(state, todayISO);
-                  if (App.supabaseSync && typeof App.supabaseSync.markPendingAffectedEmployee === 'function') {
-                    App.supabaseSync.markPendingAffectedEmployee(todayISO, emp.id);
-                  }
-                  storage.saveStateRaw(state);
-                  const supaAuthSave = App.supabaseSync ? App.supabaseSync.authState : null;
-                  if (
-                    supaAuthSave &&
-                    supaAuthSave.mode === 'staff' &&
-                    supaAuthSave.staffAccess &&
-                    supaAuthSave.staffAccess.is_manager &&
-                    App.supabaseSync &&
-                    typeof App.supabaseSync.saveManagerTodayDaily === 'function' &&
-                    typeof App.supabaseSync.extractDayPayload === 'function'
-                  ) {
-                    const dayPayload = App.supabaseSync.extractDayPayload(state, todayISO);
-                    const saveRes = await App.supabaseSync.saveManagerTodayDaily(todayISO, dayPayload);
-                    if (!saveRes || !saveRes.ok) {
-                      utils.showToast((saveRes && saveRes.error) || 'Không lưu được lên máy chủ.', 'error', 6000);
-                      renderDaily();
+                  try {
+                    close(true);
+                    const latestRec = getStaffDayRecord(emp.id, todayISO);
+                    if (latestRec && latestRec.isClosed === true) {
+                      utils.showToast('Nhân viên ' + emp.name + ' đã chốt sổ ngày hôm nay!', 'warning', 5000);
                       return;
                     }
+                    const nowDt = new Date();
+                    const nowTimeStr =
+                      String(nowDt.getHours()).padStart(2, '0') +
+                      ':' +
+                      String(nowDt.getMinutes()).padStart(2, '0');
+
+                    const actorMeta = getCurrentActorSourceMeta();
+                    const newItem = {
+                      id: 'sdi_mgr_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                      service: service,
+                      amount: finalAmt,
+                      originalAmount: discCalc.baseAmount,
+                      discountId: selectedDiscount ? selectedDiscount.id : '',
+                      discountName: selectedDiscount ? selectedDiscount.name : '',
+                      discountPercent: discCalc.percent,
+                      discountAmount: discCalc.discountAmount,
+                      paymentMethod: pm,
+                      customerType: customerType,
+                      customerNote: customerNote,
+                      tip: tipVal,
+                      tipPaymentMethod: tipPm || 'cash',
+                      createdAt: nowTimeStr,
+                      editCount: 0,
+                      maxEdits: 10,
+                      editHistory: [],
+                      createdByRole: actorMeta.savedByRole || 'manager',
+                      sourceTab: 'manager_log',
+                      savedByRole: actorMeta.savedByRole || 'manager',
+                      savedByName: actorMeta.savedByName,
+                      addedByManager: actorMeta.addedByManager !== undefined ? actorMeta.addedByManager : true
+                    };
+                    uiState.mgrBackupPayMethod = '';
+                    uiState.mgrBackupTipPayMethod = '';
+                    uiState.mgrBackupDiscountId = '';
+                    uiState.mgrBackupCustomerNoteDraft = '';
+
+                    const baseRec = latestRec || {
+                      id: 'sde_' + emp.id + '_' + todayISO,
+                      employeeId: emp.id,
+                      date: todayISO,
+                      items: [],
+                      advanceAmount: 0,
+                      advanceTime: '',
+                      note: '',
+                      isClosed: false,
+                      closedAt: ''
+                    };
+                    const nextRec = Object.assign({}, baseRec, {
+                      items: (Array.isArray(baseRec.items) ? baseRec.items : []).concat([newItem]),
+                      updatedAt: new Date().toISOString()
+                    });
+
+                    state.staffDayEntries = Array.isArray(state.staffDayEntries) ? state.staffDayEntries : [];
+                    state.staffDayEntries = state.staffDayEntries
+                      .filter(function (x) {
+                        return !(x && String(x.employeeId || '') === String(emp.id) && String(x.date || '') === todayISO);
+                      })
+                      .concat([nextRec]);
+
+                    recalcDailyEntryFromStaffDayRecord(emp.id, todayISO);
+
+                    syncSalonFinanceFromDailyEntries(state, todayISO);
+                    if (App.supabaseSync && typeof App.supabaseSync.markPendingAffectedEmployee === 'function') {
+                      App.supabaseSync.markPendingAffectedEmployee(todayISO, emp.id);
+                    }
+                    storage.saveStateRaw(state);
+                    const supaAuthSave = App.supabaseSync ? App.supabaseSync.authState : null;
+                    if (
+                      supaAuthSave &&
+                      supaAuthSave.mode === 'staff' &&
+                      supaAuthSave.staffAccess &&
+                      supaAuthSave.staffAccess.is_manager &&
+                      App.supabaseSync &&
+                      typeof App.supabaseSync.saveManagerTodayDaily === 'function' &&
+                      typeof App.supabaseSync.extractDayPayload === 'function'
+                    ) {
+                      const dayPayload = App.supabaseSync.extractDayPayload(state, todayISO);
+                      const saveRes = await App.supabaseSync.saveManagerTodayDaily(todayISO, dayPayload);
+                      if (!saveRes || !saveRes.ok) {
+                        utils.showToast((saveRes && saveRes.error) || 'Không lưu được lên máy chủ.', 'error', 6000);
+                        renderDaily();
+                        return;
+                      }
+                    }
+                    utils.showToast('Đã ghi sổ dự phòng cho ' + emp.name + ' (' + utils.formatPLN(finalAmt, true) + ').', 'success');
+                    refreshAfterManagerBackupLogChange();
+                  } finally {
+                    forceClearModalAndLocks();
                   }
-                  utils.showToast('Đã ghi sổ dự phòng cho ' + emp.name + ' (' + utils.formatPLN(finalAmt, true) + ').', 'success');
-                  refreshAfterManagerBackupLogChange();
                 }
               }
             ]
