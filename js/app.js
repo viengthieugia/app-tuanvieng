@@ -14869,9 +14869,6 @@
         'success'
       );
       renderAll();
-      if (!isVmLogin) {
-        processPendingNfcCheckInIfReady();
-      }
       return;
     }
 
@@ -15060,9 +15057,6 @@
         'success'
       );
       renderAll();
-      if (!isVmLogin) {
-        processPendingNfcCheckInIfReady();
-      }
       return;
     }
 
@@ -15410,9 +15404,6 @@
       });
       utils.showToast('Đã bỏ nghỉ ngày lễ cho ' + emp.name + '.', 'info');
       renderAll();
-      if (!isVmLogin) {
-        processPendingNfcCheckInIfReady();
-      }
       return;
     }
 
@@ -15495,9 +15486,6 @@
         wasSalonClosed || hasPreservedWork ? 'success' : 'info'
       );
       renderAll();
-      if (!isVmLogin) {
-        processPendingNfcCheckInIfReady();
-      }
       return;
     }
 
@@ -15553,9 +15541,6 @@
         'warning'
       );
       renderAll();
-      if (!isVmLogin) {
-        processPendingNfcCheckInIfReady();
-      }
       return;
     }
 
@@ -38850,9 +38835,6 @@
         }
       }
       renderAll();
-      if (!isVmLogin) {
-        processPendingNfcCheckInIfReady();
-      }
       return;
     }
     if (nextMode === 'offline') {
