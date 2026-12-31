@@ -11370,7 +11370,76 @@ body.is-virtual-manager .kiosk-exit-btn {
   display: none !important;
 }
 
+.mgr-backup-header-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.mgr-backup-header-right .svc-gear-btn {
+  flex: 0 0 auto;
+}
+
+.mgr-backup-today-summary-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.mgr-backup-sum-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border, #e2e8f0);
+  background: #ffffff;
+  font-size: 12.5px;
+  line-height: 1.2;
+  min-width: 0;
+}
+
+.mgr-backup-sum-pill.is-total {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1e40af;
+}
+
+.mgr-backup-sum-pill.is-cash {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #065f46;
+}
+
+.mgr-backup-sum-pill.is-card {
+  background: #f5f3ff;
+  border-color: #ddd6fe;
+  color: #5b21b6;
+}
+
+.mgr-backup-sum-label {
+  font-weight: 600;
+  opacity: 0.9;
+  white-space: nowrap;
+}
+
+.mgr-backup-sum-val {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 @media (max-width: 480px) {
+  .mgr-backup-today-summary-bar {
+    gap: 5px;
+  }
+  .mgr-backup-sum-pill {
+    padding: 6px 7px;
+    font-size: 12px;
+  }
   .salon-wd-row {
     padding: 8px 10px;
   }

@@ -9434,20 +9434,58 @@
     const rawSelectedDiscId = String((uiState && uiState.mgrBackupDiscountId) || '').trim();
     const selectedMgrDiscountId = rawSelectedDiscId && findSalonDiscountById(rawSelectedDiscId) ? rawSelectedDiscId : '';
 
+    let todayTotalCash = 0;
+    let todayTotalCard = 0;
+    const safeDailyToday = Array.isArray(state && state.dailyEntries) ? state.dailyEntries : [];
+    emps.forEach(function (e) {
+      const rec = getStaffDayRecord(e.id, todayISO);
+      const itemsArr = rec && Array.isArray(rec.items) ? rec.items : [];
+      if (itemsArr.length > 0) {
+        itemsArr.forEach(function (it) {
+          if (!it) return;
+          const amt = Math.max(0, Math.trunc(Number(it.amount) || 0));
+          if (it.paymentMethod === 'card') todayTotalCard += amt;
+          else todayTotalCash += amt;
+        });
+      } else {
+        const de = safeDailyToday.find(function (d) {
+          return d && String(d.employeeId || '') === String(e.id) && String(d.date || '') === String(todayISO);
+        });
+        if (de && !de.isOffDay) {
+          todayTotalCash += Math.max(0, Math.trunc(Number(de.cash) || 0));
+          todayTotalCard += Math.max(0, Math.trunc(Number(de.card) || 0));
+        }
+      }
+    });
+    const todayTotalAll = todayTotalCash + todayTotalCard;
+
     return (
       '<div class="card mb-3" id="mgr-backup-staff-log-section">' +
       '  <div class="card-header mgr-backup-card-header">' +
       '    <h3 class="card-title">Ghi sổ cho các nhân viên</h3>' +
-      '    <div class="mgr-backup-date-pill">' + utils.escapeHTML(formatWeekdayDateVN(todayISO)) + '</div>' +
+      '    <div class="mgr-backup-header-right">' +
+      '      <div class="mgr-backup-date-pill">' + utils.escapeHTML(formatWeekdayDateVN(todayISO)) + '</div>' +
+      '      <button type="button" id="mgr-backup-open-svc-order-btn" class="btn btn-xs btn-outline svc-gear-btn" data-action="mgr-backup-open-service-order-modal" title="Sắp xếp thứ tự dịch vụ" aria-label="Sắp xếp thứ tự dịch vụ"' + (getSalonServiceCatalog().length <= 1 ? ' disabled' : '') + '>⚙️</button>' +
+      '    </div>' +
       '  </div>' +
       '  <div class="payslip-summary-box staff-log-new-card">' +
       '    <div class="form-group mb-1">' +
-      '      <div class="staff-log-new-head mb-1">' +
-      '        <label class="form-label" for="mgr-backup-emp-id" style="margin-bottom:0">Nhân viên *</label>' +
-      '        <button type="button" id="mgr-backup-open-svc-order-btn" class="btn btn-xs btn-outline svc-gear-btn" data-action="mgr-backup-open-service-order-modal" title="Sắp xếp thứ tự dịch vụ" aria-label="Sắp xếp thứ tự dịch vụ"' + (getSalonServiceCatalog().length <= 1 ? ' disabled' : '') + '>⚙️</button>' +
+      '      <div class="mgr-backup-today-summary-bar" aria-label="Tổng hợp doanh thu hôm nay">' +
+      '        <div class="mgr-backup-sum-pill is-total">' +
+      '          <span class="mgr-backup-sum-label">Tổng</span>' +
+      '          <span class="mgr-backup-sum-val">' + utils.formatPLN(todayTotalAll, false) + '</span>' +
+      '        </div>' +
+      '        <div class="mgr-backup-sum-pill is-cash">' +
+      '          <span class="mgr-backup-sum-label">TM</span>' +
+      '          <span class="mgr-backup-sum-val">' + utils.formatPLN(todayTotalCash, false) + '</span>' +
+      '        </div>' +
+      '        <div class="mgr-backup-sum-pill is-card">' +
+      '          <span class="mgr-backup-sum-label">Thẻ</span>' +
+      '          <span class="mgr-backup-sum-val">' + utils.formatPLN(todayTotalCard, false) + '</span>' +
+      '        </div>' +
       '      </div>' +
       '      <div class="staff-log-svc-note-row">' +
-      '        <select id="mgr-backup-emp-id" class="input staff-log-emp-select">' + mgrEmpOptions + '</select>' +
+      '        <select id="mgr-backup-emp-id" class="input staff-log-emp-select" aria-label="Nhân viên">' + mgrEmpOptions + '</select>' +
       '        <button type="button" id="mgr-backup-open-note-btn" class="btn btn-outline btn-sm staff-log-note-trigger' + (String(uiState.mgrBackupCustomerNoteDraft || '').trim() ? ' has-note' : '') + '" data-action="mgr-backup-open-customer-note-modal">' + (String(uiState.mgrBackupCustomerNoteDraft || '').trim() ? '📝 Ghi chú ✓' : '📝 Ghi chú') + '</button>' +
       '      </div>' +
       '    </div>' +
