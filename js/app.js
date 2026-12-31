@@ -35117,6 +35117,11 @@
                     uiState.mgrBackupDiscountId = '';
                     uiState.mgrBackupCustomerNoteDraft = '';
 
+                    const rollbackSnapshot = {
+                      staffDayEntries: JSON.parse(JSON.stringify(Array.isArray(state.staffDayEntries) ? state.staffDayEntries : [])),
+                      dailyEntries: JSON.parse(JSON.stringify(Array.isArray(state.dailyEntries) ? state.dailyEntries : [])),
+                      salonDailyFinance: JSON.parse(JSON.stringify(state.salonDailyFinance || {}))
+                    };
                     const baseRec = latestRec || {
                       id: 'sde_' + emp.id + '_' + todayISO,
                       employeeId: emp.id,
@@ -35143,28 +35148,40 @@
                     recalcDailyEntryFromStaffDayRecord(emp.id, todayISO);
 
                     syncSalonFinanceFromDailyEntries(state, todayISO);
-                    if (App.supabaseSync && typeof App.supabaseSync.markPendingAffectedEmployee === 'function') {
-                      App.supabaseSync.markPendingAffectedEmployee(todayISO, emp.id);
-                    }
-                    storage.saveStateRaw(state);
                     const supaAuthSave = App.supabaseSync ? App.supabaseSync.authState : null;
-                    if (
+                    const isStaffMgrSave = Boolean(
                       supaAuthSave &&
                       supaAuthSave.mode === 'staff' &&
                       supaAuthSave.staffAccess &&
-                      supaAuthSave.staffAccess.is_manager &&
+                      (supaAuthSave.staffAccess.is_manager ||
+                        String(supaAuthSave.staffAccess.role || '').trim().toLowerCase() === 'manager' ||
+                        String(supaAuthSave.staffAccess.role || '').trim().toLowerCase() === 'virtual_manager' ||
+                        String(supaAuthSave.staffAccess.employee_id || '').trim().indexOf('vm_') === 0)
+                    );
+                    if (
+                      isStaffMgrSave &&
                       App.supabaseSync &&
                       typeof App.supabaseSync.saveManagerTodayDaily === 'function' &&
                       typeof App.supabaseSync.extractDayPayload === 'function'
                     ) {
+                      if (typeof App.supabaseSync.markPendingAffectedEmployee === 'function') {
+                        App.supabaseSync.markPendingAffectedEmployee(todayISO, emp.id);
+                      }
                       const dayPayload = App.supabaseSync.extractDayPayload(state, todayISO);
                       const saveRes = await App.supabaseSync.saveManagerTodayDaily(todayISO, dayPayload);
                       if (!saveRes || !saveRes.ok) {
-                        utils.showToast((saveRes && saveRes.error) || 'Không lưu được lên máy chủ.', 'error', 6000);
+                        state.staffDayEntries = rollbackSnapshot.staffDayEntries;
+                        state.dailyEntries = rollbackSnapshot.dailyEntries;
+                        state.salonDailyFinance = rollbackSnapshot.salonDailyFinance;
+                        utils.showToast((saveRes && saveRes.error) || 'Không lưu được lên máy chủ. Đã hoàn tác dữ liệu tạm.', 'error', 6000);
                         renderDaily();
                         return;
                       }
                     }
+                    if (App.supabaseSync && typeof App.supabaseSync.markPendingAffectedEmployee === 'function' && !isStaffMgrSave) {
+                      App.supabaseSync.markPendingAffectedEmployee(todayISO, emp.id);
+                    }
+                    storage.saveStateRaw(state);
                     clearDeferredRender();
                     utils.showToast('Đã ghi sổ dự phòng cho ' + emp.name + ' (' + utils.formatPLN(finalAmt, true) + ').', 'success');
                     uiState._mgrBackupJustSavedReset = true;

@@ -1048,43 +1048,32 @@
 
         const res = await client
           .from('daily_records')
-          .upsert(row, { onConflict: 'user_id,salon_id,work_date' })
+          .upsert(row, { onConflict: 'user_id,work_date' })
           .select();
         if (!res.error) return res;
 
         if (isOnConflictError(res.error)) {
-          const altRes = await client
+          const existingRes = await client
+            .from('daily_records')
+            .select('work_date')
+            .eq('user_id', userId)
+            .eq('work_date', workDateKey)
+            .limit(1);
+
+          if (!existingRes.error && Array.isArray(existingRes.data) && existingRes.data.length > 0) {
+            const updFields = { salon_id: sid, updated_at: nowIso };
+            updFields[colName] = payloadToSave;
+            return client
+              .from('daily_records')
+              .update(updFields)
+              .eq('user_id', userId)
+              .eq('work_date', workDateKey)
+              .select();
+          }
+          return client
             .from('daily_records')
             .upsert(row, { onConflict: 'user_id,work_date' })
             .select();
-          if (!altRes.error) return altRes;
-
-          if (isOnConflictError(altRes.error)) {
-            const existingRes = await client
-              .from('daily_records')
-              .select('work_date')
-              .eq('user_id', userId)
-              .eq('salon_id', sid)
-              .eq('work_date', workDateKey)
-              .limit(1);
-
-            if (!existingRes.error && Array.isArray(existingRes.data) && existingRes.data.length > 0) {
-              const updFields = { salon_id: sid, updated_at: nowIso };
-              updFields[colName] = payloadToSave;
-              return client
-                .from('daily_records')
-                .update(updFields)
-                .eq('user_id', userId)
-                .eq('salon_id', sid)
-                .eq('work_date', workDateKey)
-                .select();
-            }
-            return client
-              .from('daily_records')
-              .upsert(row, { onConflict: 'user_id,salon_id,work_date' })
-              .select();
-          }
-          return altRes;
         }
 
         return res;
@@ -5900,7 +5889,13 @@
 
   async function getManagerKioskStatus() {
     const client = getClient();
-    if (!client || authState.mode !== 'staff' || !authState.staffAccess || !authState.staffAccess.is_manager) {
+    const saRole = String((authState.staffAccess && authState.staffAccess.role) || '').trim().toLowerCase();
+    const saEmpId = String((authState.staffAccess && authState.staffAccess.employee_id) || '').trim();
+    const isMgrOrVm = Boolean(
+      authState.staffAccess &&
+      (authState.staffAccess.is_manager === true || saRole === 'manager' || saRole === 'virtual_manager' || saEmpId.indexOf('vm_') === 0)
+    );
+    if (!client || authState.mode !== 'staff' || !isMgrOrVm) {
       return { ok: false, error: 'Không có quyền Quản lý.' };
     }
     try {
@@ -5923,7 +5918,13 @@
 
   async function verifyManagerKioskPin(pin) {
     const client = getClient();
-    if (!client || authState.mode !== 'staff' || !authState.staffAccess || !authState.staffAccess.is_manager) {
+    const saRole = String((authState.staffAccess && authState.staffAccess.role) || '').trim().toLowerCase();
+    const saEmpId = String((authState.staffAccess && authState.staffAccess.employee_id) || '').trim();
+    const isMgrOrVm = Boolean(
+      authState.staffAccess &&
+      (authState.staffAccess.is_manager === true || saRole === 'manager' || saRole === 'virtual_manager' || saEmpId.indexOf('vm_') === 0)
+    );
+    if (!client || authState.mode !== 'staff' || !isMgrOrVm) {
       return { ok: false, error: 'Không có quyền Quản lý.' };
     }
     const cleanPin = String(pin || '').trim();
@@ -7234,7 +7235,13 @@
 
   async function saveManagerTipPayments(empTipPayments) {
     const client = getClient();
-    if (!client || authState.mode !== 'staff' || !authState.staffAccess || !authState.staffAccess.is_manager) {
+    const saRole = String((authState.staffAccess && authState.staffAccess.role) || '').trim().toLowerCase();
+    const saEmpId = String((authState.staffAccess && authState.staffAccess.employee_id) || '').trim();
+    const isMgrOrVm = Boolean(
+      authState.staffAccess &&
+      (authState.staffAccess.is_manager === true || saRole === 'manager' || saRole === 'virtual_manager' || saEmpId.indexOf('vm_') === 0)
+    );
+    if (!client || authState.mode !== 'staff' || !isMgrOrVm) {
       return { ok: false, error: 'Không có quyền Quản lý.' };
     }
     try {
@@ -7290,7 +7297,13 @@
 
   async function saveManagerTodayDaily(workDate, dayPayload, saveSeq) {
     const client = getClient();
-    if (!client || authState.mode !== 'staff' || !authState.staffAccess || !authState.staffAccess.is_manager) {
+    const saRole = String((authState.staffAccess && authState.staffAccess.role) || '').trim().toLowerCase();
+    const saEmpId = String((authState.staffAccess && authState.staffAccess.employee_id) || '').trim();
+    const isMgrOrVm = Boolean(
+      authState.staffAccess &&
+      (authState.staffAccess.is_manager === true || saRole === 'manager' || saRole === 'virtual_manager' || saEmpId.indexOf('vm_') === 0)
+    );
+    if (!client || authState.mode !== 'staff' || !isMgrOrVm) {
       return { ok: false, error: 'Không có quyền Quản lý.' };
     }
     const sessOk = await checkStaffSessionTokenValid(client);
@@ -7415,7 +7428,7 @@
                 data: dayPayload || {},
                 updated_at: new Date().toISOString()
               },
-              { onConflict: 'user_id,salon_id,work_date' }
+              { onConflict: 'user_id,work_date' }
             );
           if (directRes && directRes.error) {
             const dErrMsg = directRes.error.message || 'Lỗi RLS khi lưu dữ liệu ngày.';
@@ -7447,7 +7460,13 @@
 
   async function undoManagerStaffCloseDay(employeeId, workDate) {
     const client = getClient();
-    if (!client || authState.mode !== 'staff' || !authState.staffAccess || !authState.staffAccess.is_manager) {
+    const saRole = String((authState.staffAccess && authState.staffAccess.role) || '').trim().toLowerCase();
+    const saEmpId = String((authState.staffAccess && authState.staffAccess.employee_id) || '').trim();
+    const isMgrOrVm = Boolean(
+      authState.staffAccess &&
+      (authState.staffAccess.is_manager === true || saRole === 'manager' || saRole === 'virtual_manager' || saEmpId.indexOf('vm_') === 0)
+    );
+    if (!client || authState.mode !== 'staff' || !isMgrOrVm) {
       return { ok: false, error: 'Không có quyền Quản lý.' };
     }
     const empId = String(employeeId || '').trim();
