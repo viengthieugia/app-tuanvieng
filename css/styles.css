@@ -11032,19 +11032,21 @@ body.is-kiosk-mode.kiosk-dark .kiosk-status-desc {
 .payroll-current-table [data-payroll-col="employee"],
 .payroll-current-table thead th:nth-child(1),
 .payroll-current-table tbody tr:not(.payroll-row-detail-tr) td:nth-child(1) {
-  width: 24%;
+  width: 19%;
 }
 
 .payroll-current-table [data-payroll-col="netPay"],
 .payroll-current-table thead th:nth-child(2),
 .payroll-current-table tbody tr:not(.payroll-row-detail-tr) td:nth-child(2) {
   width: 19%;
+  text-align: left;
+  padding-left: 4px;
 }
 
 .payroll-current-table [data-payroll-col="revenueSalary"],
 .payroll-current-table thead th:nth-child(3),
 .payroll-current-table tbody tr:not(.payroll-row-detail-tr) td:nth-child(3) {
-  width: 19%;
+  width: 20%;
 }
 
 .payroll-current-table [data-payroll-col="totalRevenue"],
@@ -11056,8 +11058,15 @@ body.is-kiosk-mode.kiosk-dark .kiosk-status-desc {
 .payroll-current-table [data-payroll-col="actions"],
 .payroll-current-table thead th:nth-child(5),
 .payroll-current-table tbody tr:not(.payroll-row-detail-tr) td:nth-child(5) {
-  width: 19%;
+  width: 23%;
   white-space: nowrap;
+}
+
+.payroll-current-table .emp-table-name-cell {
+  white-space: normal;
+  word-break: break-word;
+  max-width: 100%;
+  gap: 4px;
 }
 
 .payroll-current-table [data-payroll-col="actions"] .btn {
@@ -11066,23 +11075,37 @@ body.is-kiosk-mode.kiosk-dark .kiosk-status-desc {
 
 @media (max-width: 600px) {
   .payroll-table-wrap {
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
+    overflow-x: hidden;
   }
 
   .payroll-current-table {
-    min-width: 500px;
+    width: 100%;
+    min-width: 0;
+    table-layout: fixed;
   }
 
   .payroll-current-table th,
   .payroll-current-table td {
-    padding: 7px 6px;
-    font-size: 12px;
+    padding: 6px 3px;
+    font-size: 11px;
+    line-height: 1.25;
+  }
+
+  .payroll-current-table thead th {
+    font-size: 10.5px;
+    letter-spacing: -0.2px;
+  }
+
+  .payroll-current-table [data-payroll-col="netPay"],
+  .payroll-current-table thead th:nth-child(2),
+  .payroll-current-table tbody tr:not(.payroll-row-detail-tr) td:nth-child(2) {
+    padding-left: 2px;
   }
 
   .payroll-current-table [data-payroll-col="actions"] .btn {
-    padding: 5px 8px;
-    font-size: 11px;
+    padding: 4px 5px;
+    font-size: 10.5px;
+    line-height: 1.15;
   }
 }
 

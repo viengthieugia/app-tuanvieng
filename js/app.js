@@ -6445,7 +6445,7 @@
 
           return (
             '<tr>' +
-            '  <td class="fw-bold sticky-col"><span class="emp-table-name-cell">' + renderEmployeeAvatarHTML({ id: s.employeeId, name: s.employeeName }, 'emp-avatar-xs') + '<span>' + utils.escapeHTML(s.employeeName) + '</span>' + renderEmployeeRoleBadgeHTML(s.employeeId) + '</span></td>' +
+            '  <td class="fw-bold sticky-col"><span class="emp-table-name-cell"><span>' + utils.escapeHTML(s.employeeName) + '</span>' + renderEmployeeRoleBadgeHTML(s.employeeId) + '</span></td>' +
             '  <td class="text-right money payroll-netpay-cell">' + utils.formatPLN(s.netPay, true) + '</td>' +
             '  <td class="text-right money text-primary fw-600">' + utils.formatPLN(s.revenueSalary, true) + '<br><span class="small text-light">' + modeLabel + '</span></td>' +
             '  <td class="text-right money fw-bold">' + utils.formatPLN(s.totalRevenue, true) + '</td>' +
@@ -9973,7 +9973,17 @@
 
     rootEl.innerHTML =
       (!isMgrDaily
-        ? '<details class="card payroll-accordion mb-3" id="daily-payroll-accordion"' +
+        ? buildManagerBackupStaffLogCardHTML(activeEmps, utils.todayISO()) +
+          buildManagerBackupTodayHistoryCardHTML(activeEmps, utils.todayISO()) +
+          buildOwnerCustomerNotesCardHTML() +
+          buildOwnerTodaySalonNoteCardHTML() +
+          '<div class="card mb-3 owner-batch-close-actions-card">' +
+          '  <div class="btn-group" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">' +
+          '    <button type="button" class="btn btn-primary btn-sm" data-action="owner-open-batch-close-day">✓ Chốt sổ ngày</button>' +
+          '    <button type="button" class="btn btn-outline btn-sm" data-action="owner-open-batch-undo-close-day">↩️ Sửa chốt sổ</button>' +
+          '  </div>' +
+          '</div>' +
+          '<details class="card payroll-accordion mb-3" id="daily-payroll-accordion"' +
           (uiState.dailyPayrollOpen ? ' open' : '') +
           '>' +
           '  <summary class="payroll-accordion-summary">' +
@@ -9986,17 +9996,7 @@
           '  <div class="payroll-accordion-footer">' +
           '    <button type="button" class="btn btn-outline btn-sm" data-action="collapse-accordion" data-target="daily-payroll-accordion">▲ Thu gọn</button>' +
           '  </div>' +
-          '</details>' +
-          buildManagerBackupStaffLogCardHTML(activeEmps, utils.todayISO()) +
-          buildManagerBackupTodayHistoryCardHTML(activeEmps, utils.todayISO()) +
-          buildOwnerCustomerNotesCardHTML() +
-          buildOwnerTodaySalonNoteCardHTML() +
-          '<div class="card mb-3 owner-batch-close-actions-card">' +
-          '  <div class="btn-group" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">' +
-          '    <button type="button" class="btn btn-primary btn-sm" data-action="owner-open-batch-close-day">✓ Chốt sổ ngày</button>' +
-          '    <button type="button" class="btn btn-outline btn-sm" data-action="owner-open-batch-undo-close-day">↩️ Sửa chốt sổ</button>' +
-          '  </div>' +
-          '</div>'
+          '</details>'
         : '') +
       (!isMgrDaily
         ? '<div class="page-header">' +
@@ -26399,8 +26399,8 @@
       (canSaveToday
         ? '<div class="staff-log-bottom-bar">' +
           '  <input id="emp-log-advance-input" class="input staff-int-money-4 staff-log-advance-5" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="5" placeholder="0" value="' + (totals.advanceAmount > 0 ? String(Math.trunc(totals.advanceAmount)).slice(0, 5) : '') + '" />' +
-          '  <button type="button" class="btn btn-outline btn-sm staff-log-advance-save-btn" data-action="emp-log-confirm-advance"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>Chốt đơn cứu đói</button>' +
-          '  <button type="button" class="btn btn-outline btn-sm staff-log-day-note-btn' + (String(rec.note || '').trim() ? ' has-note' : '') + '" data-action="emp-log-open-day-note-modal"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>' + (String(rec.note || '').trim() ? 'Hôm nay có biến gì? ✓' : 'Hôm nay có biến gì?') + '</button>' +
+          '  <button type="button" class="btn btn-outline btn-sm staff-log-advance-save-btn" data-action="emp-log-confirm-advance"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>Xác nhận ứng lương</button>' +
+          '  <button type="button" class="btn btn-outline btn-sm staff-log-day-note-btn' + (String(rec.note || '').trim() ? ' has-note' : '') + '" data-action="emp-log-open-day-note-modal"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>' + (String(rec.note || '').trim() ? 'Ghi chú ngày ✓' : 'Ghi chú ngày') + '</button>' +
           '</div>'
         : (String(rec.note || '').trim()
             ? '<div class="small text-muted mt-1">📝 Ghi chú: ' + utils.escapeHTML(rec.note) + '</div>'
