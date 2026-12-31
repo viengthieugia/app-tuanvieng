@@ -400,6 +400,114 @@ body {
   background: rgba(255, 255, 255, 0.22);
 }
 
+.quick-tab-btn-rev {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 5px;
+  text-align: center;
+}
+
+.quick-tab-btn-rev .quick-tab-name {
+  font-weight: 700;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quick-tab-rev {
+  font-size: 11.5px;
+  font-weight: 700;
+  opacity: 0.88;
+  white-space: nowrap;
+}
+
+.quick-emp-stat-card {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-alt, #f8fafc);
+  border: 1px solid var(--border-strong, #cbd5e1);
+}
+
+.quick-emp-stat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px dashed var(--border, #e2e8f0);
+}
+
+.quick-emp-stat-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.quick-emp-stat-close {
+  flex: 0 0 auto;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  line-height: 1;
+}
+
+.quick-emp-stat-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.quick-emp-stat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.quick-emp-stat-label {
+  color: var(--text-muted, #475569);
+}
+
+.quick-emp-stat-val.is-total {
+  color: #dc2626;
+}
+
+.quick-emp-stat-val.is-cash {
+  color: #111827;
+}
+
+.quick-emp-stat-val.is-card {
+  color: #2563eb;
+}
+
+.quick-emp-stat-val.is-tip {
+  color: #16a34a;
+}
+
+@media (max-width: 420px) {
+  .quick-tab-btn-rev {
+    padding: 5px 4px;
+    gap: 1px;
+  }
+  .quick-tab-rev {
+    font-size: 10.5px;
+  }
+  .quick-emp-stat-card {
+    padding: 8px 10px;
+  }
+  .quick-emp-stat-row {
+    font-size: 12.5px;
+  }
+}
+
 .emp-card-body.collapsed {
   display: none;
 }
@@ -8950,6 +9058,79 @@ body.is-staff-manager [data-action="kiosk-open-setup"] {
   background: #eff6ff;
   color: #1d4ed8;
   border: 1px solid #bfdbfe;
+}
+
+.mgr-backup-day-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.mgr-backup-sum-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  padding: 5px 4px;
+  border-radius: 8px;
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--border-strong, #cbd5e1);
+  text-align: center;
+}
+
+.mgr-backup-sum-label {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-muted, #64748b);
+  white-space: nowrap;
+}
+
+.mgr-backup-sum-val {
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.mgr-backup-sum-pill.is-total .mgr-backup-sum-val {
+  color: #dc2626;
+}
+
+.mgr-backup-sum-pill.is-cash .mgr-backup-sum-val {
+  color: #111827;
+}
+
+.mgr-backup-sum-pill.is-card .mgr-backup-sum-val {
+  color: #2563eb;
+}
+
+.mgr-backup-sum-pill.is-tip .mgr-backup-sum-val {
+  color: #16a34a;
+}
+
+@media (max-width: 420px) {
+  .mgr-backup-day-summary {
+    gap: 4px;
+  }
+  .mgr-backup-sum-pill {
+    padding: 4px 3px;
+    border-radius: 7px;
+  }
+  .mgr-backup-sum-label {
+    font-size: 10px;
+  }
+  .mgr-backup-sum-val {
+    font-size: 11.5px;
+  }
 }
 
 .svc-picker-3col {

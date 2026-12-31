@@ -9405,6 +9405,145 @@
     return (wd ? wd + ', ' : '') + utils.formatDateVN(iso);
   }
 
+  function computeManagerBackupDaySummary(todayISO) {
+    const dISO = String(todayISO || '').trim();
+    const supaAuth = App.supabaseSync ? App.supabaseSync.authState : null;
+    const curSalonId = String((supaAuth && supaAuth.activeSalonId) || 'default').trim() || 'default';
+    let totalCash = 0;
+    let totalCard = 0;
+    let totalRevenue = 0;
+    let totalTip = 0;
+    if (!dISO) {
+      return { totalCash: 0, totalCard: 0, totalRevenue: 0, totalTip: 0 };
+    }
+    const countedEmpIds = {};
+    (Array.isArray(state && state.staffDayEntries) ? state.staffDayEntries : []).forEach(function (r) {
+      if (!r || String(r.date || '') !== dISO || !r.employeeId) return;
+      if (r.salonId && String(r.salonId).trim() !== curSalonId) return;
+      const eid = String(r.employeeId);
+      if (countedEmpIds[eid]) return;
+      countedEmpIds[eid] = true;
+      const m = computeClosedRowMoney(r, eid);
+      totalCash += m.cash;
+      totalCard += m.card;
+      totalRevenue += m.rev;
+      totalTip += m.tip;
+    });
+    (Array.isArray(state && state.dailyEntries) ? state.dailyEntries : []).forEach(function (de) {
+      if (!de || String(de.date || '') !== dISO || !de.employeeId || de.isOffDay) return;
+      if (de.salonId && String(de.salonId).trim() !== curSalonId) return;
+      const eid = String(de.employeeId);
+      if (countedEmpIds[eid]) return;
+      countedEmpIds[eid] = true;
+      const c = Math.max(0, Math.trunc(Number(de.cash) || 0));
+      const k = Math.max(0, Math.trunc(Number(de.card) || 0));
+      const rv = Math.max(0, Math.trunc(Number(de.revenue) || (c + k)));
+      const tp = Math.max(0, Math.trunc(Number(de.tip) || ((Number(de.tipCash) || 0) + (Number(de.tipCard) || 0))));
+      totalCash += c;
+      totalCard += k;
+      totalRevenue += rv;
+      totalTip += tp;
+    });
+    return {
+      totalCash: totalCash,
+      totalCard: totalCard,
+      totalRevenue: totalRevenue,
+      totalTip: totalTip
+    };
+  }
+
+  function computeEmployeeDayBreakdown(empId, dateISO) {
+    const eid = String(empId || '').trim();
+    const dISO = String(dateISO || '').trim();
+    if (!eid || !dISO) {
+      return { totalRevenue: 0, totalCash: 0, totalCard: 0, totalTipCash: 0, totalTipCard: 0 };
+    }
+    const supaAuth = App.supabaseSync ? App.supabaseSync.authState : null;
+    const curSalonId = String((supaAuth && supaAuth.activeSalonId) || 'default').trim() || 'default';
+    const dayRec = (Array.isArray(state && state.staffDayEntries) ? state.staffDayEntries : []).find(function (r) {
+      if (!r || String(r.employeeId || '') !== eid || String(r.date || '') !== dISO) return false;
+      if (r.salonId && String(r.salonId).trim() !== curSalonId) return false;
+      return true;
+    });
+    if (dayRec && Array.isArray(dayRec.items) && dayRec.items.length > 0) {
+      const t = computeStaffDayTotals(dayRec);
+      return {
+        totalRevenue: t.totalRevenue,
+        totalCash: t.totalCash,
+        totalCard: t.totalCard,
+        totalTipCash: t.totalTipCash,
+        totalTipCard: t.totalTipCard
+      };
+    }
+    const dailyRec = (Array.isArray(state && state.dailyEntries) ? state.dailyEntries : []).find(function (de) {
+      if (!de || String(de.employeeId || '') !== eid || String(de.date || '') !== dISO || de.isOffDay) return false;
+      if (de.salonId && String(de.salonId).trim() !== curSalonId) return false;
+      return true;
+    });
+    if (!dailyRec) {
+      return { totalRevenue: 0, totalCash: 0, totalCard: 0, totalTipCash: 0, totalTipCard: 0 };
+    }
+    const cash = Math.max(0, Math.trunc(Number(dailyRec.cash) || 0));
+    const card = Math.max(0, Math.trunc(Number(dailyRec.card) || 0));
+    const rev = Math.max(0, Math.trunc(Number(dailyRec.revenue) || (cash + card)));
+    let tipCash = Math.max(0, Math.trunc(Number(dailyRec.tipCash) || 0));
+    const tipCard = Math.max(0, Math.trunc(Number(dailyRec.tipCard) || 0));
+    if (tipCash === 0 && tipCard === 0 && Number(dailyRec.tip) > 0) {
+      tipCash = Math.max(0, Math.trunc(Number(dailyRec.tip) || 0));
+    }
+    return {
+      totalRevenue: rev,
+      totalCash: cash,
+      totalCard: card,
+      totalTipCash: tipCash,
+      totalTipCard: tipCard
+    };
+  }
+
+  function buildQuickEmpDayStatCardHTML(activeEmps, dateISO) {
+    const openId = String((uiState && uiState.quickEmpStatOpenId) || '').trim();
+    if (!openId) return '';
+    const emp = (Array.isArray(activeEmps) ? activeEmps : []).find(function (e) {
+      return e && String(e.id) === openId;
+    });
+    if (!emp) return '';
+    const b = computeEmployeeDayBreakdown(emp.id, dateISO);
+    const statRows = [
+      { label: 'Tổng tiền làm trong ngày', val: b.totalRevenue, cls: 'is-total' },
+      { label: 'TM (tiền mặt)', val: b.totalCash, cls: 'is-cash' },
+      { label: 'Tiền thẻ', val: b.totalCard, cls: 'is-card' },
+      { label: 'Tiền tip TM', val: b.totalTipCash, cls: 'is-tip' },
+      { label: 'Tiền tip thẻ', val: b.totalTipCard, cls: 'is-tip' }
+    ].filter(function (row) {
+      return row.val > 0;
+    });
+    const rowsHTML = statRows.length
+      ? statRows
+          .map(function (row) {
+            return (
+              '<div class="quick-emp-stat-row">' +
+              '  <span class="quick-emp-stat-label">' + utils.escapeHTML(row.label) + '</span>' +
+              '  <strong class="quick-emp-stat-val money ' + row.cls + '">' + utils.formatPLN(row.val, false) + '</strong>' +
+              '</div>'
+            );
+          })
+          .join('')
+      : '<div class="small text-muted">Chưa có doanh thu hoặc tiền tip trong ngày.</div>';
+
+    return (
+      '<div id="quick-emp-day-stat-card" class="quick-emp-stat-card">' +
+      '  <div class="quick-emp-stat-head">' +
+      '    <div class="quick-emp-stat-title">' +
+      '      <strong>' + utils.escapeHTML(emp.name) + '</strong>' +
+      '      <span class="small text-muted">· ' + utils.escapeHTML(utils.formatDateVN(dateISO)) + '</span>' +
+      '    </div>' +
+      '    <button type="button" class="btn btn-xs btn-outline quick-emp-stat-close" data-action="close-quick-emp-stat" aria-label="Đóng">✕</button>' +
+      '  </div>' +
+      '  <div class="quick-emp-stat-body">' + rowsHTML + '</div>' +
+      '</div>'
+    );
+  }
+
   function buildManagerBackupStaffLogCardHTML(activeEmps, todayISO) {
     const emps = Array.isArray(activeEmps) ? activeEmps.filter(function (e) { return e && !e.isHidden && !isVirtualManagerEmp(e); }) : [];
     const selectedEmpId = uiState.dailySelectedEmpId || (emps[0] && emps[0].id) || '';
@@ -9433,12 +9572,31 @@
 
     const rawSelectedDiscId = String((uiState && uiState.mgrBackupDiscountId) || '').trim();
     const selectedMgrDiscountId = rawSelectedDiscId && findSalonDiscountById(rawSelectedDiscId) ? rawSelectedDiscId : '';
+    const daySummary = computeManagerBackupDaySummary(todayISO);
 
     return (
       '<div class="card mb-3" id="mgr-backup-staff-log-section">' +
       '  <div class="card-header mgr-backup-card-header">' +
       '    <h3 class="card-title">Ghi sổ cho các nhân viên</h3>' +
       '    <div class="mgr-backup-date-pill">' + utils.escapeHTML(formatWeekdayDateVN(todayISO)) + '</div>' +
+      '    <div class="mgr-backup-day-summary" aria-label="Tổng hợp trong ngày">' +
+      '      <div class="mgr-backup-sum-pill is-total">' +
+      '        <span class="mgr-backup-sum-label">Tổng</span>' +
+      '        <strong class="mgr-backup-sum-val money">' + utils.formatPLN(daySummary.totalRevenue, false) + '</strong>' +
+      '      </div>' +
+      '      <div class="mgr-backup-sum-pill is-cash">' +
+      '        <span class="mgr-backup-sum-label">TM</span>' +
+      '        <strong class="mgr-backup-sum-val money">' + utils.formatPLN(daySummary.totalCash, false) + '</strong>' +
+      '      </div>' +
+      '      <div class="mgr-backup-sum-pill is-card">' +
+      '        <span class="mgr-backup-sum-label">Thẻ</span>' +
+      '        <strong class="mgr-backup-sum-val money">' + utils.formatPLN(daySummary.totalCard, false) + '</strong>' +
+      '      </div>' +
+      '      <div class="mgr-backup-sum-pill is-tip">' +
+      '        <span class="mgr-backup-sum-label">Tip</span>' +
+      '        <strong class="mgr-backup-sum-val money">' + utils.formatPLN(daySummary.totalTip, false) + '</strong>' +
+      '      </div>' +
+      '    </div>' +
       '  </div>' +
       '  <div class="payslip-summary-box staff-log-new-card">' +
       '    <div class="form-group mb-1">' +
@@ -9974,7 +10132,7 @@
           '  <div class="ai-scan-actions ai-scan-actions-3" style="width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;">' +
           '    <button type="button" class="btn btn-outline btn-sm" style="white-space:nowrap;padding-inline:6px;" data-action="open-manual-daily-entry">Nhập thủ công</button>' +
           '    <button type="button" class="btn btn-outline btn-sm" style="white-space:nowrap;padding-inline:6px;" data-action="open-salon-daily-expenses" data-date="' + utils.escapeHTML(d) + '">Chi tiêu</button>' +
-          '    <button type="button" class="btn btn-outline btn-sm" style="white-space:nowrap;padding-inline:4px;" data-action="open-mgr-today-salon-note">Biến trong ngày</button>' +
+          '    <button type="button" class="btn btn-outline btn-sm" style="white-space:nowrap;padding-inline:4px;" data-action="open-mgr-today-salon-note">Ghi chú trong ngày</button>' +
           '  </div>' +
           '</div>'
         : '') +
@@ -10024,49 +10182,36 @@
       '<div class="quick-emp-bar">' +
       '  <div class="quick-emp-grid">' +
       activeEmps
-        .map(function (emp, idx) {
+        .map(function (emp) {
           const entry = safeDailyEntries.find(function (e) {
             return e && e.employeeId === emp.id && e.date === d;
           });
+          const empDay = computeEmployeeDayBreakdown(emp.id, d);
+          const isStatOpen = String(uiState.quickEmpStatOpenId || '') === String(emp.id);
+          const isBtnActive = isStatOpen || (!isMgrDaily && String(uiState.dailySelectedEmpId || '') === String(emp.id));
           const doneMark = entry ? (entry.isOffDay ? '🏖️' : '✓') : '';
-          const chipRevVal = entry && !entry.isOffDay ? Math.max(0, Math.trunc(Number(entry.revenue) || 0)) : 0;
-          if (isMgrDaily) {
-            return (
-              '<button type="button" class="quick-tab-btn" style="flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:6px 4px;" data-action="quick-select-emp" data-emp-id="' +
-              utils.escapeHTML(emp.id) +
-              '" title="' +
-              utils.escapeHTML(emp.name) +
-              '">' +
-              '  <span class="quick-tab-name" style="font-weight:700;">' +
-              utils.escapeHTML(emp.name) +
-              '  </span>' +
-              '  <span class="small money" style="font-size:11px;opacity:0.85;">' +
-              utils.formatPLN(chipRevVal, false) +
-              '</span>' +
-              '</button>'
-            );
-          }
           return (
-            '<button type="button" class="quick-tab-btn ' +
-            (uiState.dailySelectedEmpId === emp.id ? 'active' : '') +
+            '<button type="button" class="quick-tab-btn quick-tab-btn-rev' +
+            (isBtnActive ? ' active' : '') +
             '" data-action="quick-select-emp" data-emp-id="' +
             utils.escapeHTML(emp.id) +
             '" title="' +
             utils.escapeHTML(emp.name) +
             '">' +
-            '<span class="quick-tab-num">' +
-            (idx + 1) +
-            '</span>' +
-            '<span class="quick-tab-name">' +
+            '  <span class="quick-tab-name">' +
             utils.escapeHTML(emp.name) +
-            (emp.isHidden ? ' <span class="badge badge-neutral" style="font-size:9px;padding:0 4px">Nghỉ việc</span>' : '') +
-            '</span>' +
-            (doneMark ? '<span class="quick-tab-done">' + doneMark + '</span>' : '') +
+            (!isMgrDaily && emp.isHidden ? ' <span class="badge badge-neutral" style="font-size:9px;padding:0 4px">Nghỉ việc</span>' : '') +
+            (doneMark && !isMgrDaily ? ' <span class="quick-tab-done">' + doneMark + '</span>' : '') +
+            '  </span>' +
+            '  <span class="quick-tab-rev money">' +
+            utils.formatPLN(empDay.totalRevenue, false) +
+            '  </span>' +
             '</button>'
           );
         })
         .join('') +
       '  </div>' +
+      buildQuickEmpDayStatCardHTML(activeEmps, d) +
       '</div>' +
 
       // Employee Daily Cards & Monthly Calendar (hidden for Manager in Ghi sổ tab)
@@ -38608,14 +38753,23 @@
         if (action === 'quick-select-emp') {
           const empId = String(actEl.getAttribute('data-emp-id') || '');
           if (!empId) return;
+          const isSame = String(uiState.quickEmpStatOpenId || '') === empId;
+          uiState.quickEmpStatOpenId = isSame ? '' : empId;
           uiState.dailySelectedEmpId = empId;
           uiState.collapsedCards = uiState.collapsedCards || {};
           uiState.collapsedCards[empId] = false;
           renderDaily();
-          const cardEl = document.querySelector('[data-emp-card="' + empId + '"]');
-          if (cardEl && typeof cardEl.scrollIntoView === 'function') {
-            cardEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          if (!isStaffManagerMode() && !isSame) {
+            const statEl = document.getElementById('quick-emp-day-stat-card');
+            if (statEl && typeof statEl.scrollIntoView === 'function') {
+              statEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
           }
+          return;
+        }
+        if (action === 'close-quick-emp-stat') {
+          uiState.quickEmpStatOpenId = '';
+          renderDaily();
           return;
         }
         if (action === 'toggle-card-collapse') {
