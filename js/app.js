@@ -39917,7 +39917,7 @@
       localStorage.setItem(PWA_ONBOARDING_DONE_KEY, '1');
     } catch (e) { /* ignore */ }
     uiState.onboardingDismissedThisSession = true;
-    uiState.pwaOnboardingStep = 'device';
+    uiState.pwaOnboardingStep = 'payroll-note';
     const curAuth = App.supabaseSync ? App.supabaseSync.authState : { mode: 'anonymous' };
     renderAuthGateScreen(curAuth);
   }
@@ -39927,9 +39927,83 @@
     const isIOS = /iPhone|iPad|iPod/i.test(ua);
     const isAndroid = /Android/i.test(ua);
     const isInApp = /Zalo|FBAN|FBAV|Messenger|Instagram|Line/i.test(ua);
-    const step = uiState.pwaOnboardingStep || 'device';
+    const step = uiState.pwaOnboardingStep || 'payroll-note';
 
-    if (step === 'ios') {
+    const renderStepProgress = function (currentStepNum) {
+      return (
+        '<div class="pwa-onboard-progress" aria-label="Tiến trình hướng dẫn">' +
+        '  <span class="pwa-onboard-progress-label">Bước ' + currentStepNum + ' / 3</span>' +
+        '  <div class="pwa-onboard-dots" aria-hidden="true">' +
+        [1, 2, 3]
+          .map(function (n) {
+            const cls = n === currentStepNum ? ' active' : n < currentStepNum ? ' done' : '';
+            return '<span class="pwa-onboard-dot' + cls + '"></span>';
+          })
+          .join('') +
+        '  </div>' +
+        '</div>'
+      );
+    };
+
+    if (step === 'payroll-note') {
+      gateEl.innerHTML =
+        '<div class="auth-gate-card pwa-onboard-card">' +
+        '  <div class="auth-gate-brand" style="margin-bottom:2px">' +
+        '    <div class="brand-logo has-custom-logo" aria-hidden="true"><img class="header-salon-logo-img" src="/icons/logo-v4.svg?v=15" alt="Sổ Lương" /></div>' +
+        '  </div>' +
+        renderStepProgress(1) +
+        '  <div class="pwa-onboard-notice-badge">💡 Quan trọng trước khi bắt đầu</div>' +
+        '  <h2 style="margin:0;font-size:20px;line-height:1.3">Lưu ý về kỳ lương &amp; tiền cuối tháng</h2>' +
+        '  <div class="pwa-onboard-notice-box">' +
+        '    <ul>' +
+        '      <li><strong>Kỳ tính lương:</strong> App tính doanh thu và lương từ mùng 1 đến cuối tháng. Để số liệu khớp 100%, tiệm nên trả lương theo đúng tháng. Nếu trả lệch kỳ (ví dụ ngày 5 tháng sau mới trả), số cuối tháng sẽ không trùng với app.</li>' +
+        '      <li><strong>Cuối tháng hiện tại:</strong> Tiền mặt thực tế bạn cầm về thường nhiều hơn trên app, vì app đã trừ sẵn tiền lương của tháng trong khi bạn chưa rút tiền trả cho nhân viên.</li>' +
+        '      <li><strong>Đầu tháng sau:</strong> Khi tới ngày trả lương cũ (ví dụ ngày 5), bạn rút tiền ra chi nên tiền thực tế tháng mới sẽ có cảm giác bị hụt hơn so với app.</li>' +
+        '    </ul>' +
+        '  </div>' +
+        '  <div class="pwa-onboard-nav-actions">' +
+        '    <button type="button" class="btn btn-primary" style="flex:1;min-height:48px;font-size:15.5px" id="pwa-onboard-next-features">Tiếp tục →</button>' +
+        '  </div>' +
+        '  <button type="button" class="btn btn-outline btn-sm" style="width:100%" id="pwa-onboard-skip-btn">Bỏ qua, vào đăng nhập ngay</button>' +
+        '</div>';
+    } else if (step === 'features') {
+      gateEl.innerHTML =
+        '<div class="auth-gate-card pwa-onboard-card">' +
+        '  <div class="auth-gate-brand" style="margin-bottom:2px">' +
+        '    <div class="brand-logo has-custom-logo" aria-hidden="true"><img class="header-salon-logo-img" src="/icons/logo-v4.svg?v=15" alt="Sổ Lương" /></div>' +
+        '  </div>' +
+        renderStepProgress(2) +
+        '  <h2 style="margin:0;font-size:20px;line-height:1.3">Sổ Lương — Chức năng chính</h2>' +
+        '  <p class="small text-muted mb-0">Những điểm nổi bật giúp tiệm vận hành gọn gàng và minh bạch mỗi ngày.</p>' +
+        '  <div class="pwa-onboard-feature-list">' +
+        '    <div class="pwa-onboard-feature-item">' +
+        '      <div class="pwa-onboard-feature-icon">🧾</div>' +
+        '      <div class="pwa-onboard-feature-body"><strong>Ghi sổ &amp; tính lương tự động</strong>Nhân viên tự ghi phiếu dịch vụ và chốt sổ cuối ngày. App tự tổng hợp doanh thu, tính lương chính xác theo tháng và hiển thị minh bạch ngay trên máy của từng nhân viên.</div>' +
+        '    </div>' +
+        '    <div class="pwa-onboard-feature-item">' +
+        '      <div class="pwa-onboard-feature-icon">💰</div>' +
+        '      <div class="pwa-onboard-feature-body"><strong>Theo dõi doanh thu &amp; tài chính chi tiết</strong>Nắm bắt rõ doanh thu, chi phí và lãi ròng qua từng tháng; tự động tách riêng tiền mặt, tiền thẻ, tiền tip và tiền ứng lương của nhân viên.</div>' +
+        '    </div>' +
+        '    <div class="pwa-onboard-feature-item">' +
+        '      <div class="pwa-onboard-feature-icon">👥</div>' +
+        '      <div class="pwa-onboard-feature-body"><strong>Quản lý nhân viên hiệu quả</strong>Theo dõi sát doanh thu từng người, ngày nghỉ, giờ làm thêm cũng như ghi nhận khi có đánh giá chưa tốt từ khách.</div>' +
+        '    </div>' +
+        '    <div class="pwa-onboard-feature-item">' +
+        '      <div class="pwa-onboard-feature-icon">📲</div>' +
+        '      <div class="pwa-onboard-feature-body"><strong>Chấm công QR / NFC tiện lợi</strong>Ghi nhận giờ vào – ra nhanh chóng, giúp quản lý giờ làm của nhân viên rõ ràng và chính xác.</div>' +
+        '    </div>' +
+        '    <div class="pwa-onboard-feature-item">' +
+        '      <div class="pwa-onboard-feature-icon">🇵🇱</div>' +
+        '      <div class="pwa-onboard-feature-body"><strong>Tự động cập nhật lịch nghỉ lễ Ba Lan</strong>Đồng bộ sẵn các ngày nghỉ lễ (ngày đỏ) tại Ba Lan để tiện xếp ca và tính công.</div>' +
+        '    </div>' +
+        '  </div>' +
+        '  <div class="pwa-onboard-nav-actions">' +
+        '    <button type="button" class="btn btn-outline" style="min-height:48px" id="pwa-onboard-back-payroll">← Quay lại</button>' +
+        '    <button type="button" class="btn btn-primary" style="flex:1;min-height:48px;font-size:15.5px" id="pwa-onboard-next-device">Tiếp tục →</button>' +
+        '  </div>' +
+        '  <button type="button" class="btn btn-outline btn-sm" style="width:100%" id="pwa-onboard-skip-btn">Bỏ qua, vào đăng nhập ngay</button>' +
+        '</div>';
+    } else if (step === 'ios') {
       gateEl.innerHTML =
         '<div class="auth-gate-card pwa-onboard-card">' +
         '  <button type="button" class="btn btn-outline btn-xs" style="align-self:flex-start" id="pwa-onboard-back-device">← Chọn lại điện thoại</button>' +
@@ -39993,6 +40067,7 @@
         '<div class="auth-gate-card pwa-onboard-card">' +
         '  <div class="auth-gate-brand">' +
         '    <div class="brand-logo has-custom-logo" aria-hidden="true"><img class="header-salon-logo-img" src="/icons/logo-v4.svg?v=15" alt="Sổ Lương" /></div>' +
+        renderStepProgress(3) +
         '    <h2>Bạn đang dùng điện thoại nào?</h2>' +
         '    <p class="small text-muted mb-0">Chọn loại điện thoại để xem hướng dẫn thêm icon <strong>Sổ Lương</strong> ra màn hình chính (dễ mở như ứng dụng thật).</p>' +
         '  </div>' +
@@ -40012,8 +40087,44 @@
         '      </div>' +
         '    </button>' +
         '  </div>' +
-        '  <button type="button" class="btn btn-outline btn-sm mt-2" style="width:100%" id="pwa-onboard-skip-btn">Bỏ qua, vào đăng nhập ngay</button>' +
+        '  <div class="pwa-onboard-nav-actions">' +
+        '    <button type="button" class="btn btn-outline" style="min-height:44px" id="pwa-onboard-back-features">← Quay lại</button>' +
+        '    <button type="button" class="btn btn-outline btn-sm" style="flex:1;min-height:44px" id="pwa-onboard-skip-btn">Bỏ qua, vào đăng nhập ngay</button>' +
+        '  </div>' +
         '</div>';
+    }
+
+    const goStep = function (nextStep) {
+      uiState.pwaOnboardingStep = nextStep;
+      renderPwaOnboardingScreen(gateEl);
+      if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+        window.scrollTo(0, 0);
+      }
+    };
+
+    const nextFeaturesBtn = gateEl.querySelector('#pwa-onboard-next-features');
+    if (nextFeaturesBtn) {
+      nextFeaturesBtn.addEventListener('click', function () {
+        goStep('features');
+      });
+    }
+    const backPayrollBtn = gateEl.querySelector('#pwa-onboard-back-payroll');
+    if (backPayrollBtn) {
+      backPayrollBtn.addEventListener('click', function () {
+        goStep('payroll-note');
+      });
+    }
+    const nextDeviceBtn = gateEl.querySelector('#pwa-onboard-next-device');
+    if (nextDeviceBtn) {
+      nextDeviceBtn.addEventListener('click', function () {
+        goStep('device');
+      });
+    }
+    const backFeaturesBtn = gateEl.querySelector('#pwa-onboard-back-features');
+    if (backFeaturesBtn) {
+      backFeaturesBtn.addEventListener('click', function () {
+        goStep('features');
+      });
     }
 
     const pickIosBtn = gateEl.querySelector('#pwa-onboard-pick-ios');
