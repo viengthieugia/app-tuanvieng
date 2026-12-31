@@ -3207,14 +3207,17 @@
       });
       if (res.error) {
         const msg = await formatEdgeFunctionError(fnName, res.error);
-        enqueuePendingSyncItem({
-          salonId: (authState.staffAccess && authState.staffAccess.salon_id) || DEFAULT_SALON_ID,
-          type: 'staff_day',
-          workDate: dayRecord.date,
-          payload: dayRecord,
-          lastError: msg
-        });
-        return { ok: true, queued: true, error: msg };
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          enqueuePendingSyncItem({
+            salonId: (authState.staffAccess && authState.staffAccess.salon_id) || DEFAULT_SALON_ID,
+            type: 'staff_day',
+            workDate: dayRecord.date,
+            payload: dayRecord,
+            lastError: msg
+          });
+          return { ok: true, queued: true, error: msg };
+        }
+        return { ok: false, error: msg };
       }
       const data = res.data;
       if (!data || data.error || data.ok !== true) {
@@ -3225,14 +3228,17 @@
       return { ok: true, payload: data.payload || null };
     } catch (err) {
       const msg = await formatEdgeFunctionError(fnName, err);
-      enqueuePendingSyncItem({
-        salonId: (authState.staffAccess && authState.staffAccess.salon_id) || DEFAULT_SALON_ID,
-        type: 'staff_day',
-        workDate: dayRecord.date,
-        payload: dayRecord,
-        lastError: msg
-      });
-      return { ok: true, queued: true, error: msg };
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        enqueuePendingSyncItem({
+          salonId: (authState.staffAccess && authState.staffAccess.salon_id) || DEFAULT_SALON_ID,
+          type: 'staff_day',
+          workDate: dayRecord.date,
+          payload: dayRecord,
+          lastError: msg
+        });
+        return { ok: true, queued: true, error: msg };
+      }
+      return { ok: false, error: msg };
     }
   }
 
@@ -7398,7 +7404,8 @@
         body: {
           action: 'manager_save_today_daily',
           workDate: targetDate,
-          payload: dayPayload || {}
+          payload: dayPayload || {},
+          affectedEmployeeIds: affectedEmpIds.length ? affectedEmpIds : null
         }
       });
       if (res.error) {

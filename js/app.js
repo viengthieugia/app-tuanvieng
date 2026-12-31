@@ -25665,11 +25665,30 @@
         uiState.empPortalLogSaving = false;
       }
       if (!res || !res.ok) {
-        utils.showToast((res && res.error) || 'Không đồng bộ được sổ ngày lên máy chủ.', 'error', 5000);
+        utils.showToast((res && res.error) || 'Không đồng bộ được sổ ngày lên máy chủ. Đang tải lại dữ liệu chuẩn...', 'error', 5000);
+        if (typeof App.supabaseSync.refreshStaffStateNow === 'function') {
+          try { await App.supabaseSync.refreshStaffStateNow(); } catch (e) { /* ignore */ }
+        }
         renderEmployeePortal();
         return false;
       }
       applyLocal();
+      if (res.payload && !res.queued && typeof res.payload === 'object') {
+        if (Array.isArray(res.payload.staffDayEntries)) {
+          const mergedServerRec = res.payload.staffDayEntries.find(function (x) {
+            return x && String(x.employeeId || '') === String(emp.id) && String(x.date || '') === dateISO;
+          });
+          if (mergedServerRec) {
+            state.staffDayEntries = (Array.isArray(state.staffDayEntries) ? state.staffDayEntries : [])
+              .filter(function (x) {
+                return !(x && String(x.employeeId || '') === String(emp.id) && String(x.date || '') === dateISO);
+              })
+              .concat([mergedServerRec]);
+            recalcDailyEntryFromStaffDayRecord(emp.id, dateISO);
+            syncSalonFinanceFromDailyEntries(state, dateISO);
+          }
+        }
+      }
       storage.saveStateRaw(state);
       if (res.queued) {
         utils.showToast(
