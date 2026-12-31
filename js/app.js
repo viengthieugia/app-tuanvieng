@@ -6445,7 +6445,7 @@
 
           return (
             '<tr>' +
-            '  <td class="fw-bold sticky-col"><span class="emp-table-name-cell">' + renderEmployeeAvatarHTML({ id: s.employeeId, name: s.employeeName }, 'emp-avatar-xs') + '<span>' + utils.escapeHTML(s.employeeName) + '</span>' + renderEmployeeRoleBadgeHTML(s.employeeId) + '</span></td>' +
+            '  <td class="fw-bold sticky-col"><span class="emp-table-name-cell"><span>' + utils.escapeHTML(s.employeeName) + '</span>' + renderEmployeeRoleBadgeHTML(s.employeeId) + '</span></td>' +
             '  <td class="text-right money payroll-netpay-cell">' + utils.formatPLN(s.netPay, true) + '</td>' +
             '  <td class="text-right money text-primary fw-600">' + utils.formatPLN(s.revenueSalary, true) + '<br><span class="small text-light">' + modeLabel + '</span></td>' +
             '  <td class="text-right money fw-bold">' + utils.formatPLN(s.totalRevenue, true) + '</td>' +
@@ -9574,38 +9574,62 @@
     const selectedMgrDiscountId = rawSelectedDiscId && findSalonDiscountById(rawSelectedDiscId) ? rawSelectedDiscId : '';
     const daySummary = computeManagerBackupDaySummary(todayISO);
 
+    let todayTotalCash = 0;
+    let todayTotalCard = 0;
+    const safeDailyToday = Array.isArray(state && state.dailyEntries) ? state.dailyEntries : [];
+    emps.forEach(function (e) {
+      const rec = getStaffDayRecord(e.id, todayISO);
+      const itemsArr = rec && Array.isArray(rec.items) ? rec.items : [];
+      if (itemsArr.length > 0) {
+        itemsArr.forEach(function (it) {
+          if (!it) return;
+          const amt = Math.max(0, Math.trunc(Number(it.amount) || 0));
+          if (it.paymentMethod === 'card') todayTotalCard += amt;
+          else todayTotalCash += amt;
+        });
+      } else {
+        const de = safeDailyToday.find(function (d) {
+          return d && String(d.employeeId || '') === String(e.id) && String(d.date || '') === String(todayISO);
+        });
+        if (de && !de.isOffDay) {
+          todayTotalCash += Math.max(0, Math.trunc(Number(de.cash) || 0));
+          todayTotalCard += Math.max(0, Math.trunc(Number(de.card) || 0));
+        }
+      }
+    });
+    const todayTotalAll = todayTotalCash + todayTotalCard;
+
     return (
       '<div class="card mb-3" id="mgr-backup-staff-log-section">' +
       '  <div class="card-header mgr-backup-card-header">' +
       '    <h3 class="card-title">Ghi sổ cho các nhân viên</h3>' +
-      '    <div class="mgr-backup-date-pill">' + utils.escapeHTML(formatWeekdayDateVN(todayISO)) + '</div>' +
-      '    <div class="mgr-backup-day-summary" aria-label="Tổng hợp trong ngày">' +
-      '      <div class="mgr-backup-sum-pill is-total">' +
-      '        <span class="mgr-backup-sum-label">Tổng</span>' +
-      '        <strong class="mgr-backup-sum-val money">' + utils.formatPLN(daySummary.totalRevenue, false) + '</strong>' +
-      '      </div>' +
-      '      <div class="mgr-backup-sum-pill is-cash">' +
-      '        <span class="mgr-backup-sum-label">TM</span>' +
-      '        <strong class="mgr-backup-sum-val money">' + utils.formatPLN(daySummary.totalCash, false) + '</strong>' +
-      '      </div>' +
-      '      <div class="mgr-backup-sum-pill is-card">' +
-      '        <span class="mgr-backup-sum-label">Thẻ</span>' +
-      '        <strong class="mgr-backup-sum-val money">' + utils.formatPLN(daySummary.totalCard, false) + '</strong>' +
-      '      </div>' +
-      '      <div class="mgr-backup-sum-pill is-tip">' +
-      '        <span class="mgr-backup-sum-label">Tip</span>' +
-      '        <strong class="mgr-backup-sum-val money">' + utils.formatPLN(daySummary.totalTip, false) + '</strong>' +
-      '      </div>' +
+      '    <div class="mgr-backup-header-right">' +
+      '      <div class="mgr-backup-date-pill">' + utils.escapeHTML(formatWeekdayDateVN(todayISO)) + '</div>' +
+      '      <button type="button" id="mgr-backup-open-svc-order-btn" class="btn btn-xs btn-outline svc-gear-btn" data-action="mgr-backup-open-service-order-modal" title="Sắp xếp thứ tự dịch vụ" aria-label="Sắp xếp thứ tự dịch vụ"' + (getSalonServiceCatalog().length <= 1 ? ' disabled' : '') + '>⚙️</button>' +
       '    </div>' +
       '  </div>' +
       '  <div class="payslip-summary-box staff-log-new-card">' +
       '    <div class="form-group mb-1">' +
-      '      <div class="staff-log-new-head mb-1">' +
-      '        <label class="form-label" for="mgr-backup-emp-id" style="margin-bottom:0">Nhân viên *</label>' +
-      '        <button type="button" id="mgr-backup-open-svc-order-btn" class="btn btn-xs btn-outline svc-gear-btn" data-action="mgr-backup-open-service-order-modal" title="Sắp xếp thứ tự dịch vụ" aria-label="Sắp xếp thứ tự dịch vụ"' + (getSalonServiceCatalog().length <= 1 ? ' disabled' : '') + '>⚙️</button>' +
+      '      <div class="mgr-backup-today-summary-bar" aria-label="Tổng hợp doanh thu hôm nay">' +
+      '        <div class="mgr-backup-sum-pill is-total">' +
+      '          <span class="mgr-backup-sum-label">Tổng</span>' +
+      '          <span class="mgr-backup-sum-val money">' + utils.formatPLN(daySummary.totalRevenue, false) + '</span>' +
+      '        </div>' +
+      '        <div class="mgr-backup-sum-pill is-cash">' +
+      '          <span class="mgr-backup-sum-label">TM</span>' +
+      '          <span class="mgr-backup-sum-val money">' + utils.formatPLN(daySummary.totalCash, false) + '</span>' +
+      '        </div>' +
+      '        <div class="mgr-backup-sum-pill is-card">' +
+      '          <span class="mgr-backup-sum-label">Thẻ</span>' +
+      '          <span class="mgr-backup-sum-val money">' + utils.formatPLN(daySummary.totalCard, false) + '</span>' +
+      '        </div>' +
+      '        <div class="mgr-backup-sum-pill is-tip">' +
+      '          <span class="mgr-backup-sum-label">Tip</span>' +
+      '          <span class="mgr-backup-sum-val money">' + utils.formatPLN(daySummary.totalTip, false) + '</span>' +
+      '        </div>' +
       '      </div>' +
       '      <div class="staff-log-svc-note-row">' +
-      '        <select id="mgr-backup-emp-id" class="input staff-log-emp-select">' + mgrEmpOptions + '</select>' +
+      '        <select id="mgr-backup-emp-id" class="input staff-log-emp-select" aria-label="Nhân viên">' + mgrEmpOptions + '</select>' +
       '        <button type="button" id="mgr-backup-open-note-btn" class="btn btn-outline btn-sm staff-log-note-trigger' + (String(uiState.mgrBackupCustomerNoteDraft || '').trim() ? ' has-note' : '') + '" data-action="mgr-backup-open-customer-note-modal">' + (String(uiState.mgrBackupCustomerNoteDraft || '').trim() ? '📝 Ghi chú ✓' : '📝 Ghi chú') + '</button>' +
       '      </div>' +
       '    </div>' +
@@ -10093,7 +10117,17 @@
 
     rootEl.innerHTML =
       (!isMgrDaily
-        ? '<details class="card payroll-accordion mb-3" id="daily-payroll-accordion"' +
+        ? buildManagerBackupStaffLogCardHTML(activeEmps, utils.todayISO()) +
+          buildManagerBackupTodayHistoryCardHTML(activeEmps, utils.todayISO()) +
+          buildOwnerCustomerNotesCardHTML() +
+          buildOwnerTodaySalonNoteCardHTML() +
+          '<div class="card mb-3 owner-batch-close-actions-card">' +
+          '  <div class="btn-group" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">' +
+          '    <button type="button" class="btn btn-primary btn-sm" data-action="owner-open-batch-close-day">✓ Chốt sổ ngày</button>' +
+          '    <button type="button" class="btn btn-outline btn-sm" data-action="owner-open-batch-undo-close-day">↩️ Sửa chốt sổ</button>' +
+          '  </div>' +
+          '</div>' +
+          '<details class="card payroll-accordion mb-3" id="daily-payroll-accordion"' +
           (uiState.dailyPayrollOpen ? ' open' : '') +
           '>' +
           '  <summary class="payroll-accordion-summary">' +
@@ -10106,17 +10140,7 @@
           '  <div class="payroll-accordion-footer">' +
           '    <button type="button" class="btn btn-outline btn-sm" data-action="collapse-accordion" data-target="daily-payroll-accordion">▲ Thu gọn</button>' +
           '  </div>' +
-          '</details>' +
-          buildManagerBackupStaffLogCardHTML(activeEmps, utils.todayISO()) +
-          buildManagerBackupTodayHistoryCardHTML(activeEmps, utils.todayISO()) +
-          buildOwnerCustomerNotesCardHTML() +
-          buildOwnerTodaySalonNoteCardHTML() +
-          '<div class="card mb-3 owner-batch-close-actions-card">' +
-          '  <div class="btn-group" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">' +
-          '    <button type="button" class="btn btn-primary btn-sm" data-action="owner-open-batch-close-day">✓ Chốt sổ ngày</button>' +
-          '    <button type="button" class="btn btn-outline btn-sm" data-action="owner-open-batch-undo-close-day">↩️ Sửa chốt sổ</button>' +
-          '  </div>' +
-          '</div>'
+          '</details>'
         : '') +
       (!isMgrDaily
         ? '<div class="page-header">' +
@@ -25810,11 +25834,30 @@
         uiState.empPortalLogSaving = false;
       }
       if (!res || !res.ok) {
-        utils.showToast((res && res.error) || 'Không đồng bộ được sổ ngày lên máy chủ.', 'error', 5000);
+        utils.showToast((res && res.error) || 'Không đồng bộ được sổ ngày lên máy chủ. Đang tải lại dữ liệu chuẩn...', 'error', 5000);
+        if (typeof App.supabaseSync.refreshStaffStateNow === 'function') {
+          try { await App.supabaseSync.refreshStaffStateNow(); } catch (e) { /* ignore */ }
+        }
         renderEmployeePortal();
         return false;
       }
       applyLocal();
+      if (res.payload && !res.queued && typeof res.payload === 'object') {
+        if (Array.isArray(res.payload.staffDayEntries)) {
+          const mergedServerRec = res.payload.staffDayEntries.find(function (x) {
+            return x && String(x.employeeId || '') === String(emp.id) && String(x.date || '') === dateISO;
+          });
+          if (mergedServerRec) {
+            state.staffDayEntries = (Array.isArray(state.staffDayEntries) ? state.staffDayEntries : [])
+              .filter(function (x) {
+                return !(x && String(x.employeeId || '') === String(emp.id) && String(x.date || '') === dateISO);
+              })
+              .concat([mergedServerRec]);
+            recalcDailyEntryFromStaffDayRecord(emp.id, dateISO);
+            syncSalonFinanceFromDailyEntries(state, dateISO);
+          }
+        }
+      }
       storage.saveStateRaw(state);
       if (res.queued) {
         utils.showToast(
@@ -26487,8 +26530,8 @@
       (canSaveToday
         ? '<div class="staff-log-bottom-bar">' +
           '  <input id="emp-log-advance-input" class="input staff-int-money-4 staff-log-advance-5" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="5" placeholder="0" value="' + (totals.advanceAmount > 0 ? String(Math.trunc(totals.advanceAmount)).slice(0, 5) : '') + '" />' +
-          '  <button type="button" class="btn btn-outline btn-sm staff-log-advance-save-btn" data-action="emp-log-confirm-advance"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>Chốt đơn cứu đói</button>' +
-          '  <button type="button" class="btn btn-outline btn-sm staff-log-day-note-btn' + (String(rec.note || '').trim() ? ' has-note' : '') + '" data-action="emp-log-open-day-note-modal"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>' + (String(rec.note || '').trim() ? 'Hôm nay có biến gì? ✓' : 'Hôm nay có biến gì?') + '</button>' +
+          '  <button type="button" class="btn btn-outline btn-sm staff-log-advance-save-btn" data-action="emp-log-confirm-advance"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>Xác nhận ứng lương</button>' +
+          '  <button type="button" class="btn btn-outline btn-sm staff-log-day-note-btn' + (String(rec.note || '').trim() ? ' has-note' : '') + '" data-action="emp-log-open-day-note-modal"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>' + (String(rec.note || '').trim() ? 'Ghi chú ngày ✓' : 'Ghi chú ngày') + '</button>' +
           '</div>'
         : (String(rec.note || '').trim()
             ? '<div class="small text-muted mt-1">📝 Ghi chú: ' + utils.escapeHTML(rec.note) + '</div>'
@@ -35262,6 +35305,11 @@
                     uiState.mgrBackupDiscountId = '';
                     uiState.mgrBackupCustomerNoteDraft = '';
 
+                    const rollbackSnapshot = {
+                      staffDayEntries: JSON.parse(JSON.stringify(Array.isArray(state.staffDayEntries) ? state.staffDayEntries : [])),
+                      dailyEntries: JSON.parse(JSON.stringify(Array.isArray(state.dailyEntries) ? state.dailyEntries : [])),
+                      salonDailyFinance: JSON.parse(JSON.stringify(state.salonDailyFinance || {}))
+                    };
                     const baseRec = latestRec || {
                       id: 'sde_' + emp.id + '_' + todayISO,
                       employeeId: emp.id,
@@ -35288,28 +35336,40 @@
                     recalcDailyEntryFromStaffDayRecord(emp.id, todayISO);
 
                     syncSalonFinanceFromDailyEntries(state, todayISO);
-                    if (App.supabaseSync && typeof App.supabaseSync.markPendingAffectedEmployee === 'function') {
-                      App.supabaseSync.markPendingAffectedEmployee(todayISO, emp.id);
-                    }
-                    storage.saveStateRaw(state);
                     const supaAuthSave = App.supabaseSync ? App.supabaseSync.authState : null;
-                    if (
+                    const isStaffMgrSave = Boolean(
                       supaAuthSave &&
                       supaAuthSave.mode === 'staff' &&
                       supaAuthSave.staffAccess &&
-                      supaAuthSave.staffAccess.is_manager &&
+                      (supaAuthSave.staffAccess.is_manager ||
+                        String(supaAuthSave.staffAccess.role || '').trim().toLowerCase() === 'manager' ||
+                        String(supaAuthSave.staffAccess.role || '').trim().toLowerCase() === 'virtual_manager' ||
+                        String(supaAuthSave.staffAccess.employee_id || '').trim().indexOf('vm_') === 0)
+                    );
+                    if (
+                      isStaffMgrSave &&
                       App.supabaseSync &&
                       typeof App.supabaseSync.saveManagerTodayDaily === 'function' &&
                       typeof App.supabaseSync.extractDayPayload === 'function'
                     ) {
+                      if (typeof App.supabaseSync.markPendingAffectedEmployee === 'function') {
+                        App.supabaseSync.markPendingAffectedEmployee(todayISO, emp.id);
+                      }
                       const dayPayload = App.supabaseSync.extractDayPayload(state, todayISO);
                       const saveRes = await App.supabaseSync.saveManagerTodayDaily(todayISO, dayPayload);
                       if (!saveRes || !saveRes.ok) {
-                        utils.showToast((saveRes && saveRes.error) || 'Không lưu được lên máy chủ.', 'error', 6000);
+                        state.staffDayEntries = rollbackSnapshot.staffDayEntries;
+                        state.dailyEntries = rollbackSnapshot.dailyEntries;
+                        state.salonDailyFinance = rollbackSnapshot.salonDailyFinance;
+                        utils.showToast((saveRes && saveRes.error) || 'Không lưu được lên máy chủ. Đã hoàn tác dữ liệu tạm.', 'error', 6000);
                         renderDaily();
                         return;
                       }
                     }
+                    if (App.supabaseSync && typeof App.supabaseSync.markPendingAffectedEmployee === 'function' && !isStaffMgrSave) {
+                      App.supabaseSync.markPendingAffectedEmployee(todayISO, emp.id);
+                    }
+                    storage.saveStateRaw(state);
                     clearDeferredRender();
                     utils.showToast('Đã ghi sổ dự phòng cho ' + emp.name + ' (' + utils.formatPLN(finalAmt, true) + ').', 'success');
                     uiState._mgrBackupJustSavedReset = true;

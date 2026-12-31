@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DEMO — Giao diện Ghi sổ cho các nhân viên</title>
+  <link rel="stylesheet" href="css/styles.css" />
+  <style>
+    body {
+      background: var(--bg, #f4f6fb);
+      padding: 16px 12px 48px;
+      margin: 0;
+    }
+    .demo-wrap {
+      max-width: 560px;
+      margin: 0 auto;
+    }
+    .demo-banner {
+      background: #eef2ff;
+      border: 1px solid #c7d2fe;
+      color: #3730a3;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .demo-today-summary-bar {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    .demo-sum-pill {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 6px 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border, #e2e8f0);
+      background: #ffffff;
+      font-size: 12.5px;
+      line-height: 1.2;
+      min-width: 0;
+    }
+    .demo-sum-pill.is-total {
+      background: #eff6ff;
+      border-color: #bfdbfe;
+      color: #1e40af;
+    }
+    .demo-sum-pill.is-cash {
+      background: #ecfdf5;
+      border-color: #a7f3d0;
+      color: #065f46;
+    }
+    .demo-sum-pill.is-card {
+      background: #f5f3ff;
+      border-color: #ddd6fe;
+      color: #5b21b6;
+    }
+    .demo-sum-label {
+      font-weight: 600;
+      opacity: 0.9;
+      white-space: nowrap;
+    }
+    .demo-sum-val {
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .demo-header-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 0 0 auto;
+    }
+    .demo-toast {
+      margin-top: 10px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: #ecfdf5;
+      border: 1px solid #6ee7b7;
+      color: #065f46;
+      font-size: 12.5px;
+      display: none;
+    }
+    .demo-toast.show {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <div class="demo-wrap">
+    <div class="demo-banner">
+      <span><strong>DEMO XEM TRƯỚC</strong> — Chỉ hiển thị mẫu, chưa thay đổi app thật.</span>
+      <button type="button" class="btn btn-xs btn-outline" id="demo-reset-btn">↺ Đặt lại số mẫu</button>
+    </div>
+
+    <div class="card mb-3" id="mgr-backup-staff-log-section">
+      <div class="card-header mgr-backup-card-header">
+        <h3 class="card-title">Ghi sổ cho các nhân viên</h3>
+        <div class="demo-header-right">
+          <div class="mgr-backup-date-pill">Thứ năm, 31/12/2026</div>
+          <button type="button" class="btn btn-xs btn-outline svc-gear-btn" id="demo-gear-btn" title="Sắp xếp thứ tự dịch vụ" aria-label="Sắp xếp thứ tự dịch vụ">⚙️</button>
+        </div>
+      </div>
+
+      <div class="payslip-summary-box staff-log-new-card">
+        <!-- 1. Thanh tổng hợp thay cho dòng "Nhân viên *" + nút bánh răng cũ -->
+        <div class="form-group mb-1">
+          <div class="demo-today-summary-bar" aria-label="Tổng hợp doanh thu hôm nay">
+            <div class="demo-sum-pill is-total">
+              <span class="demo-sum-label">Tổng</span>
+              <span class="demo-sum-val" id="demo-sum-total">1 280</span>
+            </div>
+            <div class="demo-sum-pill is-cash">
+              <span class="demo-sum-label">TM</span>
+              <span class="demo-sum-val" id="demo-sum-cash">530</span>
+            </div>
+            <div class="demo-sum-pill is-card">
+              <span class="demo-sum-label">Thẻ</span>
+              <span class="demo-sum-val" id="demo-sum-card">750</span>
+            </div>
+          </div>
+
+          <div class="staff-log-svc-note-row">
+            <select id="demo-emp-id" class="input staff-log-emp-select" aria-label="Nhân viên">
+              <option value="Radek">Radek</option>
+              <option value="Oskar">Oskar</option>
+              <option value="Moon">Moon</option>
+            </select>
+            <button type="button" class="btn btn-outline btn-sm staff-log-note-trigger" id="demo-note-btn">📝 Ghi chú</button>
+          </div>
+        </div>
+
+        <div class="form-group mb-1">
+          <div class="staff-log-svc-note-row">
+            <div class="staff-svc-combo-wrap">
+              <select id="demo-service" class="input staff-svc-picker-input" aria-label="Chọn dịch vụ">
+                <option value="Cắt tóc|80">Cắt tóc (80)</option>
+                <option value="Cạo râu|50">Cạo râu (50)</option>
+                <option value="Combo Tóc + Râu|120">Combo Tóc + Râu (120)</option>
+                <option value="Uốn / Nhuộm|250">Uốn / Nhuộm (250)</option>
+              </select>
+            </div>
+            <select id="demo-customer-type" class="input staff-log-cust-inline-select" aria-label="Khách hàng">
+              <option value="Booksy">Booksy</option>
+              <option value="Vãng lai">Vãng lai</option>
+              <option value="Gọi điện">Gọi điện</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group mb-1">
+          <div class="staff-log-amount-row">
+            <input id="demo-amount" class="input staff-int-money-4 staff-log-amount-5" type="text" inputmode="numeric" value="80" placeholder="Số tiền" />
+            <div class="staff-log-pay-toggle">
+              <button type="button" class="btn btn-sm btn-outline staff-log-pay-btn" data-pm="cash" id="demo-pm-cash"><span>TM</span></button>
+              <button type="button" class="btn btn-sm btn-outline staff-log-pay-btn is-pay-selected" data-pm="card" id="demo-pm-card"><span>Thẻ</span><span class="pay-blue-tick">✓</span></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. Nút ✓ Xác nhận giữ nguyên vị trí trong hàng -->
+        <div class="form-group mb-1">
+          <div class="staff-log-cust-tip-row">
+            <div class="staff-log-cust-col">
+              <label class="form-label" for="demo-discount">Giảm giá</label>
+              <select id="demo-discount" class="input">
+                <option value="0">Không giảm</option>
+                <option value="10">VIP (-10%)</option>
+                <option value="20">Khách quen (-20%)</option>
+              </select>
+            </div>
+
+            <button type="button" class="btn btn-sm staff-log-confirm-dark-btn" id="demo-confirm-btn" aria-label="Xác nhận" title="Xác nhận">✓ Xác nhận</button>
+
+            <div class="staff-log-tip-col">
+              <label class="form-label" for="demo-tip">Tiền tip</label>
+              <input id="demo-tip" class="input staff-int-money-4" type="text" inputmode="numeric" placeholder="0" value="" />
+            </div>
+            <div class="staff-log-tip-toggle">
+              <button type="button" class="btn btn-sm btn-outline staff-log-pay-btn" data-tpm="cash" id="demo-tpm-cash"><span>TM</span></button>
+              <button type="button" class="btn btn-sm btn-outline staff-log-pay-btn is-pay-selected" data-tpm="card" id="demo-tpm-card"><span>Thẻ</span><span class="pay-blue-tick">✓</span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="demo-toast" id="demo-toast"></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var cashTotal = 530;
+      var cardTotal = 750;
+      var payMethod = 'card';
+      var tipPayMethod = 'card';
+
+      function fmt(n) {
+        return String(Math.max(0, Math.round(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+      }
+      function renderTotals() {
+        document.getElementById('demo-sum-total').textContent = fmt(cashTotal + cardTotal);
+        document.getElementById('demo-sum-cash').textContent = fmt(cashTotal);
+        document.getElementById('demo-sum-card').textContent = fmt(cardTotal);
+      }
+      function showMsg(txt) {
+        var el = document.getElementById('demo-toast');
+        el.textContent = txt;
+        el.classList.add('show');
+      }
+      function setPm(pm) {
+        payMethod = pm;
+        var cBtn = document.getElementById('demo-pm-cash');
+        var kBtn = document.getElementById('demo-pm-card');
+        cBtn.classList.toggle('is-pay-selected', pm === 'cash');
+        kBtn.classList.toggle('is-pay-selected', pm === 'card');
+        cBtn.innerHTML = '<span>TM</span>' + (pm === 'cash' ? '<span class="pay-blue-tick">✓</span>' : '');
+        kBtn.innerHTML = '<span>Thẻ</span>' + (pm === 'card' ? '<span class="pay-blue-tick">✓</span>' : '');
+      }
+      function setTpm(tpm) {
+        tipPayMethod = tpm;
+        var cBtn = document.getElementById('demo-tpm-cash');
+        var kBtn = document.getElementById('demo-tpm-card');
+        cBtn.classList.toggle('is-pay-selected', tpm === 'cash');
+        kBtn.classList.toggle('is-pay-selected', tpm === 'card');
+        cBtn.innerHTML = '<span>TM</span>' + (tpm === 'cash' ? '<span class="pay-blue-tick">✓</span>' : '');
+        kBtn.innerHTML = '<span>Thẻ</span>' + (tpm === 'card' ? '<span class="pay-blue-tick">✓</span>' : '');
+      }
+
+      document.getElementById('demo-pm-cash').addEventListener('click', function () { setPm('cash'); });
+      document.getElementById('demo-pm-card').addEventListener('click', function () { setPm('card'); });
+      document.getElementById('demo-tpm-cash').addEventListener('click', function () { setTpm('cash'); });
+      document.getElementById('demo-tpm-card').addEventListener('click', function () { setTpm('card'); });
+
+      document.getElementById('demo-service').addEventListener('change', function (e) {
+        var parts = String(e.target.value || '').split('|');
+        if (parts[1]) document.getElementById('demo-amount').value = parts[1];
+      });
+
+      document.getElementById('demo-gear-btn').addEventListener('click', function () {
+        showMsg('⚙️ Nút cài đặt vị trí dịch vụ (đặt ở hàng thứ ngày tháng năm, giữ nguyên kích thước cũ).');
+      });
+
+      document.getElementById('demo-confirm-btn').addEventListener('click', function () {
+        var amt = parseInt(document.getElementById('demo-amount').value || '0', 10) || 0;
+        var disc = parseInt(document.getElementById('demo-discount').value || '0', 10) || 0;
+        var finalAmt = Math.round(amt * (100 - disc) / 100);
+        if (finalAmt <= 0) return;
+        if (payMethod === 'cash') cashTotal += finalAmt;
+        else cardTotal += finalAmt;
+        renderTotals();
+        var emp = document.getElementById('demo-emp-id').value;
+        var svc = String(document.getElementById('demo-service').value || '').split('|')[0];
+        showMsg('✓ Đã cộng thử phiếu ' + emp + ' — ' + svc + ' (' + fmt(finalAmt) + ' ' + (payMethod === 'cash' ? 'TM' : 'Thẻ') + ') vào thanh tổng hợp.');
+      });
+
+      document.getElementById('demo-reset-btn').addEventListener('click', function () {
+        cashTotal = 530;
+        cardTotal = 750;
+        renderTotals();
+        document.getElementById('demo-toast').classList.remove('show');
+      });
+    })();
+  </script>
+</body>
+</html>

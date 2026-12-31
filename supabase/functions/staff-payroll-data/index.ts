@@ -599,13 +599,29 @@ Deno.serve(async (req: Request) => {
           }
         }
       }
+      const rawAffected = Array.isArray(reqBody?.affectedEmployeeIds)
+        ? reqBody.affectedEmployeeIds.map((x) => String(x ?? '').trim()).filter(Boolean)
+        : [];
+      const affectedEmpSet = rawAffected.length > 0 ? new Set(rawAffected) : null;
       const mergeByEmp = (k: typeof empKeys[number]): Json[] => {
         const exArr = Array.isArray(existingPayload[k]) ? (existingPayload[k] as Json[]) : [];
         if (!Array.isArray(incoming[k])) return exArr;
         const inArr = incoming[k] as Json[];
-        const preservedLocked = exArr.filter((it) => it && typeof it === 'object' && lockedEmpIds.has(String(it.employeeId ?? '')));
-        const unlockedIncoming = inArr.filter((it) => !it || typeof it !== 'object' || !lockedEmpIds.has(String(it.employeeId ?? '')));
-        return [...preservedLocked, ...unlockedIncoming];
+        const preserved = exArr.filter((it) => {
+          if (!it || typeof it !== 'object') return false;
+          const eid = String(it.employeeId ?? '');
+          if (lockedEmpIds.has(eid)) return true;
+          if (affectedEmpSet && !affectedEmpSet.has(eid)) return true;
+          return false;
+        });
+        const unlockedIncoming = inArr.filter((it) => {
+          if (!it || typeof it !== 'object') return false;
+          const eid = String(it.employeeId ?? '');
+          if (lockedEmpIds.has(eid)) return false;
+          if (affectedEmpSet && !affectedEmpSet.has(eid)) return false;
+          return true;
+        });
+        return [...preserved, ...unlockedIncoming];
       };
       const mergedDeleted: Json = {
         ...(existingPayload.deletedStaffItemIds && typeof existingPayload.deletedStaffItemIds === 'object'
@@ -949,15 +965,59 @@ Deno.serve(async (req: Request) => {
         };
       });
 
+      const deletedForDate = (
+        existingPayload.deletedStaffItemIds &&
+        typeof existingPayload.deletedStaffItemIds === 'object'
+          ? (existingPayload.deletedStaffItemIds as Json)
+          : {}
+      ) as Record<string, unknown>;
+      const prevItems = Array.isArray(prevMine?.items) ? (prevMine.items as Json[]) : [];
+      const incomingById = new Map<string, Json>();
+      const incomingWithoutId: Json[] = [];
+      for (const it of sanitizedItems) {
+        const itemId = String(it?.id ?? '').trim();
+        if (itemId && deletedForDate[itemId]) continue;
+        if (itemId) incomingById.set(itemId, it);
+        else incomingWithoutId.push(it);
+      }
+      const mergedItems: Json[] = [];
+      const seenItemIds = new Set<string>();
+      for (const prevIt of prevItems) {
+        if (!prevIt || typeof prevIt !== 'object') continue;
+        const prevId = String(prevIt.id ?? '').trim();
+        if (prevId && deletedForDate[prevId]) continue;
+        if (prevId && incomingById.has(prevId)) {
+          mergedItems.push(incomingById.get(prevId)!);
+          seenItemIds.add(prevId);
+        } else {
+          // Keep existing DB items (e.g. slips created by Virtual Manager / Manager) not overwritten by client
+          mergedItems.push(prevIt);
+          if (prevId) seenItemIds.add(prevId);
+        }
+      }
+      for (const [itemId, it] of incomingById.entries()) {
+        if (!seenItemIds.has(itemId)) {
+          mergedItems.push(it);
+          seenItemIds.add(itemId);
+        }
+      }
+      for (const it of incomingWithoutId) {
+        mergedItems.push(it);
+      }
+
       let totalCash = 0;
       let totalCard = 0;
       let totalTipCash = 0;
       let totalTipCard = 0;
-      for (const it of sanitizedItems) {
-        if (it.paymentMethod === 'card') totalCard += it.amount;
-        else totalCash += it.amount;
-        if (it.tipPaymentMethod === 'card') totalTipCard += it.tip;
-        else totalTipCash += it.tip;
+      for (const it of mergedItems) {
+        const amt = Math.max(0, Math.trunc(Number(it?.amount) || 0));
+        const tipVal = Math.max(0, Math.trunc(Number(it?.tip) || 0));
+        const pm = String(it?.paymentMethod ?? 'cash') === 'card' ? 'card' : 'cash';
+        const tipPm = String(it?.tipPaymentMethod ?? 'cash') === 'card' ? 'card' : 'cash';
+        if (pm === 'card') totalCard += amt;
+        else totalCash += amt;
+        if (tipPm === 'card') totalTipCard += tipVal;
+        else totalTipCash += tipVal;
       }
       const totalTip = totalTipCash + totalTipCard;
       const totalRevenue = totalCash + totalCard;
@@ -971,7 +1031,7 @@ Deno.serve(async (req: Request) => {
         id: String(rawEntry.id ?? `sde_${empId}_${workDate}`),
         employeeId: empId,
         date: workDate,
-        items: sanitizedItems,
+        items: mergedItems,
         advanceAmount,
         advanceTime,
         note: noteText,
