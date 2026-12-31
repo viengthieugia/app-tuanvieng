@@ -4793,8 +4793,9 @@
           };
         });
         const isExpanded = Boolean(uiState.overviewTodayDetailExpanded);
-        const visibleRows = isExpanded ? todayEmpRows : todayEmpRows.slice(0, 4);
+        const visibleRows = isExpanded ? todayEmpRows : todayEmps.length > 4 ? todayEmpRows.slice(0, 4) : todayEmpRows;
         const hasMore = todayEmpRows.length > 4;
+        const selectedEmpId = String((uiState && uiState.overviewTodayDetailEmpId) || '').trim();
         return (
           '<div id="overview-today-emp-detail-card" class="card mb-3 overview-today-detail-card">' +
           '  <div class="overview-today-detail-head">' +
@@ -4804,8 +4805,15 @@
             ? '  <div class="overview-today-detail-grid">' +
               visibleRows
                 .map(function (r) {
+                  const isSel = selectedEmpId && String(r.id) === selectedEmpId;
                   return (
-                    '<div class="overview-today-detail-item">' +
+                    '<button type="button" class="overview-today-detail-item' +
+                    (isSel ? ' is-active' : '') +
+                    '" data-action="overview-select-today-emp" data-emp-id="' +
+                    utils.escapeHTML(r.id) +
+                    '" aria-expanded="' +
+                    (isSel ? 'true' : 'false') +
+                    '">' +
                     '  <span class="overview-today-detail-name" title="' + utils.escapeHTML(r.name) + '">' +
                     (r.isClosed
                       ? '<span class="overview-today-closed-tick" title="Đã chốt sổ ngày hôm nay" aria-label="Đã chốt sổ">✓</span>'
@@ -4813,11 +4821,16 @@
                     utils.escapeHTML(r.name) +
                     '</span>' +
                     '  <strong class="overview-today-detail-amt money ' + (r.amount > 0 ? 'text-primary' : 'text-muted') + '">' + utils.formatPLN(r.amount, true) + '</strong>' +
-                    '</div>'
+                    '</button>'
                   );
                 })
                 .join('') +
-              '  </div>'
+              '  </div>' +
+              buildQuickEmpDayStatCardHTML(todayEmps, todayISO, {
+                openId: selectedEmpId,
+                closeAction: 'close-overview-today-emp-stat',
+                cardId: 'overview-today-emp-stat-card'
+              })
             : '  <div class="small text-muted">Chưa có nhân viên.</div>') +
           (hasMore
             ? '  <div class="overview-today-detail-footer">' +
@@ -9500,13 +9513,16 @@
     };
   }
 
-  function buildQuickEmpDayStatCardHTML(activeEmps, dateISO) {
-    const openId = String((uiState && uiState.quickEmpStatOpenId) || '').trim();
+  function buildQuickEmpDayStatCardHTML(activeEmps, dateISO, opts) {
+    const o = opts || {};
+    const openId = String(o.openId !== undefined ? o.openId : ((uiState && uiState.quickEmpStatOpenId) || '')).trim();
     if (!openId) return '';
     const emp = (Array.isArray(activeEmps) ? activeEmps : []).find(function (e) {
       return e && String(e.id) === openId;
     });
     if (!emp) return '';
+    const cardId = String(o.cardId || 'quick-emp-day-stat-card');
+    const closeAction = String(o.closeAction || 'close-quick-emp-stat');
     const b = computeEmployeeDayBreakdown(emp.id, dateISO);
     const statRows = [
       { label: 'Tổng tiền làm trong ngày', val: b.totalRevenue, cls: 'is-total' },
@@ -9531,13 +9547,13 @@
       : '<div class="small text-muted">Chưa có doanh thu hoặc tiền tip trong ngày.</div>';
 
     return (
-      '<div id="quick-emp-day-stat-card" class="quick-emp-stat-card">' +
+      '<div id="' + utils.escapeHTML(cardId) + '" class="quick-emp-stat-card">' +
       '  <div class="quick-emp-stat-head">' +
       '    <div class="quick-emp-stat-title">' +
       '      <strong>' + utils.escapeHTML(emp.name) + '</strong>' +
       '      <span class="small text-muted">· ' + utils.escapeHTML(utils.formatDateVN(dateISO)) + '</span>' +
       '    </div>' +
-      '    <button type="button" class="btn btn-xs btn-outline quick-emp-stat-close" data-action="close-quick-emp-stat" aria-label="Đóng">✕</button>' +
+      '    <button type="button" class="btn btn-xs btn-outline quick-emp-stat-close" data-action="' + utils.escapeHTML(closeAction) + '" aria-label="Đóng">✕</button>' +
       '  </div>' +
       '  <div class="quick-emp-stat-body">' + rowsHTML + '</div>' +
       '</div>'
@@ -10122,9 +10138,10 @@
           buildOwnerCustomerNotesCardHTML() +
           buildOwnerTodaySalonNoteCardHTML() +
           '<div class="card mb-3 owner-batch-close-actions-card">' +
-          '  <div class="btn-group" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">' +
-          '    <button type="button" class="btn btn-primary btn-sm" data-action="owner-open-batch-close-day">✓ Chốt sổ ngày</button>' +
-          '    <button type="button" class="btn btn-outline btn-sm" data-action="owner-open-batch-undo-close-day">↩️ Sửa chốt sổ</button>' +
+          '  <div class="btn-group owner-batch-close-actions-row">' +
+          '    <button type="button" class="btn btn-primary btn-sm owner-batch-close-btn" data-action="owner-open-batch-close-day">✓ Chốt sổ ngày</button>' +
+          '    <button type="button" class="btn btn-outline btn-sm owner-batch-undo-btn" data-action="owner-open-batch-undo-close-day">↩️ Sửa chốt sổ</button>' +
+          '    <button type="button" class="btn btn-outline btn-sm owner-batch-export-png-btn" data-action="export-salon-day-png" data-date="' + utils.escapeHTML(d) + '" title="Xuất ảnh PNG Chốt sổ tổng ngày">Ảnh chốt ngày</button>' +
           '  </div>' +
           '</div>' +
           '<details class="card payroll-accordion mb-3" id="daily-payroll-accordion"' +
@@ -36959,7 +36976,10 @@
         }
         if (action === 'export-salon-day-png') {
           const dISO = actEl.getAttribute('data-date') || uiState.dailyDate || utils.todayISO();
-          if (!App.exporter || typeof App.exporter.exportSalonDayClosePNG !== 'function') return;
+          if (!App.exporter || typeof App.exporter.exportSalonDayClosePNG !== 'function') {
+            utils.showToast('Chưa sẵn sàng tính năng xuất ảnh chốt ngày.', 'warning');
+            return;
+          }
           const empRows = getActiveEmployees().map(function (emp) {
             const de = (Array.isArray(state && state.dailyEntries) ? state.dailyEntries : []).find(function (e) {
               return e && String(e.employeeId || '') === String(emp.id) && String(e.date || '') === dISO;
@@ -36970,6 +36990,9 @@
             const tip = de && !de.isOffDay ? Math.max(0, Math.trunc(Number(de.tip) || 0)) : 0;
             return { name: emp.name, cash: cash, card: card, revenue: rev, tip: tip };
           });
+          const hasAnyClosedStaff = (Array.isArray(state && state.staffDayEntries) ? state.staffDayEntries : []).some(function (r) {
+            return r && String(r.date || '') === dISO && r.isClosed === true;
+          });
           const finDay = getSalonDayFinance(dISO);
           const empCashSum = empRows.reduce(function (s, r) { return s + r.cash; }, 0);
           const empCardSum = empRows.reduce(function (s, r) { return s + r.card; }, 0);
@@ -36979,6 +37002,10 @@
           const dayExpSum = dayExpList.reduce(function (s, x) { return s + Math.max(0, Math.trunc(Number(x && x.amount) || 0)); }, 0);
           const cashVal = finDay && finDay.cash !== null ? finDay.cash : empCashSum;
           const cardVal = finDay && finDay.card !== null ? finDay.card : empCardSum;
+          if (!hasAnyClosedStaff && empRevSum === 0 && cashVal === 0 && cardVal === 0 && empTipSum === 0 && dayExpSum === 0) {
+            utils.showToast('Ngày ' + (utils.formatDateVN(dISO) || dISO) + ' chưa có dữ liệu chốt sổ để xuất ảnh.', 'info');
+            return;
+          }
           App.exporter.exportSalonDayClosePNG({
             salonName: typeof getAppName === 'function' ? getAppName() : 'Salon',
             dateISO: dISO,
@@ -36989,6 +37016,14 @@
             totalExpenses: dayExpSum,
             cashRemaining: cashVal - dayExpSum,
             employees: empRows
+          }).then(function (res) {
+            if (res && res.ok) {
+              if (!res.shared) {
+                utils.showToast('Đã lưu ảnh chốt ngày: ' + (res.fileName || 'chot-so-tong-ngay.png'), 'success');
+              }
+            } else {
+              utils.showToast((res && res.error) || 'Không thể xuất ảnh chốt ngày lúc này.', 'warning');
+            }
           });
           return;
         }
@@ -38830,6 +38865,25 @@
         if (action === 'close-quick-emp-stat') {
           uiState.quickEmpStatOpenId = '';
           renderDaily();
+          return;
+        }
+        if (action === 'overview-select-today-emp') {
+          const empId = String(actEl.getAttribute('data-emp-id') || '').trim();
+          if (!empId) return;
+          const isSame = String(uiState.overviewTodayDetailEmpId || '') === empId;
+          uiState.overviewTodayDetailEmpId = isSame ? '' : empId;
+          renderOverview();
+          if (!isSame) {
+            const statEl = document.getElementById('overview-today-emp-stat-card');
+            if (statEl && typeof statEl.scrollIntoView === 'function') {
+              statEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+          }
+          return;
+        }
+        if (action === 'close-overview-today-emp-stat') {
+          uiState.overviewTodayDetailEmpId = '';
+          renderOverview();
           return;
         }
         if (action === 'toggle-card-collapse') {

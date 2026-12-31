@@ -3074,11 +3074,29 @@ body.is-staff-manager .emp-portal-tabs-bar {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  width: 100%;
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface-alt);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.overview-today-detail-item:hover {
+  border-color: var(--primary);
+}
+
+.overview-today-detail-item.is-active {
+  border-color: var(--primary);
+  background: var(--primary-soft, #eff6ff);
+}
+
+#overview-today-emp-stat-card {
+  scroll-margin-bottom: 84px;
 }
 
 .overview-today-detail-name {
@@ -11926,4 +11944,45 @@ body.is-virtual-manager .kiosk-exit-btn {
   align-items: center;
   gap: 8px;
   margin-top: 2px;
+}
+
+.owner-batch-close-actions-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr);
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  align-items: stretch;
+}
+
+.owner-batch-close-actions-row .btn {
+  width: 100%;
+  min-width: 0;
+  justify-content: center;
+  text-align: center;
+  overflow: hidden;
+}
+
+.owner-batch-export-png-btn {
+  padding: 5px 4px;
+  font-size: 11px;
+  line-height: 1.15;
+  white-space: normal;
+}
+
+@media (max-width: 420px) {
+  .owner-batch-close-actions-row {
+    gap: 6px;
+  }
+
+  .owner-batch-close-actions-row .btn {
+    padding: 6px 6px;
+    font-size: 12px;
+  }
+
+  .owner-batch-close-actions-row .owner-batch-export-png-btn {
+    padding: 4px 3px;
+    font-size: 10.5px;
+    line-height: 1.12;
+  }
 }

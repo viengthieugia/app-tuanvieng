@@ -1313,6 +1313,30 @@
     }
   }
 
+  function slugifyFilePart(str, fallback) {
+    const raw = String(str || '').trim();
+    if (!raw) return fallback || 'salon';
+    const clean = raw
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[đĐ]/g, 'd')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    return clean || (fallback || 'salon');
+  }
+
+  function fitCanvasText(ctx, text, maxWidth) {
+    const s = String(text || '');
+    if (!s || maxWidth <= 0) return '';
+    if (ctx.measureText(s).width <= maxWidth) return s;
+    let out = s;
+    while (out.length > 1 && ctx.measureText(out + '…').width > maxWidth) {
+      out = out.slice(0, -1);
+    }
+    return out + '…';
+  }
+
   function exportSalonDayClosePNG(opts) {
     try {
       const o = opts || {};
@@ -1324,13 +1348,16 @@
       const totalCard = Math.max(0, Math.trunc(Number(o.totalCard) || 0));
       const totalTip = Math.max(0, Math.trunc(Number(o.totalTip) || 0));
       const totalExp = Math.max(0, Math.trunc(Number(o.totalExpenses) || 0));
-      const cashDiff = Math.trunc(Number(o.cashRemaining) || (totalCash - totalExp));
+      const cashDiff =
+        o.cashRemaining !== undefined && o.cashRemaining !== null
+          ? Math.trunc(Number(o.cashRemaining) || 0)
+          : (totalCash - totalExp);
       const empRows = Array.isArray(o.employees) ? o.employees : [];
 
       const w = 560;
       const pad = 24;
       const lineH = 24;
-      const h = 235 + Math.max(1, empRows.length) * lineH + 64;
+      const h = 235 + Math.max(1, empRows.length) * lineH + 88;
       const scale = 2;
       const canvas = document.createElement('canvas');
       canvas.width = w * scale;
@@ -1348,7 +1375,7 @@
       ctx.fillText('CHỐT SỔ TỔNG NGÀY SALON', pad, 34);
       ctx.font = '600 13px -apple-system, BlinkMacSystemFont, sans-serif';
       ctx.fillStyle = 'rgba(255,255,255,0.92)';
-      ctx.fillText(salonName + '  ·  Ngày: ' + dateLabel, pad, 58);
+      ctx.fillText(fitCanvasText(ctx, salonName + '  ·  Ngày: ' + dateLabel, w - pad * 2), pad, 58);
 
       let y = 104;
       const summaryRows = [
@@ -1391,27 +1418,28 @@
         y += lineH;
       } else {
         empRows.forEach(function (er) {
+          const detail = utils.formatPLN(er.revenue || 0, true) + ' (TM ' + utils.formatPLN(er.cash || 0, false) + ' · Thẻ ' + utils.formatPLN(er.card || 0, false) + ')';
+          ctx.fillStyle = '#334155';
+          ctx.font = '700 12.5px -apple-system, BlinkMacSystemFont, sans-serif';
+          const detailWidth = ctx.measureText(detail).width;
+          ctx.textAlign = 'right';
+          ctx.fillText(detail, w - pad, y);
           ctx.fillStyle = '#0f172a';
           ctx.font = '600 12.5px -apple-system, BlinkMacSystemFont, sans-serif';
           ctx.textAlign = 'left';
-          ctx.fillText(String(er.name || 'Nhân viên'), pad, y);
-          ctx.fillStyle = '#334155';
-          ctx.font = '700 12.5px -apple-system, BlinkMacSystemFont, sans-serif';
-          ctx.textAlign = 'right';
-          const detail = utils.formatPLN(er.revenue || 0, true) + ' (TM ' + utils.formatPLN(er.cash || 0, false) + ' · Thẻ ' + utils.formatPLN(er.card || 0, false) + ')';
-          ctx.fillText(detail, w - pad, y);
-          ctx.textAlign = 'left';
+          ctx.fillText(fitCanvasText(ctx, String(er.name || 'Nhân viên'), w - pad * 2 - detailWidth - 12), pad, y);
           y += lineH;
         });
       }
 
-      y += 8;
+      y += 10;
       ctx.fillStyle = '#64748b';
       ctx.font = '500 11px -apple-system, BlinkMacSystemFont, sans-serif';
       ctx.fillText('Xuất dự phòng sổ sách · ' + new Date().toLocaleString('vi-VN'), pad, y);
 
       const dataUrl = canvas.toDataURL('image/png');
-      const fileName = 'salon-chot-ngay_' + (dateISO || 'today') + '.png';
+      const salonSlug = slugifyFilePart(salonName, 'salon');
+      const fileName = 'chot-so-tong-ngay-' + salonSlug + '-' + (dateISO || 'today') + '.png';
       return new Promise(function (resolve) {
         canvas.toBlob(function (blob) {
           if (!blob) {
