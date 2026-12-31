@@ -1048,7 +1048,7 @@
 
         const res = await client
           .from('daily_records')
-          .upsert(row, { onConflict: 'user_id,work_date' })
+          .upsert(row, { onConflict: 'user_id,salon_id,work_date' })
           .select();
         if (!res.error) return res;
 
@@ -1057,6 +1057,7 @@
             .from('daily_records')
             .select('work_date')
             .eq('user_id', userId)
+            .eq('salon_id', sid)
             .eq('work_date', workDateKey)
             .limit(1);
 
@@ -1067,12 +1068,13 @@
               .from('daily_records')
               .update(updFields)
               .eq('user_id', userId)
+              .eq('salon_id', sid)
               .eq('work_date', workDateKey)
               .select();
           }
           return client
             .from('daily_records')
-            .upsert(row, { onConflict: 'user_id,work_date' })
+            .upsert(row, { onConflict: 'user_id,salon_id,work_date' })
             .select();
         }
 
@@ -7435,7 +7437,7 @@
                 data: dayPayload || {},
                 updated_at: new Date().toISOString()
               },
-              { onConflict: 'user_id,work_date' }
+              { onConflict: 'user_id,salon_id,work_date' }
             );
           if (directRes && directRes.error) {
             const dErrMsg = directRes.error.message || 'Lỗi RLS khi lưu dữ liệu ngày.';

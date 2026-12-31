@@ -573,6 +573,7 @@ Deno.serve(async (req: Request) => {
         .from('daily_records')
         .select('*')
         .eq('user_id', ownerId)
+        .eq('salon_id', salonId)
         .eq('work_date', workDate)
         .maybeSingle();
       if (dayRes.error) throw dayRes.error;
@@ -666,7 +667,7 @@ Deno.serve(async (req: Request) => {
             data: nextPayload,
             updated_at: new Date().toISOString()
           },
-          { onConflict: 'user_id,work_date' }
+          { onConflict: 'user_id,salon_id,work_date' }
         );
       if (upsertRes.error) throw upsertRes.error;
       return reply(200, { ok: true, workDate, payload: filterManagerTodayPayload(nextPayload) });
@@ -716,6 +717,7 @@ Deno.serve(async (req: Request) => {
         .from('daily_records')
         .select('*')
         .eq('user_id', ownerId)
+        .eq('salon_id', salonId)
         .eq('work_date', workDate)
         .maybeSingle();
       if (dayRes.error) throw dayRes.error;
@@ -775,7 +777,7 @@ Deno.serve(async (req: Request) => {
             data: nextPayload,
             updated_at: new Date().toISOString()
           },
-          { onConflict: 'user_id,work_date' }
+          { onConflict: 'user_id,salon_id,work_date' }
         );
       if (upsertRes.error) throw upsertRes.error;
       return reply(200, { ok: true, workDate, payload: filterManagerTodayPayload(nextPayload) });
@@ -790,6 +792,7 @@ Deno.serve(async (req: Request) => {
         .from('daily_records')
         .select('*')
         .eq('user_id', ownerId)
+        .eq('salon_id', salonId)
         .eq('work_date', workDate)
         .maybeSingle();
       if (dayRes.error) throw dayRes.error;
@@ -825,7 +828,7 @@ Deno.serve(async (req: Request) => {
             data: nextPayload,
             updated_at: new Date().toISOString()
           },
-          { onConflict: 'user_id,work_date' }
+          { onConflict: 'user_id,salon_id,work_date' }
         );
       if (upsertRes.error) throw upsertRes.error;
       return reply(200, {
@@ -898,6 +901,7 @@ Deno.serve(async (req: Request) => {
         .from('daily_records')
         .select('*')
         .eq('user_id', ownerId)
+        .eq('salon_id', salonId)
         .eq('work_date', workDate)
         .maybeSingle();
       if (dayRes.error) throw dayRes.error;
@@ -1146,7 +1150,7 @@ Deno.serve(async (req: Request) => {
             data: nextPayload,
             updated_at: new Date().toISOString()
           },
-          { onConflict: 'user_id,work_date' }
+          { onConflict: 'user_id,salon_id,work_date' }
         );
       if (upsertRes.error) throw upsertRes.error;
 
