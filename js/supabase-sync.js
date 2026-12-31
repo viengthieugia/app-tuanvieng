@@ -3283,6 +3283,12 @@
   function sanitizeEmployeeForManager(emp, ownEmpId) {
     if (!emp || typeof emp !== 'object') return emp;
     const eId = emp.id !== undefined && emp.id !== null ? String(emp.id) : '';
+    if (eId && emp.baseSalary !== undefined && emp.baseSalary !== null) {
+      if (!authState.managerRaceTargetRevByEmp || typeof authState.managerRaceTargetRevByEmp !== 'object') {
+        authState.managerRaceTargetRevByEmp = {};
+      }
+      authState.managerRaceTargetRevByEmp[eId] = Math.max(0, Math.trunc(Number(emp.baseSalary) || 0)) * 2;
+    }
     if (ownEmpId && eId === String(ownEmpId)) return emp;
     const safe = {};
     ['id', 'name', 'booksyName', 'realName', 'role', 'isVirtualManager', 'kind', 'isHidden', 'periodStart', 'periodEnd', 'createdAt', 'updatedAt', 'mascot', 'avatar', 'avatarUrl', 'avatar_url'].forEach(function (k) {

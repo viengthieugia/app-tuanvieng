@@ -1123,6 +1123,7 @@
       const cur = o.current || {};
       const prev = o.previous || null;
       const hasPrev = Boolean(prev && typeof prev === 'object');
+      const dayNote = String(cur.note !== undefined && cur.note !== null ? cur.note : (o.note || '')).trim();
 
       const w = 540;
       const pad = 24;
@@ -1147,12 +1148,50 @@
           ]
         : [];
 
-      const h = (hasPrev ? 195 + rowsPrev.length * lineH + 36 : 145) + rowsCur.length * lineH + 56;
       const scale = 2;
       const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      const wrapNoteLines = function (text, maxWidth) {
+        if (!text) return [];
+        ctx.font = '500 13px -apple-system, BlinkMacSystemFont, sans-serif';
+        const lines = [];
+        String(text).split(/\r?\n/).forEach(function (para) {
+          const words = para.trim().split(/\s+/).filter(Boolean);
+          if (!words.length) return;
+          let line = '';
+          words.forEach(function (word) {
+            const test = line ? line + ' ' + word : word;
+            if (ctx.measureText(test).width <= maxWidth) {
+              line = test;
+            } else {
+              if (line) lines.push(line);
+              if (ctx.measureText(word).width <= maxWidth) {
+                line = word;
+              } else {
+                let chunk = '';
+                for (let ci = 0; ci < word.length; ci++) {
+                  const nextChunk = chunk + word[ci];
+                  if (ctx.measureText(nextChunk).width <= maxWidth) {
+                    chunk = nextChunk;
+                  } else {
+                    if (chunk) lines.push(chunk);
+                    chunk = word[ci];
+                  }
+                }
+                line = chunk;
+              }
+            }
+          });
+          if (line) lines.push(line);
+        });
+        return lines;
+      };
+      const noteLines = dayNote ? wrapNoteLines(dayNote, w - pad * 2 - 16) : [];
+      const noteExtraH = noteLines.length ? (38 + noteLines.length * 19 + 14) : 0;
+
+      const h = (hasPrev ? 195 + rowsPrev.length * lineH + 36 : 145) + rowsCur.length * lineH + noteExtraH + 56;
       canvas.width = w * scale;
       canvas.height = h * scale;
-      const ctx = canvas.getContext('2d');
       ctx.scale(scale, scale);
 
       ctx.fillStyle = '#ffffff';
@@ -1208,6 +1247,28 @@
         drawBlock('2. LẦN NÀY (SAU HOÀN TÁC)', rowsCur, '#0f766e');
       } else {
         drawBlock('THÔNG TIN CHỐT SỔ', rowsCur, '#0f766e');
+      }
+
+      if (noteLines.length) {
+        y += 4;
+        const boxH = 28 + noteLines.length * 19 + 8;
+        ctx.fillStyle = '#f8fafc';
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 1;
+        ctx.fillRect(pad, y, w - pad * 2, boxH);
+        ctx.strokeRect(pad, y, w - pad * 2, boxH);
+        ctx.fillStyle = '#0f766e';
+        ctx.font = '800 12px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('GHI CHÚ NGÀY', pad + 10, y + 18);
+        ctx.fillStyle = '#1e293b';
+        ctx.font = '500 13px -apple-system, BlinkMacSystemFont, sans-serif';
+        let ny = y + 36;
+        noteLines.forEach(function (ln) {
+          ctx.fillText(ln, pad + 10, ny);
+          ny += 19;
+        });
+        y += boxH + 10;
       }
 
       y += 8;

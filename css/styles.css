@@ -1143,17 +1143,73 @@ body.is-staff-manager .emp-portal-tabs-bar {
 }
 
 .staff-log-bottom-bar {
-  display: flex;
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr) minmax(0, 1.08fr);
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: nowrap;
+  gap: 5px;
 }
 
-.staff-log-advance-4 {
-  flex: 0 0 88px !important;
-  width: 88px !important;
+.staff-log-advance-5 {
+  width: 100% !important;
+  min-width: 0 !important;
+  padding: 6px 5px;
   text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.staff-log-advance-save-btn,
+.staff-log-day-note-btn {
+  width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+  padding: 6px 5px;
+  font-size: 12px;
+  justify-content: center;
+}
+
+@media (max-width: 430px) {
+  .staff-log-bottom-bar {
+    gap: 4px;
+  }
+  .staff-log-advance-save-btn,
+  .staff-log-day-note-btn {
+    padding: 6px 4px;
+    font-size: 11px;
+    letter-spacing: -0.01em;
+  }
+}
+
+.staff-log-day-note-btn.has-note {
+  border-color: #0f766e;
+  color: #0f766e;
+  background: #f0fdfa;
+  font-weight: 600;
+}
+
+.staff-log-close-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: stretch;
+}
+
+.staff-log-close-btn,
+.staff-log-unlock-btn {
+  width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+  justify-content: center;
+}
+
+.staff-log-close-row .staff-log-unlock-btn {
+  padding: 8px 6px;
+  font-size: 12.5px;
+}
+
+.staff-log-cust-summary-text {
+  font-size: 13px;
+  line-height: 1.35;
+  word-break: break-word;
 }
 
 .staff-log-confirm-dark-btn {
@@ -10180,11 +10236,11 @@ body.is-kiosk-mode.kiosk-dark .kiosk-status-desc {
   background: #ffffff;
   border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 16px 18px;
+  padding: 12px 14px;
 }
 
 .salary-race-title {
-  margin: 0 0 14px 0;
+  margin: 0 0 8px 0;
   font-size: 15px;
   font-weight: 700;
   letter-spacing: normal;
@@ -10195,15 +10251,15 @@ body.is-kiosk-mode.kiosk-dark .kiosk-status-desc {
 .salary-race-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 0;
 }
 
 .salary-race-row {
   display: grid;
   grid-template-columns: minmax(210px, 260px) minmax(0, 1fr);
   align-items: center;
-  gap: 14px;
-  padding: 10px 0;
+  gap: 8px;
+  padding: 5px 0;
   border-top: 1px dashed #e2e8f0;
 }
 
@@ -10216,7 +10272,7 @@ body.is-kiosk-mode.kiosk-dark .kiosk-status-desc {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 5px;
+  gap: 3px;
   min-width: 0;
 }
 
@@ -10247,8 +10303,8 @@ body.is-kiosk-mode.kiosk-dark .kiosk-status-desc {
 
 .salary-race-track-col {
   position: relative;
-  padding-top: 38px;
-  padding-bottom: 2px;
+  padding-top: 26px;
+  padding-bottom: 0;
 }
 
 .salary-race-lane {
@@ -10277,6 +10333,39 @@ body.is-kiosk-mode.kiosk-dark .kiosk-status-desc {
   display: block;
   overflow: visible;
 }
+
+.salary-race-boss-svg.is-chibi-sticker {
+  filter: drop-shadow(0 0 1px #ffffff) drop-shadow(0 1px 1.5px rgba(15, 23, 42, 0.16));
+}
+
+.race-boss-bob {
+  transform-origin: center bottom;
+  animation: boss-clap-body 0.56s ease-in-out infinite;
+}
+
+.race-boss-swing {
+  transform-origin: 36px 34px;
+  animation: whip-action 1.15s ease-in-out infinite;
+}
+
+.race-boss-pulse {
+  transform-origin: center center;
+  animation: boss-clap-sparks 0.8s ease-out infinite;
+}
+
+.race-boss-clap-l {
+  transform-origin: 20px 35px;
+  animation: boss-clap-hands-left 0.56s ease-in-out infinite;
+}
+
+.race-boss-clap-r {
+  transform-origin: 36px 35px;
+  animation: boss-clap-hands-right 0.56s ease-in-out infinite;
+}
+
+.race-boss-f1 { animation: boss-heart-float 1.45s ease-out infinite; }
+.race-boss-f2 { animation: boss-heart-float 1.45s ease-out 0.45s infinite; }
+.race-boss-f3 { animation: boss-heart-float 1.45s ease-out 0.9s infinite; }
 
 .boss-whip-arm {
   transform-box: fill-box;
@@ -10372,7 +10461,7 @@ body.is-kiosk-mode.kiosk-dark .kiosk-status-desc {
 .salary-race-start-lbl {
   position: absolute;
   left: 0;
-  top: 12px;
+  top: 10px;
   font-size: 11px;
   font-weight: 600;
   color: #64748b;
@@ -10380,7 +10469,7 @@ body.is-kiosk-mode.kiosk-dark .kiosk-status-desc {
 
 .salary-race-finish-pin {
   position: absolute;
-  top: calc(100% + 4px);
+  top: calc(100% + 2px);
   transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
@@ -10405,7 +10494,7 @@ body.is-kiosk-mode.kiosk-dark .kiosk-status-desc {
 
 .salary-race-runner {
   position: absolute;
-  top: -25px;
+  top: -22px;
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
@@ -10415,7 +10504,7 @@ body.is-kiosk-mode.kiosk-dark .kiosk-status-desc {
 }
 
 .salary-race-runner.has-runner-note {
-  top: -36px;
+  top: -32px;
 }
 
 .salary-race-runner.is-over-right {
@@ -10435,7 +10524,7 @@ body.is-kiosk-mode.kiosk-dark .kiosk-status-desc {
   padding: 1px 6px;
   white-space: nowrap;
   line-height: 1.2;
-  margin-bottom: 2px;
+  margin-bottom: 1px;
   pointer-events: none;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }
@@ -10612,10 +10701,10 @@ body.is-kiosk-mode.kiosk-dark .kiosk-status-desc {
 }
 
 .salary-race-sub {
-  margin-top: 22px;
+  margin-top: 13px;
   text-align: right;
   font-size: 11px;
-  line-height: 1.3;
+  line-height: 1.2;
   color: #64748b;
   font-weight: 500;
 }
@@ -10755,7 +10844,8 @@ body.is-kiosk-mode.kiosk-dark .kiosk-status-desc {
 @media (max-width: 600px) {
   .salary-race-row {
     grid-template-columns: 1fr;
-    gap: 6px;
+    gap: 2px;
+    padding: 4px 0;
   }
 
   .salary-race-lane {
@@ -10763,14 +10853,14 @@ body.is-kiosk-mode.kiosk-dark .kiosk-status-desc {
   }
 
   .salary-race-boss {
-    width: 52px;
-    height: 42px;
-    transform: translateY(-14px);
+    width: 50px;
+    height: 40px;
+    transform: translateY(-12px);
   }
 
   .salary-race-boss-svg {
-    width: 52px;
-    height: 42px;
+    width: 50px;
+    height: 40px;
   }
 
   .salary-race-pill {

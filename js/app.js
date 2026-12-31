@@ -259,6 +259,8 @@
     employeePortalMonthPickerOpen: false,
     employeePortalDailyExpanded: false,
     mgrBackupHistoryOpen: false,
+    ownerCustomerNotesExpanded: false,
+    ownerWeeklySalonNotesExpanded: false,
     salonExpensesExpanded: false,
     kioskModeActive: false,
     kioskManualQrUnlocked: false,
@@ -2452,7 +2454,7 @@
       if (btn.disabled) b.disabled = true;
       b.addEventListener('click', function () {
         if (btn.onClick) {
-          btn.onClick(closeModal, bodyEl);
+          btn.onClick(closeModal, bodyEl, b);
         } else {
           closeModal();
         }
@@ -3146,13 +3148,18 @@
       const unlockReqList = (Array.isArray(state && state.staffDayEntries) ? state.staffDayEntries : []).filter(function (r) {
         return r && r.isClosed === true && isStaffDayUnlockRequested(r) && r.employeeId && r.date;
       });
+      const activeSalonId = String((supaAuth && supaAuth.activeSalonId) || 'default').trim() || 'default';
       unlockReqList.forEach(function (r) {
         const empObj = getEmployee(r.employeeId);
         const empName = (empObj && empObj.name) || r.employeeName || 'Nhân viên';
+        const reqIdAttr = utils.escapeHTML(r.id || ('sde_' + r.employeeId + '_' + r.date));
         html +=
-          '<div class="banner banner-warning">' +
+          '<div class="banner banner-warning" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">' +
           '<span>✏️ Nhân viên <strong>' + utils.escapeHTML(empName) + '</strong> muốn sửa chốt sổ ngày <strong>' + utils.escapeHTML(utils.formatDateVN(r.date)) + '</strong>.</span>' +
-          '<button type="button" class="btn btn-xs btn-primary" data-action="go-tab-daily-unlock-req" data-date="' + utils.escapeHTML(r.date) + '">Xem &amp; Hoàn tác</button>' +
+          '<div class="btn-group">' +
+          '<button type="button" class="btn btn-xs btn-outline" data-action="owner-view-unlock-req" data-salon-id="' + utils.escapeHTML(activeSalonId) + '" data-emp-id="' + utils.escapeHTML(r.employeeId) + '" data-date="' + utils.escapeHTML(r.date) + '" data-request-id="' + reqIdAttr + '">👁️ Xem</button>' +
+          '<button type="button" class="btn btn-xs btn-primary" data-action="owner-undo-staff-close-day" data-salon-id="' + utils.escapeHTML(activeSalonId) + '" data-emp-id="' + utils.escapeHTML(r.employeeId) + '" data-date="' + utils.escapeHTML(r.date) + '" data-request-id="' + reqIdAttr + '" data-from="banner">↩️ Hoàn tác</button>' +
+          '</div>' +
           '</div>';
       });
     }
@@ -3864,7 +3871,224 @@
     return found ? found.label : SALARY_RACE_STATUS_CONFIG[0].label;
   }
 
-  function getRaceBossSVG(isClapping) {
+  const SALARY_RACE_BOSS_CHIBI_INK = '#231f20';
+
+  function buildChibiBossFaceSVG(opts) {
+    const o = opts || {};
+    const skin = o.skin || '#fde2c4';
+    const happy = Boolean(o.happy);
+    const beard = Boolean(o.beard);
+    const sweat = !happy;
+    const eyes = happy
+      ? '<path d="M21 20.5Q23.5 17 26 20.5M31 20.5Q33.5 17 36 20.5" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.8" stroke-linecap="round"/>'
+      : '<ellipse cx="23.5" cy="20" rx="2.7" ry="3.1" fill="#ffffff" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.3"/>' +
+        '<circle cx="24" cy="20.2" r="1.5" fill="' + SALARY_RACE_BOSS_CHIBI_INK + '"/><circle cx="23.2" cy="19.2" r="0.6" fill="#ffffff"/>' +
+        '<ellipse cx="33.5" cy="20" rx="2.7" ry="3.1" fill="#ffffff" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.3"/>' +
+        '<circle cx="34" cy="20.2" r="1.5" fill="' + SALARY_RACE_BOSS_CHIBI_INK + '"/><circle cx="33.2" cy="19.2" r="0.6" fill="#ffffff"/>';
+    const brows = happy
+      ? '<path d="M20.5 15.5Q23.5 14 26.2 15.5M30.8 15.5Q33.5 14 36.5 15.5" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.4" stroke-linecap="round"/>'
+      : '<path d="M20 15L26 17.5M37 15L31 17.5" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.7" stroke-linecap="round"/>';
+    const mouth = happy
+      ? '<path d="M24 25Q28.5 29.8 33 25Z" fill="#e11d48" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.2" stroke-linejoin="round"/><path d="M26 27Q28.5 28.4 31 27" fill="#fda4af"/>'
+      : '<path d="M23.5 25.5C25.5 24 31.5 24 33.5 25.5C34 27.8 32 29.2 28.5 29.2C25 29.2 23 27.8 23.5 25.5Z" fill="#991b1b" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.2"/><path d="M25 25.4H32" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round"/>';
+    const beardHTML = beard
+      ? '<path d="M18.5 23C19 29.5 23.5 32 28.5 32C33.5 32 38 29.5 38.5 23" stroke="#6b7280" stroke-width="1.6" stroke-dasharray="1.4 1.4" stroke-linecap="round"/>'
+      : '';
+    const sweatHTML = sweat
+      ? '<path d="M16 17C16 17 14.2 19.3 14.2 20.2C14.2 21 15 21.6 16 21.6C17 21.6 17.8 21 17.8 20.2C17.8 19.3 16 17 16 17Z" fill="#bae6fd" stroke="#0284c7" stroke-width="0.9"/>' +
+        '<path class="race-boss-pulse" d="M28 11.5L27 13.5M29.8 12.2L29.5 14" stroke="#ef4444" stroke-width="1.1" stroke-linecap="round"/>'
+      : '';
+    return (
+      '<circle cx="28.5" cy="20.5" r="11.5" fill="' + skin + '" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.6"/>' +
+      '<circle cx="16.5" cy="21" r="2.1" fill="' + skin + '" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.3"/>' +
+      '<circle cx="40.5" cy="21" r="2.1" fill="' + skin + '" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.3"/>' +
+      beardHTML +
+      '<circle cx="21" cy="23.5" r="1.8" fill="#fda4af" opacity="0.65"/><circle cx="36" cy="23.5" r="1.8" fill="#fda4af" opacity="0.65"/>' +
+      brows + eyes + mouth + sweatHTML
+    );
+  }
+
+  function buildChibiBossBodySVG(topColor, botColor, extra) {
+    return (
+      '<ellipse cx="28.5" cy="52.5" rx="13" ry="2.2" fill="#cbd5e1" opacity="0.85"/>' +
+      '<path d="M23 43L21 51M34 43L36 51" stroke="' + botColor + '" stroke-width="4.4" stroke-linecap="round"/>' +
+      '<ellipse cx="20.5" cy="51.5" rx="2.6" ry="1.3" fill="' + SALARY_RACE_BOSS_CHIBI_INK + '"/><ellipse cx="36.5" cy="51.5" rx="2.6" ry="1.3" fill="' + SALARY_RACE_BOSS_CHIBI_INK + '"/>' +
+      '<path d="M20 31H37L38.5 44H18.5Z" fill="' + topColor + '" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.5" stroke-linejoin="round"/>' +
+      (extra || '')
+    );
+  }
+
+  function buildChibiBossClapSVG(shirtColor) {
+    return (
+      '<g class="race-boss-clap-l"><path d="M19 35L27 36" stroke="' + shirtColor + '" stroke-width="4" stroke-linecap="round"/><circle cx="28" cy="36" r="2.2" fill="#fde2c4" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.1"/></g>' +
+      '<g class="race-boss-clap-r"><path d="M38 35L30 36" stroke="' + shirtColor + '" stroke-width="4" stroke-linecap="round"/><circle cx="29.5" cy="36" r="2.2" fill="#fde2c4" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.1"/></g>'
+    );
+  }
+
+  function buildChibiBossSparksSVG() {
+    return (
+      '<path class="race-boss-f1" d="M48 13C48 11.4 45.6 11 44.8 12.5C44 14 45.4 16 48 17.8C50.6 16 52 14 51.2 12.5C50.4 11 48 11.4 48 13Z" fill="#fb7185"/>' +
+      '<path class="race-boss-f2" d="M11 12L12.3 8.5L13.6 12L17 13.3L13.6 14.6L12.3 18L11 14.6L7.5 13.3Z" fill="#facc15"/>' +
+      '<circle class="race-boss-f3" cx="53" cy="24" r="2" fill="#10b981"/>'
+    );
+  }
+
+  function buildChibiBossStickSVG(x1, y1, x2, y2) {
+    return (
+      '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="#a16207" stroke-width="3" stroke-linecap="round"/>' +
+      '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="#fde047" stroke-width="1" stroke-linecap="round" opacity="0.5"/>'
+    );
+  }
+
+  const SALARY_RACE_BOSS_VARIANTS = [
+    { key: 'default', label: 'Boss Roi Tre (Mặc định)' },
+    {
+      key: '01',
+      label: 'Nữ Lô Cuốn Tóc',
+      render: function (isClap) {
+        const hair = '<path d="M17 18C17 10 22 7 28.5 7C35 7 40 10 40 18Z" fill="#5c2d16" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.4"/>' +
+          '<rect x="14" y="10" width="5" height="6" rx="2" fill="#ec4899" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.2"/>' +
+          '<rect x="20" y="6" width="5" height="6" rx="2" fill="#ec4899" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.2"/>' +
+          '<rect x="31" y="6" width="5" height="6" rx="2" fill="#ec4899" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.2"/>' +
+          '<rect x="38" y="10" width="5" height="6" rx="2" fill="#ec4899" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.2"/>';
+        const body = buildChibiBossBodySVG('#f9a8d4', '#f472b6', '<circle cx="25" cy="36" r="1.2" fill="#fff"/><circle cx="32" cy="40" r="1.2" fill="#fff"/>');
+        if (isClap) {
+          return '<svg class="salary-race-boss-svg is-clapping is-chibi-sticker" viewBox="0 0 64 56" fill="none" aria-hidden="true"><g class="race-boss-bob">' + body + hair + buildChibiBossFaceSVG({ happy: true }) + buildChibiBossClapSVG('#f472b6') + '</g>' + buildChibiBossSparksSVG() + '</svg>';
+        }
+        return '<svg class="salary-race-boss-svg is-chibi-sticker" viewBox="0 0 64 56" fill="none" aria-hidden="true">' + body + hair + buildChibiBossFaceSVG({ happy: false }) + '<g class="race-boss-swing"><path d="M37 34L46 31" stroke="#f472b6" stroke-width="3.6" stroke-linecap="round"/>' + buildChibiBossStickSVG(45, 34, 56, 14) + '</g><path class="race-boss-pulse" d="M45 10L50 7M46 15L53 15M45 20L50 23" stroke="#f59e0b" stroke-width="1.6" stroke-linecap="round"/></svg>';
+      }
+    },
+    {
+      key: '02',
+      label: 'Nữ Áo Da Báo & Loa',
+      render: function (isClap) {
+        const hair = '<path d="M16 14C13 7 18 2 24 4L20 15Z" fill="#fde047" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.3"/><path d="M17 18C17 9 23 7 29 7C35 7 40 10 40 18Z" fill="#fde047" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.4"/>';
+        const body = buildChibiBossBodySVG('#d97706', '#1e293b', '<circle cx="24" cy="35" r="1.3" fill="#451a03"/><circle cx="31" cy="39" r="1.3" fill="#451a03"/><circle cx="33" cy="34" r="1.2" fill="#451a03"/>');
+        if (isClap) {
+          return '<svg class="salary-race-boss-svg is-clapping is-chibi-sticker" viewBox="0 0 64 56" fill="none" aria-hidden="true"><g class="race-boss-bob">' + body + hair + buildChibiBossFaceSVG({ happy: true }) + buildChibiBossClapSVG('#d97706') + '</g>' + buildChibiBossSparksSVG() + '</svg>';
+        }
+        return '<svg class="salary-race-boss-svg is-chibi-sticker" viewBox="0 0 64 56" fill="none" aria-hidden="true">' + body + hair + buildChibiBossFaceSVG({ happy: false }) + '<path d="M19 35L11 41" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="2" stroke-linecap="round"/><ellipse cx="9" cy="43" rx="4" ry="3" fill="#d6b892" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.1"/><g class="race-boss-swing"><path d="M37 33L45 27" stroke="#d97706" stroke-width="3.2" stroke-linecap="round"/><path d="M44 24L55 20V30L44 26Z" fill="#dc2626" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.2"/></g><path class="race-boss-pulse" d="M45 10L50 7M46 15L53 15M45 20L50 23" stroke="#f59e0b" stroke-width="1.6" stroke-linecap="round"/></svg>';
+      }
+    },
+    {
+      key: '04',
+      label: 'Nữ Băng Đô Tím & Cán Bột',
+      render: function (isClap) {
+        const hair = '<circle cx="17" cy="14" r="5" fill="#4c1d95" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.2"/><circle cx="40" cy="14" r="5" fill="#4c1d95" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.2"/><path d="M17 17C18 8 24 6 29 6C35 6 39 9 40 17Z" fill="#4c1d95" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.3"/><path d="M19 11Q28.5 7 38 11" stroke="#c084fc" stroke-width="3" stroke-linecap="round"/>';
+        const body = buildChibiBossBodySVG('#475569', '#1e293b', '<path d="M22 32H35L36 44H21Z" fill="#f5f5f4" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.2"/>');
+        if (isClap) {
+          return '<svg class="salary-race-boss-svg is-clapping is-chibi-sticker" viewBox="0 0 64 56" fill="none" aria-hidden="true"><g class="race-boss-bob">' + body + hair + buildChibiBossFaceSVG({ happy: true }) + buildChibiBossClapSVG('#475569') + '</g>' + buildChibiBossSparksSVG() + '</svg>';
+        }
+        return '<svg class="salary-race-boss-svg is-chibi-sticker" viewBox="0 0 64 56" fill="none" aria-hidden="true">' + body + hair + buildChibiBossFaceSVG({ happy: false }) + '<g class="race-boss-swing"><path d="M37 34L45 31" stroke="#475569" stroke-width="3.4" stroke-linecap="round"/><rect x="46" y="17" width="4.5" height="16" rx="2" transform="rotate(24 46 17)" fill="#d6b892" stroke="#78350f" stroke-width="1.2"/></g><path class="race-boss-pulse" d="M45 10L50 7M46 15L53 15M45 20L50 23" stroke="#f59e0b" stroke-width="1.6" stroke-linecap="round"/></svg>';
+      }
+    },
+    {
+      key: '05',
+      label: 'Nữ Tóc Cam Yếm Bò',
+      render: function (isClap) {
+        const hair = '<path d="M16 21C16 10 21 7 28.5 7C36 7 41 10 41 21L38 16H19Z" fill="#ea580c" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.4"/>';
+        const body = buildChibiBossBodySVG('#facc15', '#2563eb', '<path d="M22 31H35V44H22Z" fill="#3b82f6" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.3"/>');
+        if (isClap) {
+          return '<svg class="salary-race-boss-svg is-clapping is-chibi-sticker" viewBox="0 0 64 56" fill="none" aria-hidden="true"><g class="race-boss-bob">' + body + hair + buildChibiBossFaceSVG({ happy: true }) + buildChibiBossClapSVG('#3b82f6') + '</g>' + buildChibiBossSparksSVG() + '</svg>';
+        }
+        return '<svg class="salary-race-boss-svg is-chibi-sticker" viewBox="0 0 64 56" fill="none" aria-hidden="true">' + body + hair + buildChibiBossFaceSVG({ happy: false }) + '<g class="race-boss-swing"><path d="M37 34L46 31" stroke="#facc15" stroke-width="3.2" stroke-linecap="round"/><line x1="46" y1="33" x2="54" y2="17" stroke="#a16207" stroke-width="2"/><path d="M51 22L57 14M52 23L59 18" stroke="#ca8a04" stroke-width="1.5" stroke-linecap="round"/></g><path class="race-boss-pulse" d="M45 10L50 7M46 15L53 15M45 20L50 23" stroke="#f59e0b" stroke-width="1.6" stroke-linecap="round"/></svg>';
+      }
+    },
+    {
+      key: '06',
+      label: 'Nam Ba Lỗ Râu Quai Nón',
+      render: function (isClap) {
+        const hair = '<path d="M17 16C18 8 23 6 28.5 6C34 6 39 8 40 16L36 12H21Z" fill="#292524" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.4"/>';
+        const body = buildChibiBossBodySVG('#f8fafc', '#a8a29e');
+        if (isClap) {
+          return '<svg class="salary-race-boss-svg is-clapping is-chibi-sticker" viewBox="0 0 64 56" fill="none" aria-hidden="true"><g class="race-boss-bob">' + body + hair + buildChibiBossFaceSVG({ happy: true, beard: true, skin: '#f5cfa8' }) + buildChibiBossClapSVG('#e2e8f0') + '</g>' + buildChibiBossSparksSVG() + '</svg>';
+        }
+        return '<svg class="salary-race-boss-svg is-chibi-sticker" viewBox="0 0 64 56" fill="none" aria-hidden="true">' + body + hair + buildChibiBossFaceSVG({ happy: false, beard: true, skin: '#f5cfa8' }) + '<g class="race-boss-swing"><path d="M37 34L46 31" stroke="#f5cfa8" stroke-width="3.6" stroke-linecap="round"/>' + buildChibiBossStickSVG(45, 34, 56, 14) + '</g><path class="race-boss-pulse" d="M45 10L50 7M46 15L53 15M45 20L50 23" stroke="#f59e0b" stroke-width="1.6" stroke-linecap="round"/></svg>';
+      }
+    },
+    {
+      key: '07',
+      label: 'Nam Tóc Muối Tiêu Áo Hoa',
+      render: function (isClap) {
+        const hair = '<path d="M17 16C18 7 23 5 29 5C35 5 39 8 40 16L35 12H22Z" fill="#64748b" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.4"/>';
+        const body = buildChibiBossBodySVG('#0d9488', '#334155', '<circle cx="24" cy="36" r="2" fill="#facc15"/><circle cx="32" cy="39" r="2" fill="#f43f5e"/>');
+        if (isClap) {
+          return '<svg class="salary-race-boss-svg is-clapping is-chibi-sticker" viewBox="0 0 64 56" fill="none" aria-hidden="true"><g class="race-boss-bob">' + body + hair + buildChibiBossFaceSVG({ happy: true }) + buildChibiBossClapSVG('#0d9488') + '</g>' + buildChibiBossSparksSVG() + '</svg>';
+        }
+        return '<svg class="salary-race-boss-svg is-chibi-sticker" viewBox="0 0 64 56" fill="none" aria-hidden="true">' + body + hair + buildChibiBossFaceSVG({ happy: false }) + '<g class="race-boss-swing"><path d="M19 34L12 28" stroke="#0d9488" stroke-width="3.4" stroke-linecap="round"/>' + buildChibiBossStickSVG(12, 30, 8, 12) + '</g><path d="M37 33L45 28" stroke="#0d9488" stroke-width="3.4" stroke-linecap="round"/><path d="M44 25L55 21V31L44 27Z" fill="#94a3b8" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.2"/><path class="race-boss-pulse" d="M45 10L50 7M46 15L53 15M45 20L50 23" stroke="#f59e0b" stroke-width="1.6" stroke-linecap="round"/></svg>';
+      }
+    },
+    {
+      key: '08',
+      label: 'Nam Sơ Mi Trắng Cà Vạt',
+      render: function (isClap) {
+        const hair = '<path d="M17 16C18 7 23 5 28.5 5C35 5 39 8 40 16L35 11L28.5 14L22 11Z" fill="#1e293b" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.4"/>';
+        const body = buildChibiBossBodySVG('#ffffff', '#334155', '<path d="M27.5 31L28.5 41L29.5 31Z" fill="#1e293b"/>');
+        if (isClap) {
+          return '<svg class="salary-race-boss-svg is-clapping is-chibi-sticker" viewBox="0 0 64 56" fill="none" aria-hidden="true"><g class="race-boss-bob">' + body + hair + buildChibiBossFaceSVG({ happy: true }) + buildChibiBossClapSVG('#e2e8f0') + '</g>' + buildChibiBossSparksSVG() + '</svg>';
+        }
+        return '<svg class="salary-race-boss-svg is-chibi-sticker" viewBox="0 0 64 56" fill="none" aria-hidden="true">' + body + hair + buildChibiBossFaceSVG({ happy: false }) + '<rect x="13" y="34" width="7" height="9" rx="1" fill="#d6b892" stroke="#78350f" stroke-width="1.1"/><g class="race-boss-swing"><path d="M37 34L46 31" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round"/>' + buildChibiBossStickSVG(45, 33, 56, 15) + '</g><path class="race-boss-pulse" d="M45 10L50 7M46 15L53 15M45 20L50 23" stroke="#f59e0b" stroke-width="1.6" stroke-linecap="round"/></svg>';
+      }
+    },
+    {
+      key: '10',
+      label: 'Nam Mũ Đỏ Thể Thao',
+      render: function (isClap) {
+        const hair = '<path d="M17 14C18 6 23 4 28.5 4C34 4 39 6 40 14H12" fill="#dc2626" stroke="' + SALARY_RACE_BOSS_CHIBI_INK + '" stroke-width="1.4"/>';
+        const body = buildChibiBossBodySVG('#dc2626', '#dc2626', '<line x1="28.5" y1="31" x2="28.5" y2="44" stroke="#ffffff" stroke-width="1.3"/>');
+        if (isClap) {
+          return '<svg class="salary-race-boss-svg is-clapping is-chibi-sticker" viewBox="0 0 64 56" fill="none" aria-hidden="true"><g class="race-boss-bob">' + body + hair + buildChibiBossFaceSVG({ happy: true }) + buildChibiBossClapSVG('#dc2626') + '</g>' + buildChibiBossSparksSVG() + '</svg>';
+        }
+        return '<svg class="salary-race-boss-svg is-chibi-sticker" viewBox="0 0 64 56" fill="none" aria-hidden="true">' + body + hair + buildChibiBossFaceSVG({ happy: false }) + '<g class="race-boss-swing"><path d="M37 34L46 31" stroke="#dc2626" stroke-width="3.6" stroke-linecap="round"/>' + buildChibiBossStickSVG(45, 34, 56, 13) + '</g><path class="race-boss-pulse" d="M45 10L50 7M46 15L53 15M45 20L50 23" stroke="#f59e0b" stroke-width="1.6" stroke-linecap="round"/></svg>';
+      }
+    }
+  ];
+
+  function getDailySalaryRaceBossKey(dateISO) {
+    const allKeys = SALARY_RACE_BOSS_VARIANTS.map(function (v) { return v.key; });
+    if (!allKeys.length) return 'default';
+    const supaA = App.supabaseSync ? App.supabaseSync.authState : null;
+    const salonId = String((supaA && supaA.activeSalonId) || 'default').trim() || 'default';
+    const dayKey = String(dateISO || (typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO()) || '').trim() || utils.todayISO();
+    const storageKey = 'so_luong_race_boss_deck_v1_' + salonId;
+    let saved = null;
+    try {
+      const raw = localStorage.getItem(storageKey);
+      saved = raw ? JSON.parse(raw) : null;
+    } catch (e) { saved = null; }
+    if (saved && saved.day === dayKey && saved.currentKey && allKeys.indexOf(saved.currentKey) !== -1) {
+      return saved.currentKey;
+    }
+    let deck = saved && Array.isArray(saved.deck)
+      ? saved.deck.filter(function (k) { return allKeys.indexOf(k) !== -1; })
+      : [];
+    if (!deck.length) {
+      deck = allKeys.slice();
+      for (let i = deck.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = deck[i];
+        deck[i] = deck[j];
+        deck[j] = tmp;
+      }
+      if (saved && saved.currentKey && deck.length > 1 && deck[deck.length - 1] === saved.currentKey) {
+        const swapIdx = 0;
+        const t = deck[swapIdx];
+        deck[swapIdx] = deck[deck.length - 1];
+        deck[deck.length - 1] = t;
+      }
+    }
+    const nextKey = deck.pop() || 'default';
+    try {
+      localStorage.setItem(storageKey, JSON.stringify({ day: dayKey, currentKey: nextKey, deck: deck }));
+    } catch (e) { /* ignore */ }
+    return nextKey;
+  }
+
+  function getRaceBossSVG(isClapping, variantKey) {
+    if (variantKey && variantKey !== 'default') {
+      const found = SALARY_RACE_BOSS_VARIANTS.find(function (v) { return v.key === variantKey && typeof v.render === 'function'; });
+      if (found) return found.render(Boolean(isClapping));
+    }
     if (isClapping) {
       return (
         '<svg class="salary-race-boss-svg is-clapping" viewBox="0 0 60 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
@@ -4109,7 +4333,8 @@
 
     const refQuoteW = measureSalaryRaceReferenceQuoteWidth();
     const halfQuoteW = Math.round(refQuoteW / 2);
-    const today = utils.todayISO();
+    const today = typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO();
+    const dailyBossKey = getDailySalaryRaceBossKey(today);
     const flagSVG =
       '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">' +
       '  <path d="M3 2v12" stroke="#334155" stroke-width="1.6" stroke-linecap="round"/>' +
@@ -4121,9 +4346,16 @@
 
     const rowsHTML = list
       .map(function (s) {
-        const isOtherInMgr = Boolean(isMgrRace && String(s.employeeId || '') !== ownEmpIdRace);
-        const baseSal = isOtherInMgr ? 0 : Math.max(0, Math.trunc(Number(s.baseSalary) || 0));
-        const targetRev = baseSal * 2;
+        const baseSal = Math.max(0, Math.trunc(Number(s.baseSalary) || 0));
+        const mgrTargetMap =
+          isMgrRace && App.supabaseSync && App.supabaseSync.authState && App.supabaseSync.authState.managerRaceTargetRevByEmp
+            ? App.supabaseSync.authState.managerRaceTargetRevByEmp
+            : null;
+        const targetRev = baseSal > 0
+          ? baseSal * 2
+          : (mgrTargetMap && s.employeeId && mgrTargetMap[String(s.employeeId)] !== undefined
+              ? Math.max(0, Math.trunc(Number(mgrTargetMap[String(s.employeeId)]) || 0))
+              : 0);
         const mgrRaceRevMap =
           isMgrRace && App.supabaseSync && App.supabaseSync.authState && App.supabaseSync.authState.managerRaceRevenueByEmp
             ? App.supabaseSync.authState.managerRaceRevenueByEmp
@@ -4132,20 +4364,17 @@
           s.totalRevenue !== undefined && s.totalRevenue !== null
             ? Math.max(0, Math.trunc(Number(s.totalRevenue) || 0))
             : Math.max(0, Math.trunc(Number(s.baseRev) || 0));
+        const isOtherInMgr = Boolean(isMgrRace && String(s.employeeId || '') !== ownEmpIdRace);
         const actualRev =
           isOtherInMgr && mgrRaceRevMap && mgrRaceRevMap[s.employeeId] !== undefined
             ? Math.max(baseCalcRev, Math.trunc(Number(mgrRaceRevMap[s.employeeId]) || 0))
             : baseCalcRev;
 
         const isNoBase = targetRev <= 0;
-        const isOver = isOtherInMgr ? false : (!isNoBase && actualRev >= targetRev);
-        const ratio = isOtherInMgr
-          ? Math.min(1, actualRev / 10000)
-          : (isNoBase ? 0 : actualRev / targetRev);
-        const actualPct = isOtherInMgr
-          ? (actualRev > 0 ? Math.max(8, Math.min(95, Math.round((actualRev / 10000) * 100))) : 0)
-          : (isNoBase ? 0 : Math.max(0, Math.round(ratio * 100)));
-        const isNear = !isOtherInMgr && !isNoBase && !isOver && actualPct >= 80;
+        const isOver = !isNoBase && actualRev >= targetRev;
+        const ratio = isNoBase ? 0 : actualRev / targetRev;
+        const actualPct = isNoBase ? 0 : Math.max(0, Math.round(ratio * 100));
+        const isNear = !isNoBase && !isOver && actualPct >= 80;
         const statusLabel = getSalaryRaceStatusLabel(actualPct);
 
         const empObj = getEmployee(s.employeeId);
@@ -4174,7 +4403,7 @@
         let fillStyle = '';
         let runnerPosStyle = '';
         let runnerPosPct = 0;
-        if (isNoBase || isOtherInMgr) {
+        if (isNoBase) {
           runnerPosPct = Math.max(0, Math.min(96, (Math.min(elapsedDays, daysInMonth) / daysInMonth) * 96));
           fillStyle = 'width:' + runnerPosPct.toFixed(1) + '%';
           runnerPosStyle = 'left:' + runnerPosPct.toFixed(1) + '%';
@@ -4191,20 +4420,20 @@
           runnerPosStyle = 'left:' + expr;
         }
 
-        const runnerQuoteText = (isNoBase || isOtherInMgr)
+        const runnerQuoteText = isNoBase
           ? (elapsedDays >= 10 ? 'Cứ từ từ, đi đâu mà vội' : '')
           : (isOver ? drawSalaryRaceFinishQuote(s.employeeId) : '');
 
-        const cleanStatusLabel = (isMgrRace || managerPrivacy) && (statusLabel === 'Xuất phát' || statusLabel === 'Đã về đích!')
-          ? (isOver ? 'Vượt đích' : actualPct + '%')
+        const cleanStatusLabel = (isMgrRace || managerPrivacy)
+          ? (isOver ? 'Vượt lương cứng' : statusLabel)
           : statusLabel;
 
-        const showPill = !(managerPrivacy && (isNoBase || isOtherInMgr));
+        const showPill = !(managerPrivacy && isNoBase);
         const pillText = managerPrivacy
           ? cleanStatusLabel
           : hideAmounts
           ? cleanStatusLabel
-          : (isNoBase || isOtherInMgr)
+          : isNoBase
           ? (actualRev > 0
               ? utils.formatPLN(actualRev) + ' · Ngày ' + elapsedDays + '/' + daysInMonth
               : '0 · Ngày ' + elapsedDays + '/' + daysInMonth)
@@ -4212,12 +4441,12 @@
 
         const subText = hideAmounts
           ? ''
-          : (isNoBase || isOtherInMgr)
+          : managerPrivacy
+          ? (isNoBase ? 'Đường đua ' + daysInMonth + ' ngày (ngày ' + elapsedDays + '/' + daysInMonth + ')' : '')
+          : isNoBase
           ? (actualRev > 0
               ? 'Đã làm: ' + utils.formatPLN(actualRev)
               : 'Đường đua ' + daysInMonth + ' ngày (ngày ' + elapsedDays + '/' + daysInMonth + ')')
-          : managerPrivacy
-          ? ''
           : isOver
           ? 'Đã thừa: +' + utils.formatPLN(actualRev - targetRev)
           : 'Còn thiếu: ' + utils.formatPLN(Math.max(0, targetRev - actualRev));
@@ -4238,10 +4467,10 @@
           '  </div>' +
           '  <div class="salary-race-track-col">' +
           '    <div class="salary-race-lane">' +
-          '      <div class="salary-race-boss" aria-hidden="true">' + getRaceBossSVG(isOver) + '</div>' +
+          '      <div class="salary-race-boss" aria-hidden="true">' + getRaceBossSVG(isOver, dailyBossKey) + '</div>' +
           '      <div class="salary-race-track">' +
           '        <div class="salary-race-fill" style="' + fillStyle + '"></div>' +
-          (!isNoBase && !isOtherInMgr
+          (!isNoBase
             ? '        <div class="salary-race-finish-line" style="left:' + finishLeftExpr + '"></div>' +
               '        <div class="salary-race-finish-pin" style="left:' + finishLeftExpr + '">' + flagSVG + (finishLabel ? '<span>' + utils.escapeHTML(finishLabel) + '</span>' : '') + '</div>'
             : '') +
@@ -9393,6 +9622,157 @@
     );
   }
 
+  function buildOwnerCustomerNotesCardHTML() {
+    const isExpanded = Boolean(uiState.ownerCustomerNotesExpanded);
+    const todayISO = typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO();
+    const minDt = utils.parseISODate(todayISO) || new Date();
+    minDt.setDate(minDt.getDate() - 29);
+    const minDateISO =
+      minDt.getFullYear() +
+      '-' +
+      String(minDt.getMonth() + 1).padStart(2, '0') +
+      '-' +
+      String(minDt.getDate()).padStart(2, '0');
+    const curSalonId = String((App.supabaseSync && App.supabaseSync.authState && App.supabaseSync.authState.activeSalonId) || 'default').trim() || 'default';
+
+    const noteRows = [];
+    const entries = Array.isArray(state && state.staffDayEntries) ? state.staffDayEntries : [];
+    entries.forEach(function (rec) {
+      if (!rec || !rec.date) return;
+      const dISO = String(rec.date).trim();
+      if (dISO < minDateISO || dISO > todayISO) return;
+      if (rec.salonId && String(rec.salonId).trim() !== curSalonId) return;
+      const empId = String(rec.employeeId || '').trim();
+      const emp = empId ? getEmployee(empId) : null;
+      const empName = (emp && emp.name) || rec.employeeName || 'Nhân viên';
+      const items = Array.isArray(rec.items) ? rec.items : [];
+      items.forEach(function (it, idx) {
+        if (!it) return;
+        const noteText = String(it.customerNote || '').trim();
+        if (!noteText) return;
+        const createdIso = String(it.createdAt || '');
+        let timeStr = '';
+        if (createdIso) {
+          const dt = new Date(createdIso);
+          if (!isNaN(dt.getTime())) {
+            timeStr = String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
+          }
+        }
+        noteRows.push({
+          empId: empId,
+          empName: empName,
+          dateISO: dISO,
+          timeStr: timeStr,
+          createdAt: createdIso,
+          origIdx: idx,
+          itemId: String(it.id || ''),
+          customerType: String(it.customerType || '').trim(),
+          service: String(it.service || '').trim() || 'Dịch vụ',
+          note: noteText
+        });
+      });
+    });
+
+    noteRows.sort(function (a, b) {
+      if (b.dateISO !== a.dateISO) return b.dateISO.localeCompare(a.dateISO);
+      if (b.createdAt !== a.createdAt) return b.createdAt.localeCompare(a.createdAt);
+      return b.origIdx - a.origIdx;
+    });
+
+    const listHTML = !isExpanded
+      ? ''
+      : !noteRows.length
+      ? '<div class="small text-muted">Trong 30 ngày gần nhất chưa có phiếu dịch vụ nào có ghi chú khách hàng.</div>'
+      : '<div class="payslip-summary-box">' +
+        noteRows
+          .map(function (row) {
+            const metaParts = [
+              '<strong>' + utils.escapeHTML(row.empName) + '</strong>',
+              utils.escapeHTML(utils.formatDateVN(row.dateISO)) + (row.timeStr ? ' ' + utils.escapeHTML(row.timeStr) : '')
+            ];
+            if (row.customerType) {
+              metaParts.unshift('<span class="badge badge-neutral">' + utils.escapeHTML(row.customerType) + '</span>');
+            }
+            const snippet = row.note.length > 72 ? row.note.slice(0, 72) + '…' : row.note;
+            return (
+              '<div class="summary-line" style="padding:7px 0;border-bottom:1px dashed var(--border);gap:8px;align-items:center">' +
+              '  <div style="min-width:0;flex:1 1 0">' +
+              '    <div class="small" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' + metaParts.join(' · ') + '</div>' +
+              '    <div class="small text-muted" style="margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">📝 ' + utils.escapeHTML(snippet) + '</div>' +
+              '  </div>' +
+              '  <button type="button" class="btn btn-xs btn-outline" style="flex-shrink:0" data-action="owner-view-customer-note-item" data-emp-id="' + utils.escapeHTML(row.empId) + '" data-item-id="' + utils.escapeHTML(row.itemId) + '" data-date="' + utils.escapeHTML(row.dateISO) + '">👁️ Xem</button>' +
+              '</div>'
+            );
+          })
+          .join('') +
+        '</div>';
+
+    return (
+      '<div class="card mb-3" id="owner-customer-notes-section">' +
+      '  <div class="summary-line' + (isExpanded ? ' mb-2' : '') + '">' +
+      '    <span class="fw-bold">📝 Ghi chú khách hàng (' + noteRows.length + ')</span>' +
+      '    <button type="button" class="btn btn-xs btn-outline" data-action="owner-toggle-customer-notes">' +
+      (isExpanded ? '▲ Thu gọn' : '▼ Mở rộng') +
+      '    </button>' +
+      '  </div>' +
+      listHTML +
+      '</div>'
+    );
+  }
+
+  function buildOwnerTodaySalonNoteCardHTML() {
+    const isExpanded = Boolean(uiState.ownerWeeklySalonNotesExpanded);
+    const todayISO = typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO();
+    const notesMap = state && state.salonDayNotes && typeof state.salonDayNotes === 'object' ? state.salonDayNotes : {};
+    const weekRows = [];
+    for (let offset = 0; offset < 7; offset++) {
+      const dt = utils.parseISODate(todayISO) || new Date();
+      dt.setDate(dt.getDate() - offset);
+      const dISO =
+        dt.getFullYear() +
+        '-' +
+        String(dt.getMonth() + 1).padStart(2, '0') +
+        '-' +
+        String(dt.getDate()).padStart(2, '0');
+      const rawNote = typeof notesMap[dISO] === 'string' ? notesMap[dISO].trim() : '';
+      if (rawNote) {
+        weekRows.push({ dateISO: dISO, note: rawNote });
+      }
+    }
+
+    const listHTML = !isExpanded
+      ? ''
+      : !weekRows.length
+      ? '<div class="small text-muted">Chưa có biến trong 7 ngày gần nhất</div>'
+      : '<div class="payslip-summary-box">' +
+        weekRows
+          .map(function (row) {
+            return (
+              '<div class="summary-line" style="padding:8px 0;border-bottom:1px dashed var(--border);gap:8px;align-items:flex-start">' +
+              '  <div style="min-width:0;flex:1 1 0">' +
+              '    <div class="small fw-bold mb-1">📅 ' + utils.escapeHTML(utils.formatDateVN(row.dateISO)) + '</div>' +
+              '    <div class="small" style="white-space:pre-wrap;word-break:break-word;line-height:1.45;">' + utils.escapeHTML(row.note) + '</div>' +
+              '  </div>' +
+              '  <button type="button" class="btn btn-xs btn-outline" style="flex-shrink:0" data-action="owner-open-today-day-summary" data-date="' + utils.escapeHTML(row.dateISO) + '">👁️ Xem / Sửa</button>' +
+              '</div>'
+            );
+          })
+          .join('') +
+        '</div>';
+
+    return (
+      '<div class="card mb-3" id="owner-today-salon-note-section">' +
+      '  <div class="summary-line' + (isExpanded ? ' mb-2' : '') + '">' +
+      '    <span class="fw-bold">📌 Biến trong tuần (' + weekRows.length + ')</span>' +
+      '    <button type="button" class="btn btn-xs btn-outline" data-action="owner-toggle-weekly-salon-notes">' +
+      (isExpanded ? '▲ Thu gọn' : '▼ Mở rộng') +
+      '    </button>' +
+      '  </div>' +
+      listHTML +
+      '</div>'
+    );
+  }
+
   function getAIScanUnlockStorageKey() {
     const a = App.supabaseSync && App.supabaseSync.authState ? App.supabaseSync.authState : null;
     const sid = (a && a.activeSalonId) || 'default';
@@ -9571,6 +9951,8 @@
           '</details>' +
           buildManagerBackupStaffLogCardHTML(activeEmps, utils.todayISO()) +
           buildManagerBackupTodayHistoryCardHTML(activeEmps, utils.todayISO()) +
+          buildOwnerCustomerNotesCardHTML() +
+          buildOwnerTodaySalonNoteCardHTML() +
           '<div class="card mb-3 owner-batch-close-actions-card">' +
           '  <div class="btn-group" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">' +
           '    <button type="button" class="btn btn-primary btn-sm" data-action="owner-open-batch-close-day">✓ Chốt sổ ngày</button>' +
@@ -9592,7 +9974,7 @@
           '  <div class="ai-scan-actions ai-scan-actions-3" style="width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;">' +
           '    <button type="button" class="btn btn-outline btn-sm" style="white-space:nowrap;padding-inline:6px;" data-action="open-manual-daily-entry">Nhập thủ công</button>' +
           '    <button type="button" class="btn btn-outline btn-sm" style="white-space:nowrap;padding-inline:6px;" data-action="open-salon-daily-expenses" data-date="' + utils.escapeHTML(d) + '">Chi tiêu</button>' +
-          '    <button type="button" class="btn btn-outline btn-sm" style="white-space:nowrap;padding-inline:6px;" data-action="open-mgr-today-salon-note">Ghi chú ngày</button>' +
+          '    <button type="button" class="btn btn-outline btn-sm" style="white-space:nowrap;padding-inline:4px;" data-action="open-mgr-today-salon-note">Biến trong ngày</button>' +
           '  </div>' +
           '</div>'
         : '') +
@@ -9650,9 +10032,7 @@
           const chipRevVal = entry && !entry.isOffDay ? Math.max(0, Math.trunc(Number(entry.revenue) || 0)) : 0;
           if (isMgrDaily) {
             return (
-              '<button type="button" class="quick-tab-btn ' +
-              (uiState.dailySelectedEmpId === emp.id ? 'active' : '') +
-              '" style="flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:6px 4px;" data-action="quick-select-emp" data-emp-id="' +
+              '<button type="button" class="quick-tab-btn" style="flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:6px 4px;" data-action="quick-select-emp" data-emp-id="' +
               utils.escapeHTML(emp.id) +
               '" title="' +
               utils.escapeHTML(emp.name) +
@@ -9695,8 +10075,8 @@
           activeEmps.map(function (emp) { return renderEmployeeDailyCard(emp, d); }).join('') +
           '</div>'
         : '') +
-      buildDailyCloseHistorySectionHTML(isMgrDaily) +
       (isMgrDaily ? buildManagerBackupTodayHistoryCardHTML(activeEmps, d) : '') +
+      buildDailyCloseHistorySectionHTML(isMgrDaily) +
       (!isMgrDaily
         ? '<div class="ai-scan-box ai-scan-box-bottom mt-3 mb-3" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
           '  <span class="small text-muted">Lịch sử admin hoặc quản lý chốt/sửa chữa phiếu chốt sổ</span>' +
@@ -13198,7 +13578,7 @@
         ? ' · ⚠️ Lệch số liệu' + (todayDiscMgr.empNames.length ? ' (' + todayDiscMgr.empNames.join(', ') + ')' : '')
         : '';
       rootEl.innerHTML =
-        '<div class="page-header">' +
+        '<div class="page-header hidden">' +
         '  <div>' +
         '    <h2 class="page-title">' + renderAppIcon('salon') + ' Salon</h2>' +
         '    <p class="page-desc">Tổng hợp tiền mặt trong tháng ' + monthLabel + '</p>' +
@@ -24466,42 +24846,6 @@
             triggerAdvSave();
           }
         });
-        advInpEl.addEventListener('change', triggerAdvSave);
-      }
-      const dayNoteInlineEl = portalEl.querySelector('#emp-log-day-note-inline');
-      if (dayNoteInlineEl && !dayNoteInlineEl._dayNoteInlineBound) {
-        dayNoteInlineEl._dayNoteInlineBound = true;
-        const saveDayNoteInline = async function () {
-          const noteText = String(dayNoteInlineEl.value || '').trim();
-          const savedAttr = String(dayNoteInlineEl.getAttribute('data-saved-note') || '').trim();
-          if (noteText === savedAttr) return;
-          const dateISO = uiState.empPortalLogDate || utils.todayISO();
-          const curRec = getStaffDayRecord(emp.id, dateISO) || {
-            id: 'sde_' + emp.id + '_' + dateISO,
-            employeeId: emp.id,
-            date: dateISO,
-            items: [],
-            advanceAmount: 0,
-            advanceTime: '',
-            note: '',
-            isClosed: false,
-            closedAt: ''
-          };
-          if (curRec.isClosed) return;
-          const nextRec = Object.assign({}, curRec, { note: noteText });
-          const ok = await saveStaffDayRecordAndSync(emp, dateISO, nextRec, 'Đã lưu ghi chú ngày hôm nay lên máy chủ!');
-          if (ok) {
-            dayNoteInlineEl.setAttribute('data-saved-note', noteText);
-          }
-        };
-        dayNoteInlineEl.addEventListener('keydown', function (ev) {
-          if (ev.key === 'Enter') {
-            ev.preventDefault();
-            saveDayNoteInline();
-            dayNoteInlineEl.blur();
-          }
-        });
-        dayNoteInlineEl.addEventListener('change', saveDayNoteInline);
       }
       const custSel = portalEl.querySelector('#emp-log-customer-type');
       const custErr = portalEl.querySelector('#emp-log-customer-err');
@@ -25898,9 +26242,6 @@
       ? '<span class="badge badge-paid">🔒 Đã chốt</span>'
       : '<span class="badge badge-open">Đang mở</span>';
 
-    const unlockBtnHTML =
-      '<button type="button" class="btn btn-xs btn-outline staff-log-unlock-btn" data-action="emp-log-request-unlock">✏️ Sửa chốt sổ</button>';
-
     return (
       '<div class="card mb-3">' +
       '  <div class="card-header" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">' +
@@ -25909,7 +26250,6 @@
       '    </div>' +
       '    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
       statusBadgeHTML +
-      unlockBtnHTML +
       '    </div>' +
       '  </div>' +
       (isBeforeStartWork
@@ -25994,15 +26334,50 @@
       })() +
       '</div>' +
 
+      '<div class="card mb-3">' +
+      '  <div class="summary-line mb-2">' +
+      '    <h3 class="card-title">💸 Ứng lương' + (rec.advanceTime ? ' <span class="small text-muted" style="font-weight:400;">(' + utils.escapeHTML(rec.advanceTime) + ')</span>' : '') + '</h3>' +
+      '    <strong class="money text-warning">' + utils.formatPLN(totals.advanceAmount, true) + '</strong>' +
+      '  </div>' +
+      (canSaveToday
+        ? '<div class="staff-log-bottom-bar">' +
+          '  <input id="emp-log-advance-input" class="input staff-int-money-4 staff-log-advance-5" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="5" placeholder="0" value="' + (totals.advanceAmount > 0 ? String(Math.trunc(totals.advanceAmount)).slice(0, 5) : '') + '" />' +
+          '  <button type="button" class="btn btn-outline btn-sm staff-log-advance-save-btn" data-action="emp-log-confirm-advance"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>Chốt đơn cứu đói</button>' +
+          '  <button type="button" class="btn btn-outline btn-sm staff-log-day-note-btn' + (String(rec.note || '').trim() ? ' has-note' : '') + '" data-action="emp-log-open-day-note-modal"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>' + (String(rec.note || '').trim() ? 'Hôm nay có biến gì? ✓' : 'Hôm nay có biến gì?') + '</button>' +
+          '</div>'
+        : (String(rec.note || '').trim()
+            ? '<div class="small text-muted mt-1">📝 Ghi chú: ' + utils.escapeHTML(rec.note) + '</div>'
+            : '')) +
+      '</div>' +
+
+      (canSaveToday
+        ? '<div class="staff-log-close-row mb-3">' +
+          '  <button type="button" class="btn btn-primary staff-log-close-btn" data-action="emp-log-close-day"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>' + (isToday ? '🔒 Chốt sổ hôm nay' : '🔒 Chốt sổ ngày ' + utils.formatDateVN(dateISO)) + '</button>' +
+          '  <button type="button" class="btn btn-outline staff-log-unlock-btn" data-action="emp-log-request-unlock">✏️ Sửa chốt sổ</button>' +
+          '</div>'
+        : (!isBeforeStartWork && !lockedPeriod
+            ? '<div class="mb-3"><button type="button" class="btn btn-outline staff-log-unlock-btn" style="width:100%" data-action="emp-log-request-unlock">✏️ Sửa chốt sổ</button></div>'
+            : '')) +
+
       (function () {
         const svcCountMap = {};
+        const custCountMap = {};
         const notedItems = [];
         items.forEach(function (it) {
           if (!it) return;
           const sName = String(it.service || '').trim();
           if (sName) svcCountMap[sName] = (svcCountMap[sName] || 0) + 1;
+          const cType = String(it.customerType || '').trim() || 'Khác';
+          custCountMap[cType] = (custCountMap[cType] || 0) + 1;
           if (String(it.customerNote || '').trim()) notedItems.push(it);
         });
+        const custSorted = Object.keys(custCountMap)
+          .map(function (k) { return { name: k, count: Math.max(0, custCountMap[k] || 0) }; })
+          .filter(function (x) { return x.count > 0; })
+          .sort(function (a, b) { return b.count - a.count || a.name.localeCompare(b.name); });
+        const custSummaryText = items.length > 0
+          ? 'Tổng số ' + items.length + (custSorted.length ? ': ' + custSorted.map(function (x) { return utils.escapeHTML(x.name) + ' ' + x.count; }).join(', ') : '')
+          : 'Tổng số 0';
         const svcSorted = Object.keys(svcCountMap)
           .map(function (k) { return { name: k, count: svcCountMap[k] }; })
           .sort(function (a, b) { return b.count - a.count || a.name.localeCompare(b.name); });
@@ -26032,7 +26407,7 @@
           '  <div class="staff-log-summary-2col">' +
           '    <div class="staff-log-summary-box">' +
           '      <div class="small text-muted">Khách hàng</div>' +
-          '      <div class="fw-bold money">' + items.length + '</div>' +
+          '      <div class="fw-bold staff-log-cust-summary-text">' + custSummaryText + '</div>' +
           '    </div>' +
           '    <button type="button" class="staff-log-summary-box staff-log-hot-svc-btn" data-action="emp-log-open-hot-services-modal">' +
           '      <div class="small text-muted">Dịch vụ hot</div>' +
@@ -26044,27 +26419,6 @@
           '</div>'
         );
       })() +
-
-      '<div class="card mb-3">' +
-      '  <div class="summary-line mb-2">' +
-      '    <h3 class="card-title">💸 Ứng lương' + (rec.advanceTime ? ' <span class="small text-muted" style="font-weight:400;">(' + utils.escapeHTML(rec.advanceTime) + ')</span>' : '') + '</h3>' +
-      '    <strong class="money text-warning">' + utils.formatPLN(totals.advanceAmount, true) + '</strong>' +
-      '  </div>' +
-      (canSaveToday
-        ? '<div class="staff-log-bottom-bar">' +
-          '  <input id="emp-log-advance-input" class="input staff-int-money-4 staff-log-advance-4" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="" value="' + (totals.advanceAmount > 0 ? String(Math.trunc(totals.advanceAmount)).slice(0, 4) : '') + '" />' +
-          '  <button type="button" class="hidden" data-action="emp-log-confirm-advance" aria-hidden="true"></button>' +
-          '  <input id="emp-log-day-note-inline" class="input" type="text" style="flex:1 1 0;min-width:0;" placeholder="Ghi chú ngày hôm nay" data-saved-note="' + utils.escapeHTML(rec.note || '') + '" value="' + utils.escapeHTML(rec.note || '') + '" onfocus="this.dataset.ph=this.placeholder;this.placeholder=\'\'" onblur="if(!this.value)this.placeholder=this.dataset.ph||\'Ghi chú ngày hôm nay\'" />' +
-          '  <button type="button" class="btn btn-outline btn-sm" style="white-space:nowrap;flex-shrink:0;padding:6px 10px;" data-action="emp-log-save-day-note-inline"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>💾 Lưu</button>' +
-          '</div>'
-        : (String(rec.note || '').trim()
-            ? '<div class="small text-muted mt-1">📝 Ghi chú: ' + utils.escapeHTML(rec.note) + '</div>'
-            : '')) +
-      '</div>' +
-
-      (canSaveToday
-        ? '<button type="button" class="btn btn-primary" style="width:100%" data-action="emp-log-close-day"' + (uiState.empPortalLogSaving ? ' disabled' : '') + '>' + (isToday ? '🔒 Chốt sổ hôm nay' : '🔒 Chốt sổ ngày ' + utils.formatDateVN(dateISO)) + '</button>'
-        : '') +
       (function () {
         if (!emp || !emp.id) return '';
         const dt = utils.parseISODate(todayISO) || new Date();
@@ -33155,6 +33509,85 @@
           refreshEmployeeInfoDetailModalIfOpen();
           return;
         }
+        if (action === 'owner-view-unlock-req') {
+          const reqSalonId = String(actEl.getAttribute('data-salon-id') || '').trim();
+          const curSalonId = String((App.supabaseSync && App.supabaseSync.authState && App.supabaseSync.authState.activeSalonId) || 'default').trim() || 'default';
+          if (reqSalonId && reqSalonId !== curSalonId) {
+            utils.showToast('Yêu cầu thuộc salon khác (' + reqSalonId + '), vui lòng chuyển đúng salon để xem.', 'warning');
+            return;
+          }
+          const reqEmpId = String(actEl.getAttribute('data-emp-id') || '').trim();
+          const reqDate = String(actEl.getAttribute('data-date') || '').trim();
+          const reqId = String(actEl.getAttribute('data-request-id') || '').trim();
+          let rec = (reqEmpId && reqDate) ? getStaffDayRecord(reqEmpId, reqDate) : null;
+          if (!rec && reqId) {
+            rec = (Array.isArray(state && state.staffDayEntries) ? state.staffDayEntries : []).find(function (x) {
+              return x && String(x.id || '') === reqId;
+            }) || null;
+          }
+          const empIdFinal = reqEmpId || (rec && rec.employeeId) || '';
+          const dateFinal = reqDate || (rec && rec.date) || '';
+          const empObj = getEmployee(empIdFinal);
+          const empName = (empObj && empObj.name) || (rec && rec.employeeName) || 'Nhân viên';
+          if (!rec || !dateFinal) {
+            utils.showToast('Không tìm thấy dữ liệu chốt sổ của yêu cầu này.', 'warning');
+            return;
+          }
+          const m = computeStaffDayTotals(rec);
+          const items = Array.isArray(rec.items) ? rec.items : [];
+          const noteText = String(rec.note || '').trim();
+          const itemsListHTML = items.length
+            ? '<div class="admin-owner-list mt-2">' +
+              items.map(function (it, idx) {
+                const pm = it && it.paymentMethod === 'card' ? 'Thẻ' : 'TM';
+                const tipAmt = Math.max(0, Math.trunc(Number(it && it.tip) || 0));
+                return (
+                  '<div class="admin-owner-row admin-owner-row-compact">' +
+                  '  <span class="small">' + (idx + 1) + '. <strong>' + utils.escapeHTML((it && it.service) || 'Dịch vụ') + '</strong>' +
+                  ((it && it.customerType) ? ' · ' + utils.escapeHTML(it.customerType) : '') + '</span>' +
+                  '  <span class="small money"><strong>' + utils.formatPLN((it && it.amount) || 0, true) + '</strong> (' + pm + ')' + (tipAmt > 0 ? ' · Tip ' + utils.formatPLN(tipAmt, true) : '') + '</span>' +
+                  '</div>'
+                );
+              }).join('') +
+              '</div>'
+            : '<div class="small text-muted mt-2">Không có phiếu dịch vụ trong ngày này.</div>';
+
+          openModal({
+            title: '👁️ Chi tiết chốt sổ — ' + utils.escapeHTML(empName) + ' (' + utils.formatDateVN(dateFinal) + ')',
+            bodyHTML:
+              '<div class="payslip-summary-box mb-2">' +
+              '  <div class="summary-line"><span>Trạng thái:</span><strong class="text-danger">' + (isStaffDayUnlockRequested(rec) ? '⏳ Chờ duyệt mở khóa' : (rec.isClosed ? '🔒 Đã chốt' : 'Đang mở')) + '</strong></div>' +
+              (rec.closedAt ? '  <div class="summary-line"><span>Thời điểm chốt:</span><strong>' + utils.escapeHTML(rec.closedAt) + '</strong></div>' : '') +
+              '  <div class="summary-line"><span>Doanh thu:</span><strong class="money text-primary">' + utils.formatPLN(m.totalRevenue, true) + '</strong></div>' +
+              '  <div class="summary-line"><span>Tiền mặt / Thẻ:</span><strong class="money">' + utils.formatPLN(m.totalCash, true) + ' / ' + utils.formatPLN(m.totalCard, true) + '</strong></div>' +
+              '  <div class="summary-line"><span>Tip / Tiền ứng:</span><strong class="money">' + utils.formatPLN(m.totalTip, true) + ' / ' + utils.formatPLN(m.advanceAmount, true) + '</strong></div>' +
+              (noteText ? '  <div class="small mt-1 pt-1" style="border-top:1px dashed var(--border)"><strong>📝 Ghi chú ngày:</strong> ' + utils.escapeHTML(noteText) + '</div>' : '') +
+              '</div>' +
+              '<div class="fw-bold small">Danh sách phiếu (' + items.length + ' phiếu)</div>' +
+              itemsListHTML,
+            buttons: [
+              { label: 'Đóng', className: 'btn-outline' },
+              {
+                label: '↩️ Hoàn tác chốt sổ',
+                className: 'btn-danger',
+                onClick: function (close) {
+                  close();
+                  const triggerBtn = document.createElement('button');
+                  triggerBtn.type = 'button';
+                  triggerBtn.className = 'hidden';
+                  triggerBtn.setAttribute('data-action', 'owner-undo-staff-close-day');
+                  triggerBtn.setAttribute('data-emp-id', empIdFinal);
+                  triggerBtn.setAttribute('data-date', dateFinal);
+                  triggerBtn.setAttribute('data-from', 'banner');
+                  document.body.appendChild(triggerBtn);
+                  triggerBtn.click();
+                  triggerBtn.remove();
+                }
+              }
+            ]
+          });
+          return;
+        }
         if (action === 'go-tab-daily-unlock-req') {
           const reqDate = String(actEl.getAttribute('data-date') || '').trim();
           uiState.activeTab = 'daily';
@@ -33224,6 +33657,7 @@
             }
           };
 
+          let unlockSubmitting = false;
           openModal({
             title: '✏️ Yêu cầu sửa chốt sổ',
             bodyHTML:
@@ -33232,6 +33666,7 @@
             onMount: function (bodyEl) {
               renderUnlockCalBody(bodyEl);
               bodyEl.addEventListener('click', function (ev) {
+                if (unlockSubmitting) return;
                 const navBtn = ev.target && ev.target.closest ? ev.target.closest('[data-unlock-nav]') : null;
                 if (navBtn) {
                   const dir = parseInt(navBtn.getAttribute('data-unlock-nav') || '0', 10) || 0;
@@ -33256,10 +33691,10 @@
               {
                 label: 'Xác nhận',
                 className: 'btn-primary',
-                closeOnClick: false,
-                onClick: async function (_ev, close) {
-                  const bodyEl = document.getElementById('modal-body');
+                onClick: async function (close, bodyEl, btnEl) {
+                  if (unlockSubmitting) return;
                   const errEl = bodyEl ? bodyEl.querySelector('#unlock-cal-modal-err') : null;
+                  if (errEl) errEl.classList.add('hidden');
                   const targetRec = getStaffDayRecord(emp.id, modalSelDate);
                   if (!targetRec || targetRec.isClosed !== true) {
                     if (errEl) {
@@ -33268,38 +33703,75 @@
                     }
                     return;
                   }
+                  unlockSubmitting = true;
+                  if (btnEl) {
+                    btnEl.disabled = true;
+                    btnEl.textContent = '⏳ Đang gửi...';
+                  }
                   const supaAuth = App.supabaseSync ? App.supabaseSync.authState : null;
-                  if (
-                    supaAuth &&
-                    supaAuth.mode === 'staff' &&
-                    App.supabaseSync &&
-                    typeof App.supabaseSync.requestUnlockStaffDay === 'function'
-                  ) {
-                    uiState.empPortalLogSaving = true;
-                    const reqRes = await App.supabaseSync.requestUnlockStaffDay(modalSelDate);
-                    uiState.empPortalLogSaving = false;
-                    if (!reqRes || !reqRes.ok) {
-                      if (errEl) {
-                        errEl.textContent = (reqRes && reqRes.error) || 'Không gửi được yêu cầu mở khóa chốt sổ.';
-                        errEl.classList.remove('hidden');
+                  try {
+                    if (
+                      supaAuth &&
+                      supaAuth.mode === 'staff' &&
+                      App.supabaseSync &&
+                      typeof App.supabaseSync.requestUnlockStaffDay === 'function'
+                    ) {
+                      uiState.empPortalLogSaving = true;
+                      const reqRes = await Promise.race([
+                        App.supabaseSync.requestUnlockStaffDay(modalSelDate),
+                        new Promise(function (resolve) {
+                          setTimeout(function () {
+                            resolve({ ok: false, error: 'Kết nối quá chậm (timeout). Vui lòng thử lại.' });
+                          }, 15000);
+                        })
+                      ]);
+                      uiState.empPortalLogSaving = false;
+                      if (!reqRes || !reqRes.ok) {
+                        const msg = (reqRes && reqRes.error) || 'Không gửi được yêu cầu mở khóa chốt sổ.';
+                        if (errEl) {
+                          errEl.textContent = msg;
+                          errEl.classList.remove('hidden');
+                        }
+                        utils.showToast(msg, 'error');
+                        return;
                       }
-                      return;
+                    }
+                    targetRec.unlockRequested = true;
+                    targetRec.unlockRequestedAt = new Date().toISOString();
+                    storage.saveStateRaw(state);
+                    if (
+                      supaAuth &&
+                      supaAuth.mode === 'owner' &&
+                      App.supabaseSync &&
+                      typeof App.supabaseSync.scheduleSyncFromLocalSave === 'function'
+                    ) {
+                      App.supabaseSync.scheduleSyncFromLocalSave(state);
+                    }
+                    close();
+                    renderEmployeePortal();
+                    openModal({
+                      title: '⏳ Chờ chủ salon chấp nhận',
+                      bodyHTML:
+                        '<div class="banner banner-info mb-0">' +
+                        '  <span>Đã gửi yêu cầu sửa chốt sổ ngày <strong>' + utils.formatDateVN(modalSelDate) + '</strong>. Trạng thái hiện tại: <strong>Chờ chủ salon chấp nhận</strong>.</span>' +
+                        '</div>',
+                      buttons: [{ label: 'Đóng', className: 'btn-primary' }]
+                    });
+                  } catch (err) {
+                    uiState.empPortalLogSaving = false;
+                    const errMsg = (err && err.message) || 'Lỗi mạng khi gửi yêu cầu sửa chốt sổ.';
+                    if (errEl) {
+                      errEl.textContent = errMsg;
+                      errEl.classList.remove('hidden');
+                    }
+                    utils.showToast(errMsg, 'error');
+                  } finally {
+                    unlockSubmitting = false;
+                    if (btnEl) {
+                      btnEl.disabled = false;
+                      btnEl.textContent = 'Xác nhận';
                     }
                   }
-                  targetRec.unlockRequested = true;
-                  targetRec.unlockRequestedAt = new Date().toISOString();
-                  storage.saveStateRaw(state);
-                  if (
-                    supaAuth &&
-                    supaAuth.mode === 'owner' &&
-                    App.supabaseSync &&
-                    typeof App.supabaseSync.scheduleSyncFromLocalSave === 'function'
-                  ) {
-                    App.supabaseSync.scheduleSyncFromLocalSave(state);
-                  }
-                  close();
-                  renderEmployeePortal();
-                  utils.showToast('Đã gửi yêu cầu sửa chốt sổ ngày ' + utils.formatDateVN(modalSelDate) + ' cho Chủ salon.', 'success', 5000);
                 }
               }
             ]
@@ -33330,6 +33802,60 @@
           const nextRec = Object.assign({}, rec, { note: noteText });
           const ok = await saveStaffDayRecordAndSync(emp, dateISO, nextRec, 'Đã lưu ghi chú ngày hôm nay lên máy chủ!');
           if (ok) renderEmployeePortal();
+          return;
+        }
+        if (action === 'owner-toggle-weekly-salon-notes') {
+          uiState.ownerWeeklySalonNotesExpanded = !Boolean(uiState.ownerWeeklySalonNotesExpanded);
+          renderDaily();
+          return;
+        }
+        if (action === 'owner-open-today-day-summary') {
+          const dISO = String(actEl.getAttribute('data-date') || '').trim() || (typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO());
+          openDailyDaySummaryModal(dISO);
+          return;
+        }
+        if (action === 'owner-toggle-customer-notes') {
+          uiState.ownerCustomerNotesExpanded = !Boolean(uiState.ownerCustomerNotesExpanded);
+          renderDaily();
+          return;
+        }
+        if (action === 'owner-view-customer-note-item') {
+          const empId = String(actEl.getAttribute('data-emp-id') || '').trim();
+          const itemId = String(actEl.getAttribute('data-item-id') || '').trim();
+          const dateISO = String(actEl.getAttribute('data-date') || '').trim() || (typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO());
+          const emp = getEmployee(empId);
+          const rec = empId ? getStaffDayRecord(empId, dateISO) : null;
+          const it = rec && Array.isArray(rec.items)
+            ? rec.items.find(function (x) { return x && String(x.id || '') === itemId; })
+            : null;
+          if (!it) {
+            utils.showToast('Không tìm thấy thông tin phiếu dịch vụ.', 'warning');
+            return;
+          }
+          const pmLabel = it.paymentMethod === 'card' ? 'Thẻ' : 'TM';
+          let timeLabel = '';
+          if (it.createdAt) {
+            const dt = new Date(it.createdAt);
+            if (!isNaN(dt.getTime())) {
+              timeLabel = ' ' + String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
+            }
+          }
+          openModal({
+            title: '📝 Chi tiết ghi chú phiếu dịch vụ',
+            bodyHTML:
+              '<div class="payslip-summary-box mb-0">' +
+              (emp ? '  <div class="summary-line"><span>Nhân viên:</span><strong>' + utils.escapeHTML(emp.name || 'Nhân viên') + '</strong></div>' : '') +
+              '  <div class="summary-line"><span>Ngày / giờ:</span><strong>' + utils.escapeHTML(utils.formatDateVN(dateISO) + timeLabel) + '</strong></div>' +
+              '  <div class="summary-line"><span>Dịch vụ:</span><strong>' + utils.escapeHTML(it.service || 'Dịch vụ') + '</strong></div>' +
+              '  <div class="summary-line"><span>Khách hàng:</span><strong>' + utils.escapeHTML(it.customerType || '—') + '</strong></div>' +
+              '  <div class="summary-line"><span>Số tiền:</span><strong class="money text-primary">' + utils.formatPLN(it.amount || 0, true) + ' (' + pmLabel + ')</strong></div>' +
+              '  <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);">' +
+              '    <div class="small text-muted mb-1">Nội dung ghi chú khách hàng:</div>' +
+              '    <div class="fw-600" style="white-space:pre-wrap;word-break:break-word;">' + utils.escapeHTML(String(it.customerNote || '').trim() || '—') + '</div>' +
+              '  </div>' +
+              '</div>',
+            buttons: [{ label: 'Đóng', className: 'btn-primary' }]
+          });
           return;
         }
         if (action === 'mgr-backup-view-item-note') {
@@ -33479,7 +34005,7 @@
             buttons: [
               { label: 'Hủy', className: 'btn-outline' },
               {
-                label: '💾 Lưu',
+                label: '💾 Lưu ghi chú',
                 className: 'btn-primary',
                 onClick: async function (close, bodyEl) {
                   const ta = bodyEl.querySelector('#emp-log-day-note-modal-input');
@@ -33970,7 +34496,7 @@
             return;
           }
           const advInp = document.getElementById('emp-log-advance-input');
-          const rawDigits = advInp ? String(advInp.value || '').replace(/\D/g, '').slice(0, 4) : '';
+          const rawDigits = advInp ? String(advInp.value || '').replace(/\D/g, '').slice(0, 5) : '';
           const nextAdv = rawDigits === '' ? 0 : parseInt(rawDigits, 10);
           if (isNaN(nextAdv) || nextAdv < 0) {
             utils.showToast('Số tiền ứng không hợp lệ.', 'warning');
@@ -34170,6 +34696,18 @@
                       uiState.empPortalLogDate = utils.todayISO();
                     }
                     utils.showToast('Đã chốt sổ thành công!' + (dateISO === utils.todayISO() ? ' Khi về nhớ chấm công.' : ''), 'success', 7000);
+                    const resolveDayNoteText = function () {
+                      const latestRec = getStaffDayRecord(emp.id, dateISO) || nextRec;
+                      const empNote = String((latestRec && (latestRec.note || latestRec.dayNote)) || nextRec.note || '').trim();
+                      const salonNote = (state && state.salonDayNotes && typeof state.salonDayNotes[dateISO] === 'string')
+                        ? state.salonDayNotes[dateISO].trim()
+                        : '';
+                      if (empNote && salonNote && empNote !== salonNote) {
+                        return 'Ghi chú NV: ' + empNote + '\nGhi chú salon: ' + salonNote;
+                      }
+                      return empNote || salonNote || '';
+                    };
+                    const resolvedCloseNote = resolveDayNoteText();
                     const curSnapshot = {
                       closedAt: nextRec.closedAt,
                       itemCount: Array.isArray(nextRec.items) ? nextRec.items.length : 0,
@@ -34177,7 +34715,8 @@
                       totalCard: totals.totalCard,
                       totalRevenue: totals.totalRevenue,
                       totalTip: totals.totalTip,
-                      advanceAmount: totals.advanceAmount
+                      advanceAmount: totals.advanceAmount,
+                      note: resolvedCloseNote
                     };
                     const diffLine = function (lbl, curVal, prevVal, isMoney) {
                       const dVal = curVal - prevVal;
@@ -34212,6 +34751,9 @@
                       preventDismiss: isRecloseAfterUndo,
                       bodyHTML:
                         '<p class="mb-2">Dữ liệu hôm nay đã được khóa và đồng bộ về Chủ salon. <strong>Khi về nhớ chấm công.</strong></p>' +
+                        (curSnapshot.note
+                          ? '<div class="payslip-summary-box mb-2 small"><strong>📝 Ghi chú ngày:</strong> ' + utils.escapeHTML(curSnapshot.note) + '</div>'
+                          : '') +
                         modalBannerHTML +
                         compareHTML +
                         '<div id="staff-close-receipt-preview" class="hidden mt-2"></div>' +
@@ -34237,11 +34779,17 @@
                               utils.showToast('Không thể tạo ảnh lúc này.', 'error');
                               return;
                             }
+                            const freshNote = resolveDayNoteText();
+                            const snapForImg = Object.assign({}, curSnapshot, { note: freshNote });
+                            const activeSalonId = String((App.supabaseSync && App.supabaseSync.authState && App.supabaseSync.authState.activeSalonId) || 'default').trim() || 'default';
                             const resImg = await App.exporter.exportStaffCloseReceiptPNG({
+                              salonId: activeSalonId,
                               salonName: typeof getAppName === 'function' ? getAppName() : 'Salon',
+                              empId: emp.id,
                               empName: emp.name || 'Nhân viên',
                               dateISO: dateISO,
-                              current: curSnapshot,
+                              current: snapForImg,
+                              note: freshNote,
                               previous: isRecloseAfterUndo ? prevCloseSnap : null
                             });
                             if (resImg && resImg.ok) {
@@ -35175,10 +35723,12 @@
                   });
                   utils.showToast('Đã hoàn tác chốt sổ ngày ' + utils.formatDateVN(dISO) + ' cho ' + emp.name + '.', 'success');
                   if (App.supabaseSync && typeof App.supabaseSync.flushPendingSync === 'function') {
-                    App.supabaseSync.flushPendingSync(state);
+                    try {
+                      await App.supabaseSync.flushPendingSync(state);
+                    } catch (syncErr) { /* ignore */ }
                   }
                   renderAll();
-                  if (fromSource !== 'daily' && fromSource !== 'portal') {
+                  if (fromSource !== 'daily' && fromSource !== 'portal' && fromSource !== 'banner') {
                     openEmployeeInfoDetailModal(emp.id);
                   }
                 }
@@ -35771,17 +36321,6 @@
                 '  <video id="emp-qr-video" class="qr-camera-video" autoplay playsinline muted></video>' +
                 '  <div id="emp-qr-cam-status" class="small fw-600 text-muted" style="text-align:center">Đang mở camera...</div>' +
                 '  <div id="emp-qr-debug-raw" class="small text-muted" style="text-align:center;word-break:break-all">Chưa bắt được mã QR nào.</div>' +
-                '  <div style="width:100%;border-top:1px dashed var(--border);padding-top:10px">' +
-                '    <div class="small fw-600 mb-1">Hoặc nhập mã thủ công / chọn ảnh QR:</div>' +
-                '    <div class="btn-group" style="width:100%">' +
-                '      <input id="emp-qr-manual-input" class="input" type="text" placeholder="SLQR|default|..." autocomplete="off" />' +
-                '      <button type="button" class="btn btn-primary btn-sm" id="btn-emp-qr-manual-submit">Xác nhận</button>' +
-                '    </div>' +
-                '    <label class="btn btn-outline btn-xs mt-2" style="cursor:pointer">' +
-                '      🖼️ Chọn ảnh QR từ máy' +
-                '      <input id="emp-qr-file-input" type="file" accept="image/*" class="hidden" />' +
-                '    </label>' +
-                '  </div>' +
                 '</div>',
               buttons: [
                 {
@@ -35797,61 +36336,6 @@
                 const videoEl = bodyEl.querySelector('#emp-qr-video');
                 const statusEl = bodyEl.querySelector('#emp-qr-cam-status');
                 const debugRawEl = bodyEl.querySelector('#emp-qr-debug-raw');
-                const manualInp = bodyEl.querySelector('#emp-qr-manual-input');
-                const manualBtn = bodyEl.querySelector('#btn-emp-qr-manual-submit');
-                const fileInp = bodyEl.querySelector('#emp-qr-file-input');
-
-                if (manualBtn && manualInp) {
-                  manualBtn.addEventListener('click', function () {
-                    processDecodedQr(manualInp.value, statusEl, debugRawEl);
-                  });
-                }
-
-                if (fileInp) {
-                  fileInp.addEventListener('change', function (ev) {
-                    const f = ev.target && ev.target.files && ev.target.files[0];
-                    if (!f) return;
-                    const img = new Image();
-                    const objUrl = URL.createObjectURL(f);
-                    img.onload = function () {
-                      try {
-                        const c = document.createElement('canvas');
-                        c.width = img.width;
-                        c.height = img.height;
-                        const ctx = c.getContext('2d');
-                        ctx.drawImage(img, 0, 0);
-                        if (typeof window.jsQR === 'function') {
-                          const imgData = ctx.getImageData(0, 0, c.width, c.height);
-                          const code = window.jsQR(imgData.data, c.width, c.height, { inversionAttempts: 'attemptBoth' });
-                          if (code && code.data) {
-                            processDecodedQr(code.data, statusEl, debugRawEl);
-                            return;
-                          }
-                        }
-                        if (statusEl) {
-                          statusEl.textContent = '⚠️ Không tìm thấy mã QR hợp lệ trong ảnh.';
-                          statusEl.className = 'small text-warning fw-600';
-                        }
-                      } catch (err) {
-                        console.error('QR image decode error:', err);
-                        if (statusEl) {
-                          statusEl.textContent = '❌ Lỗi đọc ảnh QR: ' + (err && err.message ? err.message : 'Không xác định');
-                          statusEl.className = 'small text-danger fw-600';
-                        }
-                      } finally {
-                        URL.revokeObjectURL(objUrl);
-                      }
-                    };
-                    img.onerror = function (err) {
-                      console.error('QR image load error:', err);
-                      if (statusEl) {
-                        statusEl.textContent = '❌ Không thể tải ảnh QR đã chọn.';
-                        statusEl.className = 'small text-danger fw-600';
-                      }
-                    };
-                    img.src = objUrl;
-                  });
-                }
 
                 const offCanvas = document.createElement('canvas');
                 const offCtx = offCanvas.getContext('2d', { willReadFrequently: true });
@@ -38698,7 +39182,7 @@
             buttons: [
               { label: 'Hủy', className: 'btn-outline' },
               {
-                label: '💾 Lưu ghi chú',
+                label: '💾 Lưu',
                 className: 'btn-primary',
                 onClick: async function (close, bodyEl) {
                   const ta = bodyEl.querySelector('#mgr-salon-day-note-input');
