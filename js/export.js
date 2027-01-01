@@ -1337,6 +1337,42 @@
     return out + '…';
   }
 
+  function wrapCanvasText(ctx, text, maxWidth) {
+    const raw = String(text || '').trim();
+    if (!raw) return [];
+    const words = raw.split(/\s+/);
+    const lines = [];
+    let current = '';
+    words.forEach(function (word) {
+      const candidate = current ? current + ' ' + word : word;
+      if (ctx.measureText(candidate).width <= maxWidth) {
+        current = candidate;
+        return;
+      }
+      if (current) {
+        lines.push(current);
+        current = '';
+      }
+      if (ctx.measureText(word).width <= maxWidth) {
+        current = word;
+        return;
+      }
+      let chunk = '';
+      for (let i = 0; i < word.length; i += 1) {
+        const nextChunk = chunk + word[i];
+        if (ctx.measureText(nextChunk).width > maxWidth && chunk) {
+          lines.push(chunk);
+          chunk = word[i];
+        } else {
+          chunk = nextChunk;
+        }
+      }
+      current = chunk;
+    });
+    if (current) lines.push(current);
+    return lines;
+  }
+
   function exportSalonDayClosePNG(opts) {
     try {
       const o = opts || {};
@@ -1353,16 +1389,47 @@
           ? Math.trunc(Number(o.cashRemaining) || 0)
           : (totalCash - totalExp);
       const empRows = Array.isArray(o.employees) ? o.employees : [];
+      const unclosedNames = Array.isArray(o.unclosedNames)
+        ? o.unclosedNames.map(function (n) { return String(n || '').trim(); }).filter(Boolean)
+        : [];
+      const closedNames = Array.isArray(o.closedNames)
+        ? o.closedNames.map(function (n) { return String(n || '').trim(); }).filter(Boolean)
+        : [];
+      const isFullClose = typeof o.isFullClose === 'boolean' ? o.isFullClose : unclosedNames.length === 0;
 
       const w = 560;
       const pad = 24;
       const lineH = 24;
-      const h = 235 + Math.max(1, empRows.length) * lineH + 88;
       const scale = 2;
       const canvas = document.createElement('canvas');
       canvas.width = w * scale;
-      canvas.height = h * scale;
       const ctx = canvas.getContext('2d');
+
+      ctx.font = '600 12px -apple-system, BlinkMacSystemFont, sans-serif';
+      let statusLines = [];
+      let statusSectionH = 40;
+      if (isFullClose) {
+        if (closedNames.length > 0) {
+          statusLines = wrapCanvasText(
+            ctx,
+            'Các nhân viên đã chốt sổ ngày (' + closedNames.length + '): ' + closedNames.join(', '),
+            w - pad * 2 - 20
+          );
+          statusSectionH = 38 + Math.max(1, statusLines.length) * 17 + 12;
+        } else {
+          statusSectionH = 44;
+        }
+      } else {
+        statusLines = wrapCanvasText(
+          ctx,
+          'Nhân viên chưa chốt sổ ngày (' + unclosedNames.length + '): ' + (unclosedNames.length ? unclosedNames.join(', ') : 'Chưa xác định'),
+          w - pad * 2 - 20
+        );
+        statusSectionH = 38 + Math.max(1, statusLines.length) * 17 + 12;
+      }
+
+      const h = 235 + statusSectionH + Math.max(1, empRows.length) * lineH + 88;
+      canvas.height = h * scale;
       ctx.scale(scale, scale);
 
       ctx.fillStyle = '#ffffff';
@@ -1377,7 +1444,47 @@
       ctx.fillStyle = 'rgba(255,255,255,0.92)';
       ctx.fillText(fitCanvasText(ctx, salonName + '  ·  Ngày: ' + dateLabel, w - pad * 2), pad, 58);
 
-      let y = 104;
+      let y = 92;
+      if (isFullClose) {
+        const boxH = statusLines.length ? (26 + statusLines.length * 17 + 10) : 30;
+        ctx.fillStyle = '#ecfdf5';
+        ctx.strokeStyle = '#a7f3d0';
+        ctx.lineWidth = 1;
+        ctx.fillRect(pad, y, w - pad * 2, boxH);
+        ctx.strokeRect(pad, y, w - pad * 2, boxH);
+        ctx.fillStyle = '#047857';
+        ctx.font = '700 12.5px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.fillText('✓ Các nhân viên đã chốt sổ ngày', pad + 10, y + 18);
+        if (statusLines.length) {
+          ctx.fillStyle = '#065f46';
+          ctx.font = '600 12px -apple-system, BlinkMacSystemFont, sans-serif';
+          let ly = y + 36;
+          statusLines.forEach(function (ln) {
+            ctx.fillText(ln, pad + 10, ly);
+            ly += 17;
+          });
+        }
+        y += boxH + 18;
+      } else {
+        const boxH = 26 + Math.max(1, statusLines.length) * 17 + 10;
+        ctx.fillStyle = '#fffbeb';
+        ctx.strokeStyle = '#fcd34d';
+        ctx.lineWidth = 1;
+        ctx.fillRect(pad, y, w - pad * 2, boxH);
+        ctx.strokeRect(pad, y, w - pad * 2, boxH);
+        ctx.fillStyle = '#b45309';
+        ctx.font = '700 12.5px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.fillText('⚠ Chưa chốt sổ đầy đủ', pad + 10, y + 18);
+        ctx.fillStyle = '#92400e';
+        ctx.font = '600 12px -apple-system, BlinkMacSystemFont, sans-serif';
+        let ly = y + 36;
+        statusLines.forEach(function (ln) {
+          ctx.fillText(ln, pad + 10, ly);
+          ly += 17;
+        });
+        y += boxH + 18;
+      }
+
       const summaryRows = [
         { k: 'Tổng doanh thu ngày:', v: utils.formatPLN(totalRev, true), bold: true },
         { k: 'Tiền mặt (TM):', v: utils.formatPLN(totalCash, true) },

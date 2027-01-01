@@ -10139,8 +10139,8 @@
           buildOwnerTodaySalonNoteCardHTML() +
           '<div class="card mb-3 owner-batch-close-actions-card">' +
           '  <div class="btn-group owner-batch-close-actions-row">' +
-          '    <button type="button" class="btn btn-primary btn-sm owner-batch-close-btn" data-action="owner-open-batch-close-day">✓ Chốt sổ ngày</button>' +
-          '    <button type="button" class="btn btn-outline btn-sm owner-batch-undo-btn" data-action="owner-open-batch-undo-close-day">↩️ Sửa chốt sổ</button>' +
+          '    <button type="button" class="btn btn-primary btn-sm owner-batch-close-btn" data-action="owner-open-batch-close-day" data-date="' + utils.escapeHTML(d) + '">✓ Chốt sổ ngày</button>' +
+          '    <button type="button" class="btn btn-outline btn-sm owner-batch-undo-btn" data-action="owner-open-batch-undo-close-day" data-date="' + utils.escapeHTML(d) + '">↩️ Sửa chốt sổ</button>' +
           '    <button type="button" class="btn btn-outline btn-sm owner-batch-export-png-btn" data-action="export-salon-day-png" data-date="' + utils.escapeHTML(d) + '" title="Xuất ảnh PNG Chốt sổ tổng ngày">Ảnh chốt ngày</button>' +
           '  </div>' +
           '</div>' +
@@ -25150,6 +25150,329 @@
     return Boolean(rec && rec.isClosed === true);
   }
 
+  function getSalonDayClosingContext(workDate) {
+    const salonToday = typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO();
+    const dateISO =
+      workDate && utils.parseISODate(workDate)
+        ? workDate
+        : uiState.dailyDate && utils.parseISODate(uiState.dailyDate)
+          ? uiState.dailyDate
+          : salonToday;
+    const salonId = typeof getActiveSalonIdForLogo === 'function' ? getActiveSalonIdForLogo() : 'default';
+    const activeEmps = getActiveEmployees();
+    const staffDayList = Array.isArray(state && state.staffDayEntries) ? state.staffDayEntries : [];
+    const closedEmps = [];
+    const unclosedEmps = [];
+    activeEmps.forEach(function (emp) {
+      const closed = staffDayList.some(function (r) {
+        if (!r || String(r.employeeId || '') !== String(emp.id) || String(r.date || '') !== dateISO) return false;
+        const recSid = String(r.salonId || r.salon_id || '').trim();
+        if (recSid && recSid !== salonId) return false;
+        return r.isClosed === true;
+      });
+      if (closed) closedEmps.push(emp);
+      else unclosedEmps.push(emp);
+    });
+    const closedNames = closedEmps.map(function (emp) {
+      return String(emp.name || 'Nhân viên').trim() || 'Nhân viên';
+    });
+    const unclosedNames = unclosedEmps.map(function (emp) {
+      return String(emp.name || 'Nhân viên').trim() || 'Nhân viên';
+    });
+    return {
+      salonId: salonId,
+      dateISO: dateISO,
+      salonToday: salonToday,
+      activeEmps: activeEmps,
+      closedEmps: closedEmps,
+      closedNames: closedNames,
+      unclosedEmps: unclosedEmps,
+      unclosedNames: unclosedNames
+    };
+  }
+
+  function buildSalonDayExportPayload(dateISO, unclosedNames, closedNames) {
+    const safeUnclosed = Array.isArray(unclosedNames) ? unclosedNames : [];
+    const safeClosed = Array.isArray(closedNames) ? closedNames : [];
+    const salonId = typeof getActiveSalonIdForLogo === 'function' ? getActiveSalonIdForLogo() : 'default';
+    const empRows = getActiveEmployees().map(function (emp) {
+      const de = (Array.isArray(state && state.dailyEntries) ? state.dailyEntries : []).find(function (e) {
+        return e && String(e.employeeId || '') === String(emp.id) && String(e.date || '') === dateISO;
+      });
+      const cash = de && !de.isOffDay ? Math.max(0, Math.trunc(Number(de.cash) || 0)) : 0;
+      const card = de && !de.isOffDay ? Math.max(0, Math.trunc(Number(de.card) || 0)) : 0;
+      const rev = de && !de.isOffDay ? Math.max(0, Math.trunc(Number(de.revenue) || (cash + card))) : 0;
+      const tip = de && !de.isOffDay ? Math.max(0, Math.trunc(Number(de.tip) || 0)) : 0;
+      return { name: emp.name, cash: cash, card: card, revenue: rev, tip: tip };
+    });
+    const finDay = getSalonDayFinance(dateISO);
+    const empCashSum = empRows.reduce(function (s, r) { return s + r.cash; }, 0);
+    const empCardSum = empRows.reduce(function (s, r) { return s + r.card; }, 0);
+    const empRevSum = empRows.reduce(function (s, r) { return s + r.revenue; }, 0);
+    const empTipSum = empRows.reduce(function (s, r) { return s + r.tip; }, 0);
+    const dayExpList = (state && state.salonDailyExpenses && Array.isArray(state.salonDailyExpenses[dateISO])) ? state.salonDailyExpenses[dateISO] : [];
+    const dayExpSum = dayExpList.reduce(function (s, x) { return s + Math.max(0, Math.trunc(Number(x && x.amount) || 0)); }, 0);
+    const cashVal = finDay && finDay.cash !== null ? finDay.cash : empCashSum;
+    const cardVal = finDay && finDay.card !== null ? finDay.card : empCardSum;
+    return {
+      salonId: salonId,
+      salonName: typeof getAppName === 'function' ? getAppName() : 'Salon',
+      dateISO: dateISO,
+      totalRevenue: empRevSum,
+      totalCash: cashVal,
+      totalCard: cardVal,
+      totalTip: empTipSum,
+      totalExpenses: dayExpSum,
+      cashRemaining: cashVal - dayExpSum,
+      employees: empRows,
+      isFullClose: safeUnclosed.length === 0,
+      unclosedNames: safeUnclosed,
+      closedNames: safeClosed
+    };
+  }
+
+  function runExportSalonDayPNG(dateISO, unclosedNames, closedNames) {
+    if (!App.exporter || typeof App.exporter.exportSalonDayClosePNG !== 'function') {
+      utils.showToast('Chưa sẵn sàng tính năng xuất ảnh chốt ngày.', 'warning');
+      return Promise.resolve({ ok: false });
+    }
+    return App.exporter.exportSalonDayClosePNG(buildSalonDayExportPayload(dateISO, unclosedNames, closedNames)).then(function (res) {
+      if (res && res.ok) {
+        if (!res.shared) {
+          utils.showToast('Đã lưu ảnh chốt ngày: ' + (res.fileName || 'chot-so-tong-ngay.png'), 'success');
+        }
+      } else {
+        utils.showToast((res && res.error) || 'Không thể xuất ảnh chốt ngày lúc này.', 'warning');
+      }
+      return res;
+    });
+  }
+
+  function openSaveSalonDayPngModal(opts) {
+    const o = opts || {};
+    const dateISO = String(o.dateISO || '').trim() || utils.todayISO();
+    const dateLabel = utils.formatDateVN(dateISO) || dateISO;
+    const unclosedNames = Array.isArray(o.unclosedNames) ? o.unclosedNames : [];
+    const closedNames = Array.isArray(o.closedNames) ? o.closedNames : [];
+    const isFullClose = typeof o.isFullClose === 'boolean' ? o.isFullClose : unclosedNames.length === 0;
+    const title = isFullClose
+      ? '✅ Đã chốt sổ ngày (' + dateLabel + ')'
+      : '🖼️ Lưu ảnh chốt ngày (' + dateLabel + ')';
+    const backupNoteHTML =
+      '<p class="mb-0 small text-muted" style="line-height:1.5">💡 Nên lưu ảnh về máy để dự phòng, phòng khi ứng dụng gặp lỗi vẫn có căn cứ đối chiếu sổ sách.</p>';
+    const bodyHTML = isFullClose
+      ? '<p class="mb-2" style="line-height:1.5">Tất cả nhân viên đã chốt sổ ngày <strong>' + utils.escapeHTML(dateLabel) + '</strong>.</p>' +
+        backupNoteHTML
+      : '<p class="mb-2">Nhấn <strong>Lưu ảnh</strong> để tải file <strong>PNG</strong> bảng chốt sổ ngày <strong>' + utils.escapeHTML(dateLabel) + '</strong>.</p>' +
+        '<p class="close-day-warning-text small text-muted mb-2">Trên ảnh PNG sẽ ghi rõ nhân viên chưa chốt sổ ngày: <span class="close-day-unclosed-inline">' +
+        utils.escapeHTML(unclosedNames.join(', ')) +
+        '</span></p>' +
+        backupNoteHTML;
+    openModal({
+      title: title,
+      bodyHTML: bodyHTML,
+      buttons: [
+        { label: 'Đóng', className: 'btn-outline' },
+        {
+          label: 'Lưu ảnh',
+          className: 'btn-primary',
+          onClick: async function (close, _bodyEl, btnEl) {
+            if (btnEl) btnEl.disabled = true;
+            try {
+              const res = await runExportSalonDayPNG(dateISO, isFullClose ? [] : unclosedNames, closedNames);
+              if (res && res.ok) {
+                close();
+              }
+            } finally {
+              if (btnEl) btnEl.disabled = false;
+            }
+          }
+        }
+      ]
+    });
+  }
+
+  function openOwnerBatchCloseDayModal(workDate) {
+    const ctx = getSalonDayClosingContext(workDate);
+    if (!ctx.activeEmps.length) {
+      utils.showToast('Chưa có nhân viên đang hoạt động.', 'warning');
+      return;
+    }
+    const unclosedSet = new Set(ctx.unclosedEmps.map(function (e) { return String(e.id || ''); }));
+    const listHTML =
+      '<div class="close-day-emp-list">' +
+      ctx.activeEmps
+        .map(function (emp) {
+          const empId = String(emp.id || '');
+          const isUnclosed = unclosedSet.has(empId);
+          const empName = String(emp.name || 'Nhân viên').trim() || 'Nhân viên';
+          return (
+            '<div class="close-day-emp-row' + (isUnclosed ? ' is-unclosed' : '') + '">' +
+            '  <div class="close-day-emp-main">' +
+            '    <span class="close-day-emp-name">' + utils.escapeHTML(empName) + '</span>' +
+            '    <span class="close-day-emp-status">' + (isUnclosed ? '⚠️ Chưa chốt sổ ngày' : '✓ Đã chốt sổ ngày') + '</span>' +
+            '  </div>' +
+            (isUnclosed
+              ? '  <button type="button" class="btn btn-xs btn-primary close-day-emp-btn" data-close-emp-id="' + utils.escapeHTML(empId) + '">Chốt sổ</button>'
+              : '') +
+            '</div>'
+          );
+        })
+        .join('') +
+      '</div>';
+    openModal({
+      title: '✓ Chốt sổ ngày (' + utils.formatDateVN(ctx.dateISO) + ')',
+      bodyHTML:
+        '<p class="small text-muted mb-2">Danh sách nhân viên ngày <strong>' + utils.escapeHTML(utils.formatDateVN(ctx.dateISO)) + '</strong>:</p>' +
+        listHTML,
+      onMount: function (bodyEl) {
+        const listEl = bodyEl.querySelector('.close-day-emp-list');
+        if (!listEl) return;
+        listEl.addEventListener('click', function (ev) {
+          const btn = ev.target && ev.target.closest ? ev.target.closest('[data-close-emp-id]') : null;
+          if (!btn) return;
+          const targetEmpId = String(btn.getAttribute('data-close-emp-id') || '').trim();
+          const targetEmp = getEmployee(targetEmpId);
+          if (!targetEmp) return;
+          const targetName = String(targetEmp.name || 'Nhân viên').trim() || 'Nhân viên';
+          openModal({
+            title: '✓ Xác nhận chốt sổ hộ',
+            bodyHTML:
+              '<p class="mb-0">Bạn sẽ chốt sổ thay cho nhân viên <strong>' + utils.escapeHTML(targetName) + '</strong>.</p>',
+            buttons: [
+              {
+                label: 'Hủy',
+                className: 'btn-outline',
+                onClick: function (closeConfirm) {
+                  closeConfirm();
+                  openOwnerBatchCloseDayModal(ctx.dateISO);
+                }
+              },
+              {
+                label: 'Xác nhận',
+                className: 'btn-primary',
+                onClick: async function (closeConfirm, _confirmBody, confirmBtnEl) {
+                  if (confirmBtnEl) confirmBtnEl.disabled = true;
+                  try {
+                    const unlocked = await ensureDateUnlocked(targetEmp.id, ctx.dateISO);
+                    if (!unlocked) return;
+                    const prevRec = getStaffDayRecord(targetEmp.id, ctx.dateISO);
+                    if (prevRec && prevRec.isClosed === true) {
+                      utils.showToast('Nhân viên ' + targetName + ' đã chốt sổ ngày này rồi.', 'info');
+                      closeConfirm();
+                      openOwnerBatchCloseDayModal(ctx.dateISO);
+                      return;
+                    }
+                    const nextRec = Object.assign(
+                      {
+                        id: (prevRec && prevRec.id) || ('sde_' + targetEmp.id + '_' + ctx.dateISO),
+                        employeeId: targetEmp.id,
+                        date: ctx.dateISO,
+                        salonId: ctx.salonId,
+                        items: [],
+                        advanceAmount: 0,
+                        advanceTime: '',
+                        note: ''
+                      },
+                      prevRec || {},
+                      {
+                        salonId: (prevRec && prevRec.salonId) || ctx.salonId,
+                        isClosed: true,
+                        closedAt: getNowHHMM(),
+                        closedByOwner: true,
+                        unlockRequested: false,
+                        unlockRequestedAt: '',
+                        reopenedFromClose: false,
+                        closeCount: Math.max(0, Math.trunc(Number(prevRec && prevRec.closeCount) || 0)) + 1
+                      }
+                    );
+                    state.staffDayEntries = (Array.isArray(state.staffDayEntries) ? state.staffDayEntries : [])
+                      .filter(function (x) {
+                        return !(x && String(x.employeeId || '') === String(targetEmp.id) && String(x.date || '') === ctx.dateISO);
+                      })
+                      .concat([nextRec]);
+                    recalcDailyEntryFromStaffDayRecord(targetEmp.id, ctx.dateISO);
+                    syncSalonFinanceFromDailyEntries(state, ctx.dateISO);
+                    if (App.supabaseSync && typeof App.supabaseSync.markPendingAffectedEmployee === 'function') {
+                      App.supabaseSync.markPendingAffectedEmployee(ctx.dateISO, targetEmp.id);
+                    }
+                    storage.saveStateRaw(state);
+                    renderAll();
+                    if (App.supabaseSync && typeof App.supabaseSync.flushPendingSync === 'function') {
+                      try {
+                        await App.supabaseSync.flushPendingSync(state);
+                      } catch (syncErr) { /* ignore */ }
+                    }
+                    closeConfirm();
+                    utils.showToast('Đã chốt sổ thay cho nhân viên ' + targetName + '.', 'success');
+                    openOwnerBatchCloseDayModal(ctx.dateISO);
+                  } finally {
+                    if (confirmBtnEl) confirmBtnEl.disabled = false;
+                  }
+                }
+              }
+            ]
+          });
+        });
+      },
+      buttons: [
+        { label: 'Thoát', className: 'btn-outline' },
+        {
+          label: 'Xác nhận chốt sổ',
+          className: 'btn-primary',
+          onClick: function (close) {
+            close();
+            if (!ctx.unclosedEmps.length) {
+              openSaveSalonDayPngModal({
+                dateISO: ctx.dateISO,
+                unclosedNames: [],
+                closedNames: ctx.closedNames,
+                isFullClose: true
+              });
+              return;
+            }
+            openModal({
+              title: '⚠️ Cảnh báo chưa chốt sổ ngày (' + utils.formatDateVN(ctx.dateISO) + ')',
+              bodyHTML:
+                '<p class="close-day-warning-text">Hiện còn nhân viên <span class="close-day-unclosed-inline">' +
+                utils.escapeHTML(ctx.unclosedNames.join(', ')) +
+                '</span> chưa chốt sổ ngày. Nếu xác nhận lúc này, phiếu chốt sổ sẽ thiếu xác nhận của nhân viên đó nên dữ liệu có thể chưa chính xác.</p>',
+              buttons: [
+                { label: 'Thoát', className: 'btn-outline' },
+                {
+                  label: 'Xác nhận chốt sổ',
+                  className: 'btn-primary',
+                  onClick: async function (closeWarn, _bodyEl, btnEl) {
+                    if (btnEl) btnEl.disabled = true;
+                    try {
+                      syncSalonFinanceFromDailyEntries(state, ctx.dateISO);
+                      storage.saveStateRaw(state);
+                      renderAll();
+                      if (App.supabaseSync && typeof App.supabaseSync.flushPendingSync === 'function') {
+                        try {
+                          await App.supabaseSync.flushPendingSync(state);
+                        } catch (syncErr) { /* ignore */ }
+                      }
+                      closeWarn();
+                      openSaveSalonDayPngModal({
+                        dateISO: ctx.dateISO,
+                        unclosedNames: ctx.unclosedNames,
+                        closedNames: ctx.closedNames,
+                        isFullClose: false
+                      });
+                    } finally {
+                      if (btnEl) btnEl.disabled = false;
+                    }
+                  }
+                }
+              ]
+            });
+          }
+        }
+      ]
+    });
+  }
+
   function getPrevISODate(dateISO) {
     try {
       const p = String(dateISO || '').split('-');
@@ -35960,109 +36283,11 @@
           return;
         }
         if (action === 'owner-open-batch-close-day') {
-          const todayISO = typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO();
-          const activeEmps = getActiveEmployees();
-          const gridHTML = activeEmps.length
-            ? '<div class="owner-batch-emp-grid">' +
-              activeEmps
-                .map(function (emp) {
-                  const closed = isTodayStaffDayClosed(emp.id, todayISO);
-                  if (closed) {
-                    return (
-                      '<div class="owner-batch-emp-item is-done" title="Đã chốt sổ ngày hôm nay">' +
-                      '  <span class="overview-today-closed-tick">✓</span>' +
-                      '  <span class="owner-batch-emp-name">' + utils.escapeHTML(emp.name || 'Nhân viên') + '</span>' +
-                      '</div>'
-                    );
-                  }
-                  return (
-                    '<label class="owner-batch-emp-item">' +
-                    '  <input type="checkbox" class="owner-batch-close-cb" value="' + utils.escapeHTML(emp.id) + '" />' +
-                    '  <span class="owner-batch-emp-name">' + utils.escapeHTML(emp.name || 'Nhân viên') + '</span>' +
-                    '</label>'
-                  );
-                })
-                .join('') +
-              '</div>'
-            : '<p class="small text-muted mb-0">Chưa có nhân viên đang hoạt động.</p>';
-          openModal({
-            title: '✓ Chốt sổ ngày (' + utils.formatDateVN(todayISO) + ')',
-            bodyHTML:
-              '<p class="small text-muted mb-2">Chọn các nhân viên chưa chốt sổ để chốt sổ hộ ngày hôm nay (nhân viên đã chốt sổ có dấu ✓ và không cần chọn).</p>' +
-              gridHTML,
-            buttons: [
-              { label: 'Hủy', className: 'btn-outline' },
-              {
-                label: '✓ Đồng ý',
-                className: 'btn-primary',
-                onClick: async function (close, bodyEl) {
-                  const checkedIds = Array.from(bodyEl.querySelectorAll('.owner-batch-close-cb:checked')).map(function (cb) {
-                    return String(cb.value || '').trim();
-                  }).filter(Boolean);
-                  if (!checkedIds.length) {
-                    utils.showToast('Vui lòng chọn ít nhất 1 nhân viên chưa chốt sổ.', 'warning');
-                    return;
-                  }
-                  const unlocked = await ensureDateUnlocked(checkedIds[0], todayISO);
-                  if (!unlocked) return;
-                  const nowISO = new Date().toISOString();
-                  let closedCount = 0;
-                  checkedIds.forEach(function (empId) {
-                    const emp = getEmployee(empId);
-                    if (!emp) return;
-                    const prevRec = getStaffDayRecord(emp.id, todayISO);
-                    if (prevRec && prevRec.isClosed) return;
-                    const nextRec = Object.assign(
-                      {
-                        id: (prevRec && prevRec.id) || ('sday_' + emp.id + '_' + todayISO),
-                        employeeId: emp.id,
-                        date: todayISO,
-                        items: [],
-                        advanceAmount: 0,
-                        note: ''
-                      },
-                      prevRec || {},
-                      {
-                        isClosed: true,
-                        closedAt: nowISO,
-                        closedByOwner: true,
-                        unlockRequested: false,
-                        unlockRequestedAt: '',
-                        closeCount: Math.max(0, Math.trunc(Number(prevRec && prevRec.closeCount) || 0)) + 1
-                      }
-                    );
-                    state.staffDayEntries = (Array.isArray(state.staffDayEntries) ? state.staffDayEntries : [])
-                      .filter(function (x) {
-                        return !(x && String(x.employeeId || '') === String(emp.id) && String(x.date || '') === todayISO);
-                      })
-                      .concat([nextRec]);
-                    recalcDailyEntryFromStaffDayRecord(emp.id, todayISO);
-                    if (App.supabaseSync && typeof App.supabaseSync.markPendingAffectedEmployee === 'function') {
-                      App.supabaseSync.markPendingAffectedEmployee(todayISO, emp.id);
-                    }
-                    closedCount += 1;
-                  });
-                  if (!closedCount) {
-                    utils.showToast('Các nhân viên đã chọn đều đã chốt sổ.', 'info');
-                    close();
-                    return;
-                  }
-                  syncSalonFinanceFromDailyEntries(state, todayISO);
-                  storage.saveStateRaw(state);
-                  close();
-                  renderAll();
-                  if (App.supabaseSync && typeof App.supabaseSync.flushPendingSync === 'function') {
-                    await App.supabaseSync.flushPendingSync(state);
-                  }
-                  utils.showToast('Đã chốt sổ ngày cho ' + closedCount + ' nhân viên.', 'success');
-                }
-              }
-            ]
-          });
+          openOwnerBatchCloseDayModal(actEl.getAttribute('data-date'));
           return;
         }
         if (action === 'owner-open-batch-undo-close-day') {
-          const todayISO = typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO();
+          const todayISO = actEl.getAttribute('data-date') || uiState.dailyDate || (typeof utils.salonTodayISO === 'function' ? utils.salonTodayISO() : utils.todayISO());
           const closedEmps = getActiveEmployees().filter(function (emp) {
             return isTodayStaffDayClosed(emp.id, todayISO);
           });
@@ -36975,56 +37200,50 @@
           return;
         }
         if (action === 'export-salon-day-png') {
-          const dISO = actEl.getAttribute('data-date') || uiState.dailyDate || utils.todayISO();
           if (!App.exporter || typeof App.exporter.exportSalonDayClosePNG !== 'function') {
             utils.showToast('Chưa sẵn sàng tính năng xuất ảnh chốt ngày.', 'warning');
             return;
           }
-          const empRows = getActiveEmployees().map(function (emp) {
-            const de = (Array.isArray(state && state.dailyEntries) ? state.dailyEntries : []).find(function (e) {
-              return e && String(e.employeeId || '') === String(emp.id) && String(e.date || '') === dISO;
+          const ctx = getSalonDayClosingContext(actEl.getAttribute('data-date'));
+          if (ctx.activeEmps.length > 0 && ctx.unclosedEmps.length > 0) {
+            openModal({
+              title: '⚠️ Cảnh báo chưa chốt sổ ngày (' + utils.formatDateVN(ctx.dateISO) + ')',
+              bodyHTML:
+                '<p class="close-day-warning-text">Hiện còn nhân viên <span class="close-day-unclosed-inline">' +
+                utils.escapeHTML(ctx.unclosedNames.join(', ')) +
+                '</span> chưa chốt sổ ngày, dữ liệu có thể không chính xác.</p>',
+              buttons: [
+                { label: 'Thoát', className: 'btn-outline' },
+                {
+                  label: 'Lưu',
+                  className: 'btn-primary',
+                  onClick: async function (close, _bodyEl, btnEl) {
+                    if (btnEl) btnEl.disabled = true;
+                    try {
+                      const res = await runExportSalonDayPNG(ctx.dateISO, ctx.unclosedNames, ctx.closedNames);
+                      if (res && res.ok) {
+                        close();
+                      }
+                    } finally {
+                      if (btnEl) btnEl.disabled = false;
+                    }
+                  }
+                }
+              ]
             });
-            const cash = de && !de.isOffDay ? Math.max(0, Math.trunc(Number(de.cash) || 0)) : 0;
-            const card = de && !de.isOffDay ? Math.max(0, Math.trunc(Number(de.card) || 0)) : 0;
-            const rev = de && !de.isOffDay ? Math.max(0, Math.trunc(Number(de.revenue) || (cash + card))) : 0;
-            const tip = de && !de.isOffDay ? Math.max(0, Math.trunc(Number(de.tip) || 0)) : 0;
-            return { name: emp.name, cash: cash, card: card, revenue: rev, tip: tip };
-          });
-          const hasAnyClosedStaff = (Array.isArray(state && state.staffDayEntries) ? state.staffDayEntries : []).some(function (r) {
-            return r && String(r.date || '') === dISO && r.isClosed === true;
-          });
-          const finDay = getSalonDayFinance(dISO);
-          const empCashSum = empRows.reduce(function (s, r) { return s + r.cash; }, 0);
-          const empCardSum = empRows.reduce(function (s, r) { return s + r.card; }, 0);
-          const empRevSum = empRows.reduce(function (s, r) { return s + r.revenue; }, 0);
-          const empTipSum = empRows.reduce(function (s, r) { return s + r.tip; }, 0);
-          const dayExpList = (state && state.salonDailyExpenses && Array.isArray(state.salonDailyExpenses[dISO])) ? state.salonDailyExpenses[dISO] : [];
-          const dayExpSum = dayExpList.reduce(function (s, x) { return s + Math.max(0, Math.trunc(Number(x && x.amount) || 0)); }, 0);
-          const cashVal = finDay && finDay.cash !== null ? finDay.cash : empCashSum;
-          const cardVal = finDay && finDay.card !== null ? finDay.card : empCardSum;
-          if (!hasAnyClosedStaff && empRevSum === 0 && cashVal === 0 && cardVal === 0 && empTipSum === 0 && dayExpSum === 0) {
-            utils.showToast('Ngày ' + (utils.formatDateVN(dISO) || dISO) + ' chưa có dữ liệu chốt sổ để xuất ảnh.', 'info');
             return;
           }
-          App.exporter.exportSalonDayClosePNG({
-            salonName: typeof getAppName === 'function' ? getAppName() : 'Salon',
-            dateISO: dISO,
-            totalRevenue: empRevSum,
-            totalCash: cashVal,
-            totalCard: cardVal,
-            totalTip: empTipSum,
-            totalExpenses: dayExpSum,
-            cashRemaining: cashVal - dayExpSum,
-            employees: empRows
-          }).then(function (res) {
-            if (res && res.ok) {
-              if (!res.shared) {
-                utils.showToast('Đã lưu ảnh chốt ngày: ' + (res.fileName || 'chot-so-tong-ngay.png'), 'success');
-              }
-            } else {
-              utils.showToast((res && res.error) || 'Không thể xuất ảnh chốt ngày lúc này.', 'warning');
-            }
+          const payload = buildSalonDayExportPayload(ctx.dateISO, [], ctx.closedNames);
+          const hasAnyClosedStaff = (Array.isArray(state && state.staffDayEntries) ? state.staffDayEntries : []).some(function (r) {
+            if (!r || String(r.date || '') !== ctx.dateISO || r.isClosed !== true) return false;
+            const recSid = String(r.salonId || r.salon_id || '').trim();
+            return !recSid || recSid === ctx.salonId;
           });
+          if (!hasAnyClosedStaff && payload.totalRevenue === 0 && payload.totalCash === 0 && payload.totalCard === 0 && payload.totalTip === 0 && payload.totalExpenses === 0) {
+            utils.showToast('Ngày ' + (utils.formatDateVN(ctx.dateISO) || ctx.dateISO) + ' chưa có dữ liệu chốt sổ để xuất ảnh.', 'info');
+            return;
+          }
+          runExportSalonDayPNG(ctx.dateISO, [], ctx.closedNames);
           return;
         }
         if (action === 'export-salon-period-csv') {

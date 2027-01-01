@@ -3006,6 +3006,80 @@ body.is-staff-manager .emp-portal-tabs-bar {
   min-width: 0;
 }
 
+.close-day-emp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 46vh;
+  overflow-y: auto;
+}
+
+.close-day-emp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface, #ffffff);
+  font-size: 13px;
+}
+
+.close-day-emp-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.close-day-emp-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.close-day-emp-row.is-unclosed {
+  background: #fffbeb;
+  border-color: #fcd34d;
+}
+
+.close-day-emp-name {
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.close-day-emp-status {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  color: var(--muted, #64748b);
+}
+
+.close-day-emp-row.is-unclosed .close-day-emp-status {
+  color: #b45309;
+}
+
+.close-day-warning-text {
+  margin: 0;
+  line-height: 1.5;
+  max-height: 40vh;
+  overflow-y: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.close-day-unclosed-inline {
+  font-weight: 700;
+  color: #b45309;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 .notif-bell-btn {
   position: relative;
   display: inline-flex;
