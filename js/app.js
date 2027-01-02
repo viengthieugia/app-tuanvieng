@@ -13969,8 +13969,13 @@
           : fin.totalSalonCash > 0
           ? 'TM trên lịch: ' + utils.formatPLN(fin.totalSalonCash, true) + ' (chưa bấm thu)'
           : 'Chưa có lần thu tiền mặt nào';
-      const mgrRaceSummaries = getActiveEmployees().map(function (emp) {
-        return calc.getActivePeriodSummary(emp, state);
+      const mgrTodayParts = todayISOMgr.split('-');
+      const mgrRaceYear = parseInt(mgrTodayParts[0], 10) || s.year;
+      const mgrRaceMonth = parseInt(mgrTodayParts[1], 10) || s.month;
+      const mgrMonthData = calc.getMonthlySummariesForMonth(mgrRaceYear, mgrRaceMonth, state);
+      const mgrActiveIdSet = new Set(getActiveEmployees().map(function (e) { return String(e.id); }));
+      const mgrRaceSummaries = (Array.isArray(mgrMonthData && mgrMonthData.summaries) ? mgrMonthData.summaries : []).filter(function (item) {
+        return item && mgrActiveIdSet.has(String(item.employeeId || ''));
       });
       if (typeof console !== 'undefined' && console.info) {
         console.info('[SalaryRace:Manager]', mgrRaceSummaries.map(function (m) {
@@ -27193,7 +27198,7 @@
 
       '<div class="card mb-3">' +
       '  <div class="summary-line mb-2">' +
-      '    <h3 class="card-title">💸 Ứng lương' + (rec.advanceTime ? ' <span class="small text-muted" style="font-weight:400;">(' + utils.escapeHTML(rec.advanceTime) + ')</span>' : '') + '</h3>' +
+      '    <h3 class="card-title">💸 Bạn đang thiếu tiền? Ứng lương ngay.' + (rec.advanceTime ? ' <span class="small text-muted" style="font-weight:400;">(' + utils.escapeHTML(rec.advanceTime) + ')</span>' : '') + '</h3>' +
       '    <strong class="money text-warning">' + utils.formatPLN(totals.advanceAmount, true) + '</strong>' +
       '  </div>' +
       (canSaveToday
@@ -41699,6 +41704,7 @@
       );
       if (staffFreshLogin) {
         uiState.empPortalTab = 'daily_log';
+        uiState.employeePortalMonth = utils.todayISO().slice(0, 7);
         saveStaffPortalTab('daily_log', authState, staffEmpId);
       } else {
         uiState.empPortalTab = loadSavedStaffPortalTab(authState, staffEmpId);
@@ -42247,6 +42253,7 @@
             uiState.dailyDate = todayIsoReset;
             uiState.salonYear = parseInt(todayPartsReset[0], 10);
             uiState.salonMonth = parseInt(todayPartsReset[1], 10);
+            uiState.employeePortalMonth = todayIsoReset.slice(0, 7);
             uiState.dailySelectedEmpId = '';
             uiState.mgrBackupEmpId = '';
             uiState.overviewTodayDetailEmpId = '';
