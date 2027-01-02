@@ -4804,8 +4804,6 @@
             isClosed: isClosed,
             hasEntry: hasStaffItems || hasDailyActivity || isClosed
           };
-        }).filter(function (r) {
-          return r.amount > 0 || r.hasEntry;
         });
         const isExpanded = Boolean(uiState.overviewTodayDetailExpanded);
         const visibleRows = isExpanded ? todayEmpRows : todayEmpRows.length > 4 ? todayEmpRows.slice(0, 4) : todayEmpRows;
@@ -4848,9 +4846,10 @@
               buildQuickEmpDayStatCardHTML(todayEmps, todayISO, {
                 openId: selectedEmpId,
                 closeAction: 'close-overview-today-emp-stat',
+                detailAction: 'overview-open-today-emp-items',
                 cardId: 'overview-today-emp-stat-card'
               })
-            : '  <div class="small text-muted">Chưa có nhân viên nào ghi sổ hôm nay.</div>') +
+            : '  <div class="small text-muted">Chưa có nhân viên đang hoạt động.</div>') +
           (hasMore
             ? '  <div class="overview-today-detail-footer">' +
               '    <button type="button" class="btn btn-outline btn-xs" data-action="toggle-overview-today-detail">' +
@@ -4858,7 +4857,8 @@
               '</button>' +
               '  </div>'
             : '') +
-          '</div>'
+          '</div>' +
+          buildOverviewMonthDaysDetailHTML(ovYear, ovMonth, todayISO)
         );
       })() +
 
@@ -9551,6 +9551,179 @@
     };
   }
 
+  function openOverviewTodayEmpItemsModal(empId, dateISO) {
+    const emp = getEmployee(empId);
+    if (!emp) return;
+    const dISO = dateISO && utils.parseISODate(dateISO) ? dateISO : utils.todayISO();
+    const supaAuth = App.supabaseSync ? App.supabaseSync.authState : null;
+    const curSalonId = String((supaAuth && supaAuth.activeSalonId) || 'default').trim() || 'default';
+    const dayRec = (Array.isArray(state && state.staffDayEntries) ? state.staffDayEntries : []).find(function (r) {
+      if (!r || String(r.employeeId || '') !== String(emp.id) || String(r.date || '') !== dISO) return false;
+      if (r.salonId && String(r.salonId).trim() !== curSalonId) return false;
+      return true;
+    }) || null;
+    const items = dayRec && Array.isArray(dayRec.items) ? dayRec.items.slice().reverse() : [];
+    const breakdown = computeEmployeeDayBreakdown(emp.id, dISO);
+
+    const listHTML = items.length
+      ? '<div class="overview-emp-items-list">' +
+        items
+          .map(function (it, idx) {
+            if (!it) return '';
+            const pmLabel = it.paymentMethod === 'card' ? 'CK/Thẻ' : 'TM';
+            const tipPmLabel = it.tipPaymentMethod === 'card' ? 'CK/Thẻ' : 'TM';
+            const tipVal = Math.max(0, Math.trunc(Number(it.tip) || 0));
+            const amtVal = Math.max(0, Math.trunc(Number(it.amount) || 0));
+            const custNote = it.customerNote ? String(it.customerNote).trim() : '';
+            return (
+              '<div class="staff-log-item-card">' +
+              '  <div class="small fw-bold">' +
+              (idx + 1) + '. ' + utils.escapeHTML(it.service || 'Dịch vụ') +
+              ' · ' + pmLabel +
+              (it.createdAt ? ' <span class="text-muted">(' + utils.escapeHTML(it.createdAt) + ')</span>' : '') +
+              '  </div>' +
+              '  <div>' +
+              '    <span class="staff-log-amt-current money">' + utils.formatPLN(amtVal, true) + '</span>' +
+              (tipVal > 0 ? ' <span class="badge badge-success">+Tip ' + utils.formatPLN(tipVal, true) + ' (' + tipPmLabel + ')</span>' : '') +
+              '  </div>' +
+              (custNote ? '<div class="small text-muted mt-1">📝 ' + utils.escapeHTML(custNote) + '</div>' : '') +
+              '</div>'
+            );
+          })
+          .join('') +
+        '</div>'
+      : '<div class="small text-muted">' +
+        'Chưa có phiếu ghi sổ trong ngày ' + utils.escapeHTML(utils.formatDateVN(dISO)) + '.' +
+        (breakdown.totalRevenue > 0
+          ? ' (Tổng nhập thủ công: <strong class="money">' + utils.formatPLN(breakdown.totalRevenue, true) + '</strong>)'
+          : '') +
+        '</div>';
+
+    openModal({
+      title: '📋 Chi tiết phiếu — ' + utils.escapeHTML(emp.name) + ' (' + utils.formatDateVN(dISO) + ')',
+      bodyHTML:
+        '<div class="payslip-summary-box mb-2">' +
+        '  <div class="summary-line"><span>Tổng doanh thu</span><strong class="money text-primary">' + utils.formatPLN(breakdown.totalRevenue, true) + '</strong></div>' +
+        '  <div class="summary-line"><span>TM / Thẻ</span><strong class="money">' + utils.formatPLN(breakdown.totalCash, true) + ' / ' + utils.formatPLN(breakdown.totalCard, true) + '</strong></div>' +
+        '</div>' +
+        listHTML,
+      buttons: [{ label: 'Đóng', className: 'btn-primary' }]
+    });
+  }
+
+  function buildOverviewMonthDaysDetailHTML(ovYear, ovMonth, todayISO) {
+    const supaAuth = App.supabaseSync ? App.supabaseSync.authState : null;
+    const curSalonId = String((supaAuth && supaAuth.activeSalonId) || 'default').trim() || 'default';
+    const ym = ovYear + '-' + (ovMonth < 10 ? '0' + ovMonth : String(ovMonth));
+    const curYm = todayISO.slice(0, 7);
+    const daysInMonth = new Date(ovYear, ovMonth, 0).getDate();
+    let maxDay = 0;
+    if (ym < curYm) {
+      maxDay = daysInMonth;
+    } else if (ym === curYm) {
+      maxDay = Math.min(daysInMonth, Math.max(1, parseInt(todayISO.slice(8, 10), 10) || 1));
+    }
+
+    const activeEmps = getActiveEmployees();
+    const allEmps = Array.isArray(state && state.employees) ? state.employees : [];
+    const activeIds = new Set(activeEmps.map(function (e) { return String(e.id); }));
+    const orderedEmps = activeEmps.concat(
+      allEmps.filter(function (e) { return e && !activeIds.has(String(e.id)); })
+    );
+
+    const dayDates = [];
+    for (let day = maxDay; day >= 1; day--) {
+      const dStr = day < 10 ? '0' + day : String(day);
+      dayDates.push(ym + '-' + dStr);
+    }
+
+    if (ym > curYm) {
+      const futureSet = new Set();
+      (Array.isArray(state && state.dailyEntries) ? state.dailyEntries : []).forEach(function (de) {
+        if (!de || !de.date || de.isOffDay) return;
+        if (de.salonId && String(de.salonId).trim() !== curSalonId) return;
+        if (String(de.date).startsWith(ym + '-')) futureSet.add(String(de.date));
+      });
+      (Array.isArray(state && state.staffDayEntries) ? state.staffDayEntries : []).forEach(function (r) {
+        if (!r || !r.date || !Array.isArray(r.items) || !r.items.length) return;
+        if (r.salonId && String(r.salonId).trim() !== curSalonId) return;
+        if (String(r.date).startsWith(ym + '-')) futureSet.add(String(r.date));
+      });
+      Array.from(futureSet).sort().reverse().forEach(function (d) { dayDates.push(d); });
+    }
+
+    const rows = dayDates.map(function (dISO) {
+      let dayTotal = 0;
+      const empParts = [];
+      orderedEmps.forEach(function (emp) {
+        const b = computeEmployeeDayBreakdown(emp.id, dISO);
+        if (b.totalRevenue > 0) {
+          dayTotal += b.totalRevenue;
+          empParts.push({ name: emp.name || 'Nhân viên', amount: b.totalRevenue });
+        }
+      });
+      return {
+        dateISO: dISO,
+        isToday: dISO === todayISO,
+        total: dayTotal,
+        empParts: empParts
+      };
+    });
+
+    const isExpanded = Boolean(uiState.overviewMonthDaysExpanded);
+    const hasMore = rows.length > 2;
+    const visibleRows = isExpanded ? rows : rows.slice(0, 2);
+
+    return (
+      '<div id="overview-month-days-detail-card" class="card mb-3 overview-month-days-card">' +
+      '  <div class="overview-today-detail-head">' +
+      '    <h3 class="card-title">Chi tiết các ngày trong tháng</h3>' +
+      '    <span class="small text-muted">Tháng ' + (ovMonth < 10 ? '0' + ovMonth : ovMonth) + '/' + ovYear + '</span>' +
+      '  </div>' +
+      (visibleRows.length
+        ? '  <div class="overview-month-days-list">' +
+          visibleRows
+            .map(function (row) {
+              const empBreakdownHTML = row.empParts.length
+                ? row.empParts
+                    .map(function (ep) {
+                      return (
+                        '<span class="overview-month-day-emp-chip">' +
+                        utils.escapeHTML(ep.name) + ': <strong class="money">' + utils.formatPLN(ep.amount, true) + '</strong>' +
+                        '</span>'
+                      );
+                    })
+                    .join('')
+                : '<span class="small text-muted">Chưa có giao dịch</span>';
+              return (
+                '<div class="overview-month-day-row' + (row.isToday ? ' is-today' : '') + '">' +
+                '  <div class="overview-month-day-top">' +
+                '    <span class="overview-month-day-date">' +
+                utils.escapeHTML(utils.formatDateVN(row.dateISO)) +
+                (row.isToday ? ' <span class="badge badge-primary">Hôm nay</span>' : '') +
+                '    </span>' +
+                '    <strong class="overview-month-day-total money ' + (row.total > 0 ? 'text-primary' : 'text-muted') + '">' +
+                utils.formatPLN(row.total, true) +
+                '</strong>' +
+                '  </div>' +
+                '  <div class="overview-month-day-emps">' + empBreakdownHTML + '</div>' +
+                '</div>'
+              );
+            })
+            .join('') +
+          '  </div>'
+        : '  <div class="small text-muted">Chưa có dữ liệu trong tháng này.</div>') +
+      (hasMore
+        ? '  <div class="overview-today-detail-footer">' +
+          '    <button type="button" class="btn btn-outline btn-xs" data-action="toggle-overview-month-days-detail">' +
+          (isExpanded ? '▲ Thu gọn' : '▼ Mở rộng (' + rows.length + ' ngày)') +
+          '</button>' +
+          '  </div>'
+        : '') +
+      '</div>'
+    );
+  }
+
   function buildQuickEmpDayStatCardHTML(activeEmps, dateISO, opts) {
     const o = opts || {};
     const openId = String(o.openId !== undefined ? o.openId : ((uiState && uiState.quickEmpStatOpenId) || '')).trim();
@@ -9561,6 +9734,7 @@
     if (!emp) return '';
     const cardId = String(o.cardId || 'quick-emp-day-stat-card');
     const closeAction = String(o.closeAction || 'close-quick-emp-stat');
+    const detailAction = String(o.detailAction || '');
     const b = computeEmployeeDayBreakdown(emp.id, dateISO);
     const statRows = [
       { label: 'Tổng tiền làm trong ngày', val: b.totalRevenue, cls: 'is-total' },
@@ -9591,7 +9765,20 @@
       '      <strong>' + utils.escapeHTML(emp.name) + '</strong>' +
       '      <span class="small text-muted">· ' + utils.escapeHTML(utils.formatDateVN(dateISO)) + '</span>' +
       '    </div>' +
-      '    <button type="button" class="btn btn-xs btn-outline quick-emp-stat-close" data-action="' + utils.escapeHTML(closeAction) + '" aria-label="Đóng">✕</button>' +
+      '    <div class="quick-emp-stat-actions">' +
+      (detailAction
+        ? '      <button type="button" class="btn btn-xs btn-outline quick-emp-stat-detail-btn" data-action="' +
+          utils.escapeHTML(detailAction) +
+          '" data-emp-id="' +
+          utils.escapeHTML(emp.id) +
+          '" data-date="' +
+          utils.escapeHTML(dateISO) +
+          '">Xem chi tiết</button>'
+        : '') +
+      '      <button type="button" class="btn btn-xs btn-outline quick-emp-stat-close" data-action="' +
+      utils.escapeHTML(closeAction) +
+      '" aria-label="Đóng">✕</button>' +
+      '    </div>' +
       '  </div>' +
       '  <div class="quick-emp-stat-body">' + rowsHTML + '</div>' +
       '</div>'
@@ -24374,12 +24561,17 @@
       const topActionBtnHTML = '';
 
       if (!selectableEmps.length) {
+        const isLoadingStaff = Boolean(isStaffOnly && supaAuth && supaAuth.staffLoadInFlight);
         portalEl.innerHTML =
           '<div class="emp-portal-topbar">' +
           '  <div class="emp-portal-title-wrap"><h2 class="page-title">👤 Lương của tôi</h2></div>' +
           topActionBtnHTML +
           '</div>' +
-          '<div class="card"><p class="text-muted mb-0">Chưa có nhân viên nào trong hệ thống.</p></div>';
+          '<div class="card"><p class="text-muted mb-0">' +
+          (isLoadingStaff
+            ? '⏳ Đang tải dữ liệu nhân viên từ máy chủ...'
+            : 'Chưa có nhân viên nào trong hệ thống.') +
+          '</p></div>';
         return;
       }
 
@@ -24400,12 +24592,17 @@
         emp = selectableEmps[0];
       }
       if (!emp) {
+        const isLoadingStaffEmp = Boolean(isStaffOnly && supaAuth && supaAuth.staffLoadInFlight);
         portalEl.innerHTML =
           '<div class="emp-portal-topbar">' +
           '  <div class="emp-portal-title-wrap"><h2 class="page-title">👤 Lương của tôi</h2></div>' +
           topActionBtnHTML +
           '</div>' +
-          '<div class="card"><p class="text-muted mb-0">Không tìm thấy hồ sơ nhân viên khớp với tài khoản này.</p></div>';
+          '<div class="card"><p class="text-muted mb-0">' +
+          (isLoadingStaffEmp
+            ? '⏳ Đang tải dữ liệu nhân viên từ máy chủ...'
+            : 'Không tìm thấy hồ sơ nhân viên khớp với tài khoản này.') +
+          '</p></div>';
         return;
       }
       uiState.employeePortalEmpId = emp.id;
@@ -26298,6 +26495,11 @@
         if (typeof App.supabaseSync.refreshStaffStateNow === 'function') {
           try { await App.supabaseSync.refreshStaffStateNow(); } catch (e) { /* ignore */ }
         }
+        renderEmployeePortal();
+        return false;
+      }
+      if (nextRecord.isClosed === true && res.queued) {
+        utils.showToast('Mất kết nối mạng: chưa chốt sổ lên máy chủ được. Vui lòng kết nối mạng và bấm Chốt sổ lại trước khi đăng xuất.', 'warning', 6000);
         renderEmployeePortal();
         return false;
       }
@@ -39232,6 +39434,17 @@
           renderOverview();
           return;
         }
+        if (action === 'overview-open-today-emp-items') {
+          const empId = String(actEl.getAttribute('data-emp-id') || '').trim();
+          const dateISO = String(actEl.getAttribute('data-date') || utils.todayISO()).trim();
+          if (empId) openOverviewTodayEmpItemsModal(empId, dateISO);
+          return;
+        }
+        if (action === 'toggle-overview-month-days-detail') {
+          uiState.overviewMonthDaysExpanded = !uiState.overviewMonthDaysExpanded;
+          renderOverview();
+          return;
+        }
         if (action === 'toggle-card-collapse') {
           const empId = actEl.getAttribute('data-emp-id');
           uiState.collapsedCards = uiState.collapsedCards || {};
@@ -41519,6 +41732,12 @@
       } else {
         uiState.employeePortalMode = true;
         uiState.activeTab = 'employee-portal';
+        document.querySelectorAll('.nav-btn').forEach(function (b) {
+          b.classList.toggle('active', b.getAttribute('data-tab') === 'employee-portal');
+        });
+        document.querySelectorAll('.tab-view').forEach(function (v) {
+          v.classList.toggle('active', v.id === 'view-employee-portal');
+        });
       }
       renderAll();
       if (!isVmLogin) {

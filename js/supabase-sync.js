@@ -1091,7 +1091,26 @@
     const entry = { signature: payloadSignature, promise: runUpsert };
     inFlightDailyUpserts.set(inFlightKey, entry);
     try {
-      return await runUpsert;
+      const finalRes = await runUpsert;
+      if (finalRes && !finalRes.error && authState.mode === 'owner') {
+        try {
+          const bc = client.channel('salon-settings-' + userId + '-' + sid);
+          bc.subscribe(function (status) {
+            if (status === 'SUBSCRIBED') {
+              bc.send({
+                type: 'broadcast',
+                event: 'owner_daily_updated',
+                payload: { salonId: sid, workDate: workDateKey, ts: Date.now() }
+              }).finally(function () {
+                setTimeout(function () {
+                  try { client.removeChannel(bc); } catch (e) { /* ignore */ }
+                }, 400);
+              });
+            }
+          });
+        } catch (bcErr) { /* ignore */ }
+      }
+      return finalRes;
     } finally {
       if (inFlightDailyUpserts.get(inFlightKey) === entry) {
         inFlightDailyUpserts.delete(inFlightKey);
@@ -2661,7 +2680,14 @@
 
       authState.staffSettingsChannel = client
         .channel('salon-settings-' + staffOwnerId + '-' + staffSalonId)
-        .on('broadcast', { event: 'settings_updated' }, function () {
+        .on('broadcast', { event: 'settings_updated' }, function (msg) {
+          const pl = msg && msg.payload ? msg.payload : null;
+          if (pl && pl.salonId && String(pl.salonId).trim() !== staffSalonId) return;
+          scheduleStaffSettingsReload();
+        })
+        .on('broadcast', { event: 'owner_daily_updated' }, function (msg) {
+          const pl = msg && msg.payload ? msg.payload : null;
+          if (pl && pl.salonId && String(pl.salonId).trim() !== staffSalonId) return;
           scheduleStaffSettingsReload();
         })
         .on('broadcast', { event: 'staff_role_updated' }, function (msg) {
@@ -3215,6 +3241,7 @@
       });
       return { ok: true, queued: true, error: offlineMsg };
     }
+    const runSave = (async function () {
     try {
       const res = await client.functions.invoke(fnName, {
         body: {
@@ -3257,6 +3284,15 @@
         return { ok: true, queued: true, error: msg };
       }
       return { ok: false, error: msg };
+    }
+    })();
+    authState.staffSaveInFlight = runSave;
+    try {
+      return await runSave;
+    } finally {
+      if (authState.staffSaveInFlight === runSave) {
+        authState.staffSaveInFlight = null;
+      }
     }
   }
 
@@ -5703,6 +5739,30 @@
   }
 
   async function signOut() {
+    try {
+      if (authState.staffSaveInFlight) {
+        if (typeof utils !== 'undefined' && typeof utils.showToast === 'function') {
+          utils.showToast('Đang hoàn tất lưu sổ lên máy chủ trước khi đăng xuất...', 'info', 2500);
+        }
+        await Promise.race([
+          authState.staffSaveInFlight.catch(function () {}),
+          new Promise(function (resolve) { setTimeout(resolve, 3000); })
+        ]);
+      }
+      if (authState.mode === 'owner' && authState.latestStateToSync && (authState.pendingSettings || (authState.pendingDates && authState.pendingDates.size > 0))) {
+        await Promise.race([
+          flushPendingSync(authState.latestStateToSync).catch(function () {}),
+          new Promise(function (resolve) { setTimeout(resolve, 3000); })
+        ]);
+      }
+      const pendingSum = getPendingQueueSummary();
+      if (pendingSum && pendingSum.mine && pendingSum.mine.length > 0) {
+        await Promise.race([
+          flushPendingSyncQueue({ manual: false }).catch(function () {}),
+          new Promise(function (resolve) { setTimeout(resolve, 3000); })
+        ]);
+      }
+    } catch (flushErr) { /* continue signOut */ }
     authState.manualSignOut = true;
     markManualSignOutFlag();
     const client = getClient();
