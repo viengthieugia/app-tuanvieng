@@ -221,6 +221,17 @@
     return STORAGE_KEY;
   }
 
+  function getUndoStorageKey() {
+    const scope = getCurrentTabStorageScope();
+    if (scope.ownerId) {
+      return UNDO_KEY + '__' + scope.ownerId + '__' + (scope.salonId || 'default') + (scope.actorKey ? '__' + scope.actorKey : '');
+    }
+    if (scope.salonId && scope.salonId !== 'default') {
+      return UNDO_KEY + '__local__' + scope.salonId + (scope.actorKey ? '__' + scope.actorKey : '');
+    }
+    return UNDO_KEY;
+  }
+
   function loadState() {
     try {
       const activeKey = getActiveStorageKey();
@@ -536,7 +547,7 @@
 
   function loadUndoStack() {
     try {
-      const raw = localStorage.getItem(UNDO_KEY);
+      const raw = localStorage.getItem(getUndoStorageKey());
       const arr = raw ? JSON.parse(raw) : [];
       return Array.isArray(arr) ? arr : [];
     } catch (e) {
@@ -545,12 +556,13 @@
   }
 
   function saveUndoStack(stack) {
+    const undoKey = getUndoStorageKey();
     try {
       const trimmed = stack.slice(0, 15);
-      localStorage.setItem(UNDO_KEY, JSON.stringify(trimmed));
+      localStorage.setItem(undoKey, JSON.stringify(trimmed));
     } catch (e) {
       try {
-        localStorage.setItem(UNDO_KEY, JSON.stringify(stack.slice(0, 3)));
+        localStorage.setItem(undoKey, JSON.stringify(stack.slice(0, 3)));
       } catch (err) {
         // Ignore
       }
@@ -559,7 +571,10 @@
 
   function clearUndoStack() {
     try {
-      localStorage.removeItem(UNDO_KEY);
+      localStorage.removeItem(getUndoStorageKey());
+      if (localStorage.getItem(UNDO_KEY) !== null) {
+        localStorage.removeItem(UNDO_KEY);
+      }
     } catch (e) {
       // Ignore
     }
@@ -776,6 +791,7 @@
       stack.unshift({
         id: utils.genId('undo'),
         logId: logEntry.id,
+        scopeKey: getUndoStorageKey(),
         timestamp: logEntry.timestamp,
         description:
           options.description ||
@@ -797,7 +813,12 @@
     const stack = loadUndoStack();
     if (!stack.length) return { ok: false, error: 'Không có thao tác nào để hoàn tác.' };
 
+    const currentUndoKey = getUndoStorageKey();
     const item = stack.shift();
+    if (item && item.scopeKey && item.scopeKey !== currentUndoKey) {
+      saveUndoStack(stack);
+      return { ok: false, error: 'Thao tác hoàn tác thuộc salon/tài khoản khác nên đã được bỏ qua.' };
+    }
     const before = item.beforeData;
     const currentSnapshot = cloneBusinessData(state);
 
@@ -1031,6 +1052,7 @@
   App.storage = {
     STORAGE_KEY: STORAGE_KEY,
     getActiveStorageKey: getActiveStorageKey,
+    getUndoStorageKey: getUndoStorageKey,
     getCurrentTabStorageScope: getCurrentTabStorageScope,
     createDefaultEmployees: createDefaultEmployees,
     createDefaultState: createDefaultState,

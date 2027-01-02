@@ -15334,6 +15334,40 @@
     return false;
   }
 
+  function clearStaffDayItemsForEmployeeDate(st, empId, dateISO) {
+    if (!st || !empId || !dateISO) return;
+    const targetEmpId = String(empId);
+    const targetDate = String(dateISO);
+    const staffRecs = Array.isArray(st.staffDayEntries) ? st.staffDayEntries : [];
+    const nowIso = new Date().toISOString();
+    let touched = false;
+    st.staffDayEntries = staffRecs.map(function (rec) {
+      if (!rec || String(rec.employeeId || '') !== targetEmpId || String(rec.date || '') !== targetDate) {
+        return rec;
+      }
+      const items = Array.isArray(rec.items) ? rec.items : [];
+      if (items.length > 0) {
+        st.deletedStaffItemIds =
+          st.deletedStaffItemIds && typeof st.deletedStaffItemIds === 'object' ? st.deletedStaffItemIds : {};
+        st.deletedStaffItemIds[targetDate] =
+          st.deletedStaffItemIds[targetDate] && typeof st.deletedStaffItemIds[targetDate] === 'object'
+            ? st.deletedStaffItemIds[targetDate]
+            : {};
+        items.forEach(function (it) {
+          if (it && it.id) {
+            st.deletedStaffItemIds[targetDate][it.id] = Date.now();
+          }
+        });
+      }
+      touched = true;
+      return Object.assign({}, rec, {
+        items: [],
+        updatedAt: nowIso
+      });
+    });
+    if (!touched) return;
+  }
+
   function syncSalonFinanceFromDailyEntries(st, dateISO) {
     if (!st || !dateISO) return;
     let totalCash = 0;
@@ -15414,13 +15448,15 @@
     const oldAdvTotal = advances
       .filter(function (a) { return a && a.employeeId === empId && a.date === dateISO; })
       .reduce(function (s, a) { return s + Math.trunc(Number(a.amount) || 0); }, 0);
+    const staffRec = getStaffDayRecord(empId, dateISO);
+    const hasStaffItems = Boolean(staffRec && Array.isArray(staffRec.items) && staffRec.items.length > 0);
 
-    if (!existing && oldAdvTotal === 0 && !hasInputValues) {
+    if (!existing && oldAdvTotal === 0 && !hasInputValues && !hasStaffItems) {
       utils.showToast('Chưa có dữ liệu ngày ' + utils.formatDateVN(dateISO) + ' để nhập lại.', 'info');
       return;
     }
 
-    if (existing || oldAdvTotal > 0) {
+    if (existing || oldAdvTotal > 0 || hasStaffItems) {
       const unlocked = await ensureDateUnlocked(empId, dateISO);
       if (!unlocked) return;
     }
@@ -15435,7 +15471,7 @@
     });
     if (!conf || !conf.confirmed) return;
 
-    if (!existing && oldAdvTotal === 0) {
+    if (!existing && oldAdvTotal === 0 && !hasStaffItems) {
       if (cashInput) cashInput.value = '';
       if (cardInput) cardInput.value = '';
       if (revInput) {
@@ -15482,8 +15518,9 @@
       mutate: function (st) {
         if (existing) {
           st.dailyEntries = (st.dailyEntries || []).filter(function (x) { return x && x.id !== existing.id; });
-          syncSalonFinanceFromDailyEntries(st, dateISO);
         }
+        clearStaffDayItemsForEmployeeDate(st, emp.id, dateISO);
+        syncSalonFinanceFromDailyEntries(st, dateISO);
         if (oldAdvTotal > 0) {
           setAdvanceForDate(st, emp.id, dateISO, 0, '');
         }
@@ -15698,7 +15735,8 @@
             (advAmount ? ', Ứng ' + utils.formatPLN(advAmount, true) : ', Ứng 0'),
           mutate: function (st) {
             st.dailyEntries = st.dailyEntries.filter(function (x) { return x.id !== existing.id; });
-            if (oldHasSplit) syncSalonFinanceFromDailyEntries(st, dateISO);
+            clearStaffDayItemsForEmployeeDate(st, emp.id, dateISO);
+            syncSalonFinanceFromDailyEntries(st, dateISO);
             if (advChanged) setAdvanceForDate(st, emp.id, dateISO, advAmount, '');
           }
         });
@@ -15776,15 +15814,28 @@
             utils.formatPLN(tipAmount, true) +
             (advChanged ? ', Ứng ' + utils.formatPLN(advAmount, true) : ''),
           mutate: function (st) {
-            const target = st.dailyEntries.find(function (x) { return x.id === existing.id; });
-            target.revenue = nextEntryRev;
-            if (useSplit) {
-              target.cash = cashAmount;
-              target.card = cardAmount;
+            if (revAmount === 0 && tipAmount === 0 && note === '') {
+              st.dailyEntries = (st.dailyEntries || []).filter(function (x) { return x.id !== existing.id; });
+              clearStaffDayItemsForEmployeeDate(st, emp.id, dateISO);
+              syncSalonFinanceFromDailyEntries(st, dateISO);
+            } else {
+              const target = st.dailyEntries.find(function (x) { return x.id === existing.id; });
+              if (target) {
+                target.revenue = nextEntryRev;
+                if (useSplit) {
+                  target.cash = cashAmount;
+                  target.card = cardAmount;
+                }
+                target.tip = tipAmount;
+                target.note = note;
+                target.updatedAt = new Date().toISOString();
+                target.manualOverrideAt = target.updatedAt;
+              }
+              if (revChanged) {
+                clearStaffDayItemsForEmployeeDate(st, emp.id, dateISO);
+              }
+              if (useSplit) syncSalonFinanceFromDailyEntries(st, dateISO);
             }
-            target.tip = tipAmount;
-            target.note = note;
-            if (useSplit) syncSalonFinanceFromDailyEntries(st, dateISO);
             if (advChanged) setAdvanceForDate(st, emp.id, dateISO, advAmount, note);
           }
         });
@@ -15846,6 +15897,11 @@
           }
           target.tip = nextTip;
           target.note = note;
+          target.updatedAt = new Date().toISOString();
+          target.manualOverrideAt = target.updatedAt;
+          if (dupChoice.mode !== 'add') {
+            clearStaffDayItemsForEmployeeDate(st, emp.id, dateISO);
+          }
           if (useSplit) syncSalonFinanceFromDailyEntries(st, dateISO);
           if (advChanged) setAdvanceForDate(st, emp.id, dateISO, advAmount, note);
         }
@@ -15891,8 +15947,10 @@
           revenue: nextEntryRev,
           tip: tipAmount,
           isOffDay: false,
-          note: note
+          note: note,
+          updatedAt: new Date().toISOString()
         };
+        newEntry.manualOverrideAt = newEntry.updatedAt;
         if (useSplit) {
           newEntry.cash = cashAmount;
           newEntry.card = cardAmount;
@@ -18250,7 +18308,23 @@
                 reason: 'Nhập thủ công ngày ' + utils.formatDateVN(targetDate),
                 description: 'Nhập thủ công cho ' + emp.name + ' ngày ' + utils.formatDateVN(targetDate),
                 mutate: function (st) {
-                  if (existing) {
+                  const isDeletingZero =
+                    nextRev === 0 &&
+                    r.tipVal === 0 &&
+                    !(existing && existing.note && String(existing.note).trim());
+                  const revChangedInManual =
+                    nextRev !== oldRev ||
+                    (useSplit && (r.cashVal !== oldCash || r.cardVal !== oldCard));
+                  const nowIso = new Date().toISOString();
+
+                  if (isDeletingZero) {
+                    if (existing) {
+                      st.dailyEntries = (st.dailyEntries || []).filter(function (x) {
+                        return x.id !== existing.id;
+                      });
+                    }
+                    clearStaffDayItemsForEmployeeDate(st, emp.id, targetDate);
+                  } else if (existing) {
                     const target = st.dailyEntries.find(function (x) {
                       return x.id === existing.id;
                     });
@@ -18263,6 +18337,11 @@
                         target.card = r.cardVal;
                       }
                       target.tip = r.tipVal;
+                      target.updatedAt = nowIso;
+                      target.manualOverrideAt = nowIso;
+                    }
+                    if (revChangedInManual) {
+                      clearStaffDayItemsForEmployeeDate(st, emp.id, targetDate);
                     }
                   } else {
                     const newEntry = {
@@ -18272,7 +18351,9 @@
                       revenue: nextRev,
                       tip: r.tipVal,
                       isOffDay: false,
-                      note: ''
+                      note: '',
+                      updatedAt: nowIso,
+                      manualOverrideAt: nowIso
                     };
                     if (useSplit) {
                       newEntry.cash = r.cashVal;
@@ -18283,10 +18364,11 @@
                   if (r.advVal !== oldAdvTotal) {
                     setAdvanceForDate(st, emp.id, targetDate, r.advVal, '');
                   }
-                  if (Array.isArray(st.salonClosedDays) && st.salonClosedDays.indexOf(targetDate) !== -1) {
+                  if (!isDeletingZero && Array.isArray(st.salonClosedDays) && st.salonClosedDays.indexOf(targetDate) !== -1) {
                     addSalonClosedOverride(st, targetDate, emp.id);
                     autoOpenSalonIfClosed(st, targetDate);
                   }
+                  syncSalonFinanceFromDailyEntries(st, targetDate);
                 }
               });
               savedCount++;
@@ -26369,6 +26451,13 @@
           rec.updatedAt && (!existingDe || !existingDe.updatedAt || String(rec.updatedAt) >= String(existingDe.updatedAt))
         );
         if (!existingDe || existingDe.isOffDay || (!hasDeletedForDate && !isRecNewer)) return;
+      } else if (
+        existingDe &&
+        !existingDe.isOffDay &&
+        existingDe.manualOverrideAt &&
+        (!rec.updatedAt || String(existingDe.manualOverrideAt) >= String(rec.updatedAt))
+      ) {
+        return;
       }
       const totals = computeStaffDayTotals(rec);
       const exCash = existingDe && !existingDe.isOffDay ? Math.max(0, Math.trunc(Number(existingDe.cash) || 0)) : -1;

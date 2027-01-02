@@ -5011,6 +5011,9 @@
       try { await flushPendingSync(getStateFn()); } catch (e) { /* ignore */ }
     }
     cleanupRealtime();
+    if (storage && typeof storage.clearUndoStack === 'function') {
+      storage.clearUndoStack();
+    }
 
     authState.activeSalonId = sid;
     authState.adminView = 'salon';
@@ -5724,6 +5727,9 @@
     authState.salonNetIncomes = {};
     authState.ownerSalonMetaMap = {};
     authState.inspectingOwner = null;
+    if (storage && typeof storage.clearUndoStack === 'function') {
+      storage.clearUndoStack();
+    }
     clearLocalAccountData({ clearLastUid: true, resetInMemoryState: true, clearSavedCreds: false });
     if (storage && typeof storage.clearAIConfig === 'function') {
       storage.clearAIConfig();
