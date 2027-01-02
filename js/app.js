@@ -4769,14 +4769,23 @@
       (function () {
         const todayISO = todaySummary.todayISO;
         const todayEmps = getActiveEmployees();
+        const supaAuthOv = App.supabaseSync ? App.supabaseSync.authState : null;
+        const curSalonIdOv = String((supaAuthOv && supaAuthOv.activeSalonId) || 'default').trim() || 'default';
         const todayEntries = Array.isArray(state && state.dailyEntries) ? state.dailyEntries : [];
+        const todayStaffRecs = Array.isArray(state && state.staffDayEntries) ? state.staffDayEntries : [];
         const todayEmpRows = todayEmps.map(function (emp) {
-          const staffRec = typeof getStaffDayRecord === 'function' ? getStaffDayRecord(emp.id, todayISO) : null;
+          const staffRec = todayStaffRecs.find(function (r) {
+            if (!r || String(r.employeeId || '') !== String(emp.id) || String(r.date || '') !== todayISO) return false;
+            if (r.salonId && String(r.salonId).trim() !== curSalonIdOv) return false;
+            return true;
+          }) || null;
           const staffRev = staffRec && typeof computeStaffDayTotals === 'function'
             ? Math.max(0, Math.trunc(Number(computeStaffDayTotals(staffRec).totalRevenue) || 0))
             : 0;
           const dailyEnt = todayEntries.find(function (d) {
-            return d && d.employeeId === emp.id && d.date === todayISO;
+            if (!d || String(d.employeeId || '') !== String(emp.id) || String(d.date || '') !== todayISO) return false;
+            if (d.salonId && String(d.salonId).trim() !== curSalonIdOv) return false;
+            return true;
           });
           let dailyRev = 0;
           if (dailyEnt && !dailyEnt.isOffDay) {
@@ -4785,17 +4794,27 @@
               ? Math.max(0, Math.trunc(Number(dailyEnt.cash) || 0)) + Math.max(0, Math.trunc(Number(dailyEnt.card) || 0))
               : Math.max(0, Math.trunc(Number(dailyEnt.revenue) || 0));
           }
+          const hasStaffItems = Boolean(staffRec && Array.isArray(staffRec.items) && staffRec.items.length > 0);
+          const hasDailyActivity = Boolean(dailyEnt && !dailyEnt.isOffDay && (dailyRev > 0 || Number(dailyEnt.tip) > 0));
+          const isClosed = Boolean(staffRec && staffRec.isClosed === true);
           return {
             id: emp.id,
             name: emp.name || 'Nhân viên',
             amount: Math.max(staffRev, dailyRev),
-            isClosed: Boolean(staffRec && staffRec.isClosed === true)
+            isClosed: isClosed,
+            hasEntry: hasStaffItems || hasDailyActivity || isClosed
           };
+        }).filter(function (r) {
+          return r.amount > 0 || r.hasEntry;
         });
         const isExpanded = Boolean(uiState.overviewTodayDetailExpanded);
-        const visibleRows = isExpanded ? todayEmpRows : todayEmps.length > 4 ? todayEmpRows.slice(0, 4) : todayEmpRows;
+        const visibleRows = isExpanded ? todayEmpRows : todayEmpRows.length > 4 ? todayEmpRows.slice(0, 4) : todayEmpRows;
         const hasMore = todayEmpRows.length > 4;
-        const selectedEmpId = String((uiState && uiState.overviewTodayDetailEmpId) || '').trim();
+        let selectedEmpId = String((uiState && uiState.overviewTodayDetailEmpId) || '').trim();
+        if (selectedEmpId && !todayEmpRows.some(function (r) { return String(r.id) === selectedEmpId; })) {
+          selectedEmpId = '';
+          uiState.overviewTodayDetailEmpId = '';
+        }
         return (
           '<div id="overview-today-emp-detail-card" class="card mb-3 overview-today-detail-card">' +
           '  <div class="overview-today-detail-head">' +
@@ -4831,7 +4850,7 @@
                 closeAction: 'close-overview-today-emp-stat',
                 cardId: 'overview-today-emp-stat-card'
               })
-            : '  <div class="small text-muted">Chưa có nhân viên.</div>') +
+            : '  <div class="small text-muted">Chưa có nhân viên nào ghi sổ hôm nay.</div>') +
           (hasMore
             ? '  <div class="overview-today-detail-footer">' +
               '    <button type="button" class="btn btn-outline btn-xs" data-action="toggle-overview-today-detail">' +
@@ -7085,14 +7104,25 @@
     const parts = todayISO.split('-');
     const tYear = parseInt(parts[0], 10) || new Date().getFullYear();
     const tMonth = parseInt(parts[1], 10) || (new Date().getMonth() + 1);
+    const supaAuthOvFin = App.supabaseSync ? App.supabaseSync.authState : null;
+    const curSalonIdOvFin = String((supaAuthOvFin && supaAuthOvFin.activeSalonId) || 'default').trim() || 'default';
 
     const entriesToday = (Array.isArray(state && state.dailyEntries) ? state.dailyEntries : []).filter(function (e) {
-      return e && e.date === todayISO && e.isOffDay !== true;
+      if (!e || e.date !== todayISO || e.isOffDay === true) return false;
+      if (e.salonId && String(e.salonId).trim() !== curSalonIdOvFin) return false;
+      return true;
+    });
+    const staffRecsToday = (Array.isArray(state && state.staffDayEntries) ? state.staffDayEntries : []).filter(function (r) {
+      if (!r || r.date !== todayISO || !Array.isArray(r.items) || r.items.length === 0) return false;
+      if (r.salonId && String(r.salonId).trim() !== curSalonIdOvFin) return false;
+      return true;
     });
     let entryCash = 0;
     let entryCard = 0;
     let entryRev = 0;
+    const countedEmpIds = new Set();
     entriesToday.forEach(function (e) {
+      if (e.employeeId) countedEmpIds.add(String(e.employeeId));
       const hasSplit = e.cash !== undefined || e.card !== undefined;
       const cVal = hasSplit ? Math.max(0, Math.trunc(Number(e.cash) || 0)) : 0;
       const kVal = hasSplit ? Math.max(0, Math.trunc(Number(e.card) || 0)) : 0;
@@ -7100,6 +7130,14 @@
       entryCash += cVal;
       entryCard += kVal;
       entryRev += rVal;
+    });
+    staffRecsToday.forEach(function (r) {
+      const eid = String(r.employeeId || '');
+      if (!eid || countedEmpIds.has(eid) || typeof computeStaffDayTotals !== 'function') return;
+      const t = computeStaffDayTotals(r);
+      entryCash += Math.max(0, Math.trunc(Number(t.totalCash) || 0));
+      entryCard += Math.max(0, Math.trunc(Number(t.totalCard) || 0));
+      entryRev += Math.max(0, Math.trunc(Number(t.totalRevenue) || 0));
     });
 
     const finToday = getSalonDayFinance(todayISO);
@@ -10051,7 +10089,7 @@
 
     const supaSyncDaily = App.supabaseSync;
     const supaAuthDaily = supaSyncDaily && supaSyncDaily.authState ? supaSyncDaily.authState : null;
-    const dailySid = supaAuthDaily && supaAuthDaily.salonId ? supaAuthDaily.salonId : '';
+    const dailySid = (supaAuthDaily && (supaAuthDaily.activeSalonId || supaAuthDaily.salonId)) || '';
     if (
       supaSyncDaily &&
       typeof supaSyncDaily.loadAttendanceLogs === 'function' &&
@@ -11801,7 +11839,7 @@
 
     const supaSyncPayroll = App.supabaseSync;
     const supaAuthPayroll = supaSyncPayroll && supaSyncPayroll.authState ? supaSyncPayroll.authState : null;
-    const payrollSid = supaAuthPayroll && supaAuthPayroll.salonId ? supaAuthPayroll.salonId : '';
+    const payrollSid = (supaAuthPayroll && (supaAuthPayroll.activeSalonId || supaAuthPayroll.salonId)) || '';
     if (
       supaSyncPayroll &&
       typeof supaSyncPayroll.loadAttendanceLogs === 'function' &&
@@ -41882,9 +41920,40 @@
       App.supabaseSync.init({
         getState: function () { return state; },
         onStateReplaced: function (newState) {
-          const prevCfgId = uiState.employeesConfigSelectedId;
-          const prevSelectedEmpId = uiState.selectedEmpId;
-          const prevOverviewEmpId = uiState.overviewEmpDetailId;
+          const supaAuthRep = App.supabaseSync ? App.supabaseSync.authState : null;
+          const repOwnerId = String(
+            (supaAuthRep && (supaAuthRep.effectiveOwnerId || (supaAuthRep.session && supaAuthRep.session.user && supaAuthRep.session.user.id))) ||
+            ''
+          ).trim();
+          const repSalonId = String((supaAuthRep && supaAuthRep.activeSalonId) || 'default').trim() || 'default';
+          const nextSalonScopeKey = repOwnerId + '|' + repSalonId;
+          const isSalonSwitched = Boolean(
+            uiState._lastStateSalonScopeKey !== undefined &&
+            uiState._lastStateSalonScopeKey !== nextSalonScopeKey
+          );
+          uiState._lastStateSalonScopeKey = nextSalonScopeKey;
+
+          if (isSalonSwitched) {
+            const todayIsoReset = utils.todayISO();
+            const todayPartsReset = todayIsoReset.split('-');
+            uiState.dailyDate = todayIsoReset;
+            uiState.salonYear = parseInt(todayPartsReset[0], 10);
+            uiState.salonMonth = parseInt(todayPartsReset[1], 10);
+            uiState.dailySelectedEmpId = '';
+            uiState.mgrBackupEmpId = '';
+            uiState.overviewTodayDetailEmpId = '';
+            uiState.overviewTodayDetailExpanded = false;
+            uiState.quickEmpStatOpenId = '';
+            uiState.overviewDetailEmpId = '';
+            uiState.overviewMonthlyDetailKey = '';
+            uiState.salonMonthlyDetailKey = '';
+            uiState.ownerAttLoadedKey = '';
+            uiState.empAttLoadedKey = '';
+          }
+
+          const prevCfgId = isSalonSwitched ? '' : uiState.employeesConfigSelectedId;
+          const prevSelectedEmpId = isSalonSwitched ? '' : uiState.selectedEmpId;
+          const prevOverviewEmpId = isSalonSwitched ? '' : uiState.overviewEmpDetailId;
           const empList = Array.isArray(newState && newState.employees) ? newState.employees : [];
           const hasEmp = function (id) {
             return Boolean(id && empList.some(function (e) { return e && e.id === id; }));
@@ -41899,12 +41968,16 @@
           }
           if (typeof syncSalonFinanceFromDailyEntries === 'function' && !isStaffManagerMode()) {
             const todayIsoSync = utils.todayISO();
-            const hasTodaySplit = (Array.isArray(state && state.dailyEntries) ? state.dailyEntries : []).some(function (e) {
-              return e && e.date === todayIsoSync && !e.isOffDay && (e.cash !== undefined || e.card !== undefined);
+            const curYmSync = todayIsoSync.slice(0, 7) + '-';
+            const splitDatesToSync = new Set();
+            (Array.isArray(state && state.dailyEntries) ? state.dailyEntries : []).forEach(function (e) {
+              if (e && typeof e.date === 'string' && (e.date === todayIsoSync || e.date.startsWith(curYmSync)) && !e.isOffDay && (e.cash !== undefined || e.card !== undefined)) {
+                splitDatesToSync.add(e.date);
+              }
             });
-            if (hasTodaySplit) {
-              syncSalonFinanceFromDailyEntries(state, todayIsoSync);
-            }
+            splitDatesToSync.forEach(function (dtSync) {
+              syncSalonFinanceFromDailyEntries(state, dtSync);
+            });
           }
           uiState.selectedEmpId = hasEmp(prevSelectedEmpId) ? prevSelectedEmpId : '';
           uiState.employeesConfigSelectedId = keepCfgOpen ? prevCfgId : '';

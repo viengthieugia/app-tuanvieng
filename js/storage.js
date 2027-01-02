@@ -224,10 +224,7 @@
   function loadState() {
     try {
       const activeKey = getActiveStorageKey();
-      let raw = localStorage.getItem(activeKey);
-      if (!raw && activeKey !== STORAGE_KEY) {
-        raw = localStorage.getItem(STORAGE_KEY);
-      }
+      const raw = localStorage.getItem(activeKey);
       if (!raw) {
         const def = createDefaultState();
         saveStateRaw(def);

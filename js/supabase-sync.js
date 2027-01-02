@@ -2257,6 +2257,10 @@
       .on('broadcast', { event: 'manager_daily_updated' }, function (msg) {
         const pl = msg && msg.payload ? msg.payload : null;
         if (!pl || !pl.workDate || !pl.data) return;
+        const activeSid = getEffectiveSalonId();
+        const plSid = pl.salonId ? String(pl.salonId).trim() : '';
+        if (plSid && activeSid && plSid !== activeSid) return;
+        if (!plSid && (authState.isMultiSalonOwner || authState.isAdmin)) return;
         if (authState.pushInFlight || authState.syncInFlight || (authState.pendingDates && authState.pendingDates.has(pl.workDate))) return;
         const lastSavedBc = (authState.lastSavedAtByDate && authState.lastSavedAtByDate[pl.workDate]) || 0;
         if (Date.now() - lastSavedBc < 2500) return;
@@ -2280,6 +2284,10 @@
       .on('broadcast', { event: 'manager_tip_updated' }, function (msg) {
         const pl = msg && msg.payload ? msg.payload : null;
         if (!pl || !pl.empTipPayments) return;
+        const activeSid = getEffectiveSalonId();
+        const plSid = pl.salonId ? String(pl.salonId).trim() : '';
+        if (plSid && activeSid && plSid !== activeSid) return;
+        if (!plSid && (authState.isMultiSalonOwner || authState.isAdmin)) return;
         const st = resolveState();
         authState.applyingRemote = true;
         try {
@@ -2441,6 +2449,8 @@
       .on('broadcast', { event: 'manager_daily_updated' }, function (msg) {
         const pl = msg && msg.payload ? msg.payload : null;
         if (!pl || !pl.workDate || !pl.data) return;
+        const plSid = pl.salonId ? String(pl.salonId).trim() : '';
+        if (plSid && plSid !== sid) return;
         if (authState.pushInFlight || authState.syncInFlight || (authState.pendingDates && authState.pendingDates.has(pl.workDate))) return;
         const lastSavedBc = (authState.lastSavedAtByDate && authState.lastSavedAtByDate[pl.workDate]) || 0;
         if (Date.now() - lastSavedBc < 2500) return;
@@ -2448,7 +2458,7 @@
         const prevTs = (authState.lastBroadcastTsByDate && authState.lastBroadcastTsByDate[pl.workDate]) || 0;
         if (incomingTs && prevTs && incomingTs < prevTs) return;
         if (incomingTs) authState.lastBroadcastTsByDate[pl.workDate] = incomingTs;
-        const st = resolveState();
+        const st = getStateFn ? getStateFn() : storage.loadState();
         authState.applyingRemote = true;
         try {
           applyDayPayloadToState(st, pl.workDate, pl.data);
@@ -2464,7 +2474,9 @@
       .on('broadcast', { event: 'manager_tip_updated' }, function (msg) {
         const pl = msg && msg.payload ? msg.payload : null;
         if (!pl || !pl.empTipPayments) return;
-        const st = resolveState();
+        const plSid = pl.salonId ? String(pl.salonId).trim() : '';
+        if (plSid && plSid !== sid) return;
+        const st = getStateFn ? getStateFn() : storage.loadState();
         authState.applyingRemote = true;
         try {
           st.empTipPayments = pl.empTipPayments;
@@ -2699,6 +2711,8 @@
         .on('broadcast', { event: 'manager_daily_updated' }, function (msg) {
         const pl = msg && msg.payload ? msg.payload : null;
         if (!pl || !pl.workDate || !pl.data) return;
+        const plSid = pl.salonId ? String(pl.salonId).trim() : '';
+        if (plSid && plSid !== staffSalonId) return;
         if (authState.pushInFlight || authState.syncInFlight || (authState.pendingDates && authState.pendingDates.has(pl.workDate))) return;
         const lastSavedBc = (authState.lastSavedAtByDate && authState.lastSavedAtByDate[pl.workDate]) || 0;
         if (Date.now() - lastSavedBc < 2500) return;
@@ -2723,6 +2737,8 @@
       .on('broadcast', { event: 'manager_tip_updated' }, function (msg) {
         const pl = msg && msg.payload ? msg.payload : null;
         if (!pl || !pl.empTipPayments) return;
+        const plSid = pl.salonId ? String(pl.salonId).trim() : '';
+        if (plSid && plSid !== staffSalonId) return;
         const st = resolveState();
         authState.applyingRemote = true;
         try {
@@ -7377,7 +7393,7 @@
                 bc.send({
                   type: 'broadcast',
                   event: 'manager_daily_updated',
-                  payload: { workDate: targetDate, data: authoritativeData, ts: savedTs, seq: activeSeq }
+                  payload: { salonId: salonId, workDate: targetDate, data: authoritativeData, ts: savedTs, seq: activeSeq }
                 }).finally(function () {
                   setTimeout(function () {
                     try { client.removeChannel(bc); } catch (e) { /* ignore */ }
@@ -7596,7 +7612,7 @@
               bc.send({
                 type: 'broadcast',
                 event: 'manager_daily_updated',
-                payload: { workDate: targetDate, data: authoritativeData, ts: savedTs }
+                payload: { salonId: salonId, workDate: targetDate, data: authoritativeData, ts: savedTs }
               }).finally(function () {
                 setTimeout(function () {
                   try { client.removeChannel(bc); } catch (e) { /* ignore */ }
